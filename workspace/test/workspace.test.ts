@@ -212,3 +212,23 @@ test('publishing reads the verified registry release, stores through MCP, and le
   assert.equal((await sync(release.digest)).status, 200);
   assert.equal(writes, 1);
 });
+
+test('a partner app may reach /a2a from its own origin, and no other origin may', async () => {
+  const preflight = (origin: string) =>
+    app.request('/a2a', { method: 'OPTIONS', headers: { origin, 'access-control-request-method': 'POST' } }, {});
+  const partner = await preflight('https://saltexchange.faithnet.town');
+  assert.equal(partner.status, 204);
+  assert.equal(partner.headers.get('access-control-allow-origin'), 'https://saltexchange.faithnet.town');
+  assert.equal((await preflight('https://elsewhere.example')).headers.get('access-control-allow-origin'), null);
+  // A lookup still needs a Home sign-in.
+  const unsigned = await app.request(
+    '/a2a',
+    {
+      method: 'POST',
+      headers: { origin: 'https://saltexchange.faithnet.town', 'content-type': 'application/json' },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'SendMessage', params: { message: { role: 'ROLE_USER', parts: [{ data: { skill: 'myorgwallet.org.search', name: 'x' } }] } } }),
+    },
+    {},
+  );
+  assert.equal(((await unsigned.json()) as { error?: { message?: string } }).error?.message, 'Connect at Home first.');
+});

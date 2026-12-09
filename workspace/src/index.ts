@@ -60,6 +60,20 @@ const walletOrigins = new Set([
   "http://localhost:4173",
   "http://127.0.0.1:4173",
 ]);
+// Other FaithNet apps may ask this workspace to find an organization and draft its registration badge, with their own
+// Home ID token. These are reads of public registries: nothing is signed, and nothing about the caller is disclosed.
+// Issuing still needs the holder's approval at Home (myorgwallet.credential.issue).
+const partnerOrigins = new Set([
+  "https://saltexchange.faithnet.town",
+  "https://saltexchange.faithnet.estate",
+  "https://saltexchange-web-faithnet.richardpedersen3.workers.dev",
+]);
+const partnerSkills = new Set([
+  "myorgwallet.org.search",
+  "myorgwallet.org.resolve",
+  "myorgwallet.org.details",
+  "myorgwallet.org.registration-draft",
+]);
 const skillsOrigins = new Set([
   "https://skills.faithnet.io",
   "https://skills.faithnet.town",
@@ -67,8 +81,8 @@ const skillsOrigins = new Set([
   "http://localhost:5190",
 ]);
 const app = new Hono<{ Bindings: Env }>();
-const session = (r: Request) =>
-  verifyRequest(r, { HOME_URL: home, SESSION_AUDS: "myorgwallet" });
+const session = (r: Request, auds = "myorgwallet") =>
+  verifyRequest(r, { HOME_URL: home, SESSION_AUDS: auds });
 const workspaceName = domain.charterLabel + ".workspace";
 const workspace = () => namedAgent(workspaceName);
 const wireKey = (identity: string, peer?: string) =>
@@ -80,7 +94,7 @@ app.use("*", async (c, next) => {
   if (
     origin &&
     ((c.req.path === "/releases/sync" && skillsOrigins.has(origin)) ||
-      (c.req.path === "/a2a" && walletOrigins.has(origin)) ||
+      (c.req.path === "/a2a" && (walletOrigins.has(origin) || partnerOrigins.has(origin))) ||
       /^https:\/\/(?:[a-z0-9-]+\.)?faithnet\.me$/.test(origin))
   ) {
     c.header("access-control-allow-origin", origin);
@@ -599,8 +613,12 @@ app.post("/a2a", async (c) => {
         },
       });
     }
-    const who = await session(c.req.raw);
     const skill = msg?.parts?.[0]?.data?.skill;
+    // A partner app's token is accepted for the registry lookups only; every other skill needs MyOrgWallet's own.
+    const who = await session(
+      c.req.raw,
+      typeof skill === "string" && partnerSkills.has(skill) ? "myorgwallet,saltexchange" : "myorgwallet",
+    );
     const walletSkill =
       msg?.role === "ROLE_USER" && msg.parts?.length === 1 && typeof skill === "string"
         ? walletSkills[skill]
