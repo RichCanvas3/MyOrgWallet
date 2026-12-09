@@ -8,6 +8,8 @@ import {
   Chip,
   CircularProgress,
   Dialog,
+  IconButton,
+  Tooltip,
   DialogActions,
   DialogContent,
   DialogTitle,
@@ -28,6 +30,9 @@ import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import LanguageIcon from "@mui/icons-material/Language";
 import AlternateEmailIcon from "@mui/icons-material/AlternateEmail";
+import PublicIcon from "@mui/icons-material/Public";
+import PublicOutlinedIcon from "@mui/icons-material/PublicOutlined";
+import { usePublishBadge } from "../service/publishBadge";
 import type { Address } from "viem";
 import type { SmartAccount } from "../context/faithnetSession";
 import type { StoredRef } from "../service/walletRecordIndex";
@@ -87,6 +92,7 @@ function BadgeCard({
   value,
   complete,
   action,
+  publish,
 }: {
   title: string;
   color: string;
@@ -94,6 +100,8 @@ function BadgeCard({
   value?: string;
   complete: boolean;
   action?: React.ReactNode;
+  /** A saved badge that can be published as a public attestation, or already is. */
+  publish?: { published: boolean; pending: boolean; disabled?: boolean; onPublish: () => void };
 }) {
   const accent = complete ? color : "#9e9e9e";
   return (
@@ -123,6 +131,26 @@ function BadgeCard({
               {title}
             </Typography>
           </Box>
+          {publish &&
+            (publish.published ? (
+              <Tooltip title="Published as a public attestation on FaithNet">
+                <PublicIcon fontSize="small" sx={{ color: "primary.main", mr: 0.5 }} aria-label="Published" />
+              </Tooltip>
+            ) : (
+              <Tooltip title="Publish a public attestation on FaithNet">
+                <span>
+                  <IconButton
+                    size="small"
+                    aria-label={"Publish " + title + " as a public attestation"}
+                    disabled={publish.pending || publish.disabled}
+                    onClick={publish.onPublish}
+                    sx={{ mr: 0.25, p: 0.25 }}
+                  >
+                    {publish.pending ? <CircularProgress size={16} /> : <PublicOutlinedIcon fontSize="small" />}
+                  </IconButton>
+                </span>
+              </Tooltip>
+            ))}
           {complete ? (
             <CheckCircleIcon fontSize="small" color="success" aria-label="Verified" />
           ) : (
@@ -272,6 +300,15 @@ export function BadgePanel({
   onAddOrgEmail: () => void;
 }) {
   const [tab, setTab] = useState<"individual" | "organization">("individual");
+  const publisher = usePublishBadge(home, person.address);
+  // The publish icon for a saved badge: personal badges by the person, an organization's by its steward.
+  const publishFor = (ref: StoredRef | undefined, org?: Address) =>
+    ref && {
+      published: !!ref.uid,
+      pending: publisher.pending === ref.hash,
+      disabled: !home || !!publisher.pending,
+      onPublish: () => void publisher.publish(ref, org),
+    };
   const setEmailOpen = onEmailOpen;
   const hooks = { linkedin, google };
   const personal = refs.filter((r) => r.issuer === "myorgwallet" && r.org === "personal");
@@ -298,7 +335,7 @@ export function BadgePanel({
       setSyncError((e as Error).message);
     }
   }
-  const errors = [linkedin.error, google.error].filter(Boolean);
+  const errors = [linkedin.error, google.error, publisher.error].filter(Boolean);
   return (
     <Stack spacing={2}>
       <Stack direction="row" alignItems="center" gap={1}>
@@ -346,6 +383,7 @@ export function BadgePanel({
                   color={b.color}
                   icon={b.icon}
                   complete={!!b.ref}
+                  publish={publishFor(b.ref)}
                   value={b.ref ? b.ref.display || b.done : undefined}
                   action={
                     !b.ref && (
@@ -370,6 +408,7 @@ export function BadgePanel({
                 color="#6b7280"
                 icon={DescriptionIcon}
                 complete
+                publish={publishFor(r)}
                 value="Saved in your vault"
               />
             ))}
@@ -404,6 +443,7 @@ export function BadgePanel({
             </Stack>
           )}
           {syncError && <Alert severity="error">{syncError}</Alert>}
+          {publisher.error && <Alert severity="error">{publisher.error}</Alert>}
           {!organization ? (
             <Typography color="text.secondary">
               Choose an organization in the top bar to see its credentials.
@@ -415,6 +455,7 @@ export function BadgePanel({
                 color="#7c3aed"
                 icon={AccountBalanceIcon}
                 complete={!!registration}
+                publish={steward ? publishFor(registration, organization.address) : undefined}
                 value={registration ? registration.display || "Saved in the organization vault" : undefined}
                 action={
                   !registration &&
@@ -430,6 +471,7 @@ export function BadgePanel({
                 color="#0f766e"
                 icon={LanguageIcon}
                 complete={!!domain}
+                publish={steward ? publishFor(domain, organization.address) : undefined}
                 value={domain ? domain.display || "Saved in the organization vault" : undefined}
                 action={
                   !domain &&
@@ -445,6 +487,7 @@ export function BadgePanel({
                 color="#b45309"
                 icon={AlternateEmailIcon}
                 complete={!!orgEmail}
+                publish={steward ? publishFor(orgEmail, organization.address) : undefined}
                 value={orgEmail ? orgEmail.display || "Saved in the organization vault" : undefined}
                 action={
                   !orgEmail &&
@@ -462,6 +505,7 @@ export function BadgePanel({
                   color="#6b7280"
                   icon={DescriptionIcon}
                   complete
+                  publish={steward ? publishFor(r, organization.address) : undefined}
                   value={r.uid ? "Published on FaithNet" : "Saved in " + (organization.name || "the organization") + " vault"}
                 />
               ))}
