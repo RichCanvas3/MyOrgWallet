@@ -22,7 +22,7 @@ import {
 import { Failure, type Kv } from "./authority";
 
 import { verifySocialAccount } from "./linkedin";
-import { verifyStateRegistration } from "./registration";
+import { validatedType, verifyStateRegistration, verifyValidatedRegistration } from "./registration";
 import { verifyDomainRegistration } from "./domain";
 import type { Fetcher } from "./sos";
 
@@ -46,6 +46,11 @@ export interface IssuerEnv {
   SOS?: Fetcher;
   ISSUANCE: {
     prepare(
+      approval: unknown,
+      signature: Hex,
+      binding: SignedIssuerKeyFacetV1,
+    ): Promise<{ input: string; evidenceToken: string; suffix: string }>;
+    prepareValidation(
       approval: unknown,
       signature: Hex,
       binding: SignedIssuerKeyFacetV1,
@@ -178,11 +183,20 @@ export async function registerIssuer(
   await env.GRANTS.put(keyRecord, JSON.stringify(doc));
   return { facetHash: await computeFacetHash(doc.facet) };
 }
-export async function issueStatement(env: IssuerEnv, request: any) {
-  const { approval, signature } = request;
+export const issueStatement = (env: IssuerEnv, request: any) => issue(env, request, false);
+/** A validated registration: the VALIDATOR approves and is named in the claims; the organization is the subject and
+ *  signs nothing. The estate's issuance service checks that Salt Exchange records the validator as a vetter. */
+export const issueValidation = (env: IssuerEnv, request: any) => issue(env, request, true);
+async function issue(env: IssuerEnv, request: any, validation: boolean) {
+  const { approval, signature } = request ?? {};
   if (
     !approval ||
-    approval.purpose !== "myorgwallet.credential.issue" ||
+    approval.purpose !== (validation ? "myorgwallet.validation.issue" : "myorgwallet.credential.issue") ||
+    (validation &&
+      (typeof approval.validator !== "string" ||
+        !/^0x[0-9a-f]{40}$/.test(approval.validator) ||
+        !isAddress(approval.person) ||
+        approval.validator === approval.person.toLowerCase())) ||
     approval.chainId !== 34348 ||
     approval.workspace !== workspaceAgent ||
     approval.issuer !== issuer ||
@@ -214,9 +228,18 @@ export async function issueStatement(env: IssuerEnv, request: any) {
     )
   )
     throw new Failure(400, "Invalid statement fields.");
-  await verifySocialAccount(approval.person, approval.draft);
-  await verifyStateRegistration(env.SOS, approval.draft);
-  await verifyDomainRegistration(approval.person, approval.draft);
+  if (validation) {
+    if (claims.validator !== approval.validator)
+      throw new Failure(400, "The validator named in the claims is not the one who approved.");
+    await verifyValidatedRegistration(env.SOS, approval.draft);
+  } else {
+    // Only a validator's approval makes a validated registration: a holder cannot issue one about itself.
+    if (type === validatedType)
+      throw new Failure(400, "A validated registration is issued on its validator's approval.");
+    await verifySocialAccount(approval.person, approval.draft);
+    await verifyStateRegistration(env.SOS, approval.draft);
+    await verifyDomainRegistration(approval.person, approval.draft);
+  }
   const { kty, crv, x, y } = approval.holderKey ?? {};
   if (
     kty !== "EC" ||
@@ -235,12 +258,17 @@ export async function issueStatement(env: IssuerEnv, request: any) {
   const digest = keccak256(toBytes(canonicalize(approval)));
   if (
     !(await createClassifiedHashVerifier(client(env)).verifyHash({
-      address: approval.person,
+      address: validation ? approval.validator : approval.person,
       hash: digest,
       signature,
     }))
   )
-    throw new Failure(403, "The credential subject did not authorize this statement.");
+    throw new Failure(
+      403,
+      validation
+        ? "The validator did not authorize this statement."
+        : "The credential subject did not authorize this statement.",
+    );
   const raw = await env.GRANTS.get(keyRecord);
   if (!raw)
     throw new Failure(
@@ -250,11 +278,12 @@ export async function issueStatement(env: IssuerEnv, request: any) {
   const binding = JSON.parse(raw) as SignedIssuerKeyFacetV1;
   const facet = await verifyBinding(env, binding),
     key = await signer(env);
-  const { input, evidenceToken, suffix } = await env.ISSUANCE.prepare(
-    approval,
-    signature,
-    binding,
-  );
+  const { input, evidenceToken, suffix } = await (validation
+    ? env.ISSUANCE.prepareValidation(approval, signature, binding).catch((e: unknown) => {
+        // The estate's refusal is the answer: most often that Salt Exchange does not record the validator as a vetter.
+        throw new Failure(403, e instanceof Error && e.message.length < 200 ? e.message : "The validation was refused.");
+      })
+    : env.ISSUANCE.prepare(approval, signature, binding));
   const signed = await key.sign(toBytes(input), {
     evidenceToken,
     audience: facet.keyId,

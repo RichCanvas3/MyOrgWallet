@@ -28,6 +28,7 @@ import {
   issuerConfiguration,
   issuerStatus,
   issueStatement,
+  issueValidation,
   registerIssuer,
   workspaceAgent,
   type IssuerEnv,
@@ -43,6 +44,7 @@ import {
   readBalance,
 } from "./wallet-skills";
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
+import { vetOrganization } from "./vet";
 import { registrationDraft } from "./registration";
 import { challenge, checkDomain, normalizeDomain } from "./domain";
 import { nextStep, onboardingInput } from "./onboarding";
@@ -62,7 +64,8 @@ const walletOrigins = new Set([
 ]);
 // Other FaithNet apps may ask this workspace to find an organization and draft its registration badge, with their own
 // Home ID token. These are reads of public registries: nothing is signed, and nothing about the caller is disclosed.
-// Issuing still needs the holder's approval at Home (myorgwallet.credential.issue).
+// Issuing still needs the holder's approval at Home (myorgwallet.credential.issue), and a validated registration its
+// validator's (myorgwallet.validation.issue).
 const partnerOrigins = new Set([
   "https://saltexchange.faithnet.town",
   "https://saltexchange.faithnet.estate",
@@ -73,6 +76,7 @@ const partnerSkills = new Set([
   "myorgwallet.org.resolve",
   "myorgwallet.org.details",
   "myorgwallet.org.registration-draft",
+  "myorgwallet.org.vet",
 ]);
 const skillsOrigins = new Set([
   "https://skills.faithnet.io",
@@ -202,6 +206,18 @@ app.get("/.well-known/agent-card.json", (c) =>
         id: "myorgwallet.org.registration-draft",
         name: "State registration badge draft",
         description: "The claims and statement for an organization's State registration badge, from its Secretary of State record. The issuer checks them again before signing.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.org.vet",
+        name: "Vet a registration",
+        description: "Compare an organization and a person with a Secretary of State record, the people it lists and the attestations both have published, and report each check with a score. Read-only: nothing is issued.",
+        tags: ["organizations", "vetting"],
+      },
+      {
+        id: "myorgwallet.validation.issue",
+        name: "Issue a validated registration",
+        description: "A validator who checked an organization's Secretary of State registration approves at FaithNet Home; the workspace checks the registry again and signs a credential about the organization that names the validator.",
         tags: ["organizations", "credentials"],
       },
       {
@@ -569,6 +585,11 @@ const walletSkills: Record<
   "myorgwallet.org.resolve": (env, who, input) => resolveOrganization(env.SOS, input),
   "myorgwallet.org.details": (env, who, input) => organizationDetails(env.SOS, input),
   "myorgwallet.org.registration-draft": (env, who, input) => registrationDraft(env.SOS, input),
+  // Automated vetting: registry, listed people and published attestations compared, nothing issued.
+  "myorgwallet.org.vet": (env, who, input) =>
+    vetOrganization(env.SOS, input, {
+      attestations: (accounts) => listPublicAttestations(env.CHAIN_RPC_TOKEN, accounts),
+    }),
   // Domain badges belong to an organization the person stewards.
   "myorgwallet.domain.challenge": async (env, who, input) =>
     challenge((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
@@ -596,11 +617,12 @@ app.post("/a2a", async (c) => {
     if (
       msg?.role === "ROLE_USER" &&
       msg.parts?.length === 1 &&
-      msg.parts[0]?.data?.skill === "myorgwallet.credential.issue"
+      ["myorgwallet.credential.issue", "myorgwallet.validation.issue"].includes(msg.parts[0]?.data?.skill)
     ) {
       if ((await identity()) !== workspaceAgent)
         throw new Failure(409, "The chartered workspace has changed.");
-      const result = await issueStatement(c.env, msg.parts[0].data);
+      // Neither needs a session: the holder's, or the validator's, signature over the approval is the authority.
+      const result = await (msg.parts[0].data.skill === "myorgwallet.validation.issue" ? issueValidation : issueStatement)(c.env, msg.parts[0].data);
       return c.json({
         jsonrpc: "2.0",
         id,

@@ -7,7 +7,7 @@ import { organizationTool, type Fetcher } from "./sos";
 
 export const registrationMethod = "SecretaryOfStateRecord";
 type Draft = { type?: string; statement?: string; claims?: Record<string, string> };
-type Resolved = {
+export type Resolved = {
   ref: string;
   legalName: string;
   entityType: string | null;
@@ -63,6 +63,36 @@ export async function verifyStateRegistration(sos: Fetcher | undefined, draft: D
     throw new Failure(
       409,
       "The registry record has changed since you chose it (" + (differs.join(", ") || "statement") + "). Search again.",
+    );
+}
+
+// A VALIDATED REGISTRATION. A second party (a Salt Exchange vetter) checked an organization's registration and says so.
+// Before the workspace signs that, the registry is read again: the record must still exist and still say what the
+// validation names. As with the badge itself, the registry cannot show that the organization is that business.
+export const validatedType = "ValidatedRegistrationCredential";
+export const validationMethod = "ValidatedSecretaryOfStateRecord";
+const validatedFields = ["name", "registrationNumber", "registrationAuthority", "jurisdiction", "status"] as const;
+export async function verifyValidatedRegistration(sos: Fetcher | undefined, draft: Draft) {
+  const claims = draft.claims ?? {};
+  if (draft.type !== validatedType || claims.verificationMethod !== validationMethod)
+    throw new Failure(400, "A validation asks for a validated registration.");
+  if (!/^0x[0-9a-f]{40}$/.test(claims.validator ?? "") || !claims.validatorName?.trim() || !claims.validatedBy?.trim())
+    throw new Failure(400, "A validated registration names its validator.");
+  // The organization's own claim credential, when the asking app saw it. A claim made in MyOrgWallet has no hash there.
+  if (claims.claimCredential !== undefined && !/^0x[0-9a-f]{64}$/.test(claims.claimCredential))
+    throw new Failure(400, "The claim credential hash is malformed.");
+  if (!sos) throw new Failure(503, "The organization registry is unavailable. Try again.");
+  if (!/^RA\d{6}$/.test(claims.registrationAuthority ?? "") || !/^\d{1,20}$/.test(claims.registrationNumber ?? ""))
+    throw new Failure(400, "Choose the registration again.");
+  const org = (await organizationTool(sos, "organization.resolve", {
+    ref: claims.registrationAuthority + ":" + claims.registrationNumber,
+  })) as Resolved;
+  const expected = registrationClaims(org).claims;
+  const differs = validatedFields.filter((k) => expected[k] !== claims[k]);
+  if (differs.length)
+    throw new Failure(
+      409,
+      "The registry record differs from what was validated (" + differs.join(", ") + "). Review the record again.",
     );
 }
 
