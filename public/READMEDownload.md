@@ -1,3 +1,11 @@
+# MyOrgWallet on FaithNet
+
+Connect your personal account at [MyOrgWallet](http://localhost:4173/). Open **Credentials and attestations** or start a credential in chat. Enter a statement and review it at FaithNet Home. The credential issuer is `myorgwallet-app.org`. The connected individual is its subject and holds the signed document in their personal vault. If the issuer uses a different custodian, send its steward the private review link and import the issuer-signed file.
+
+After saving, select **Publish public attestation** and approve publication at Home with your personal smart account. The Agentic Primitives attestation registry records the credential hash, issuer, subject and type on FaithNet chain 34348. The statement stays in your personal vault. Use **Sync my personal vault** to load your credential references on another device. To reuse a statement from the previous flow, choose **Find earlier credentials** for the original organization and **Reissue to my personal vault**. [Wallet records](http://localhost:4173/records)
+
+## Historical wallet documentation
+
 # MyOrgWallet Web Application
 
 ## Description

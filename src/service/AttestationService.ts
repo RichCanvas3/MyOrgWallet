@@ -1,3 +1,4 @@
+import { reviewCredential } from "./legacyCredentialReview";
 import {EventEmitter} from "./EventEmitter";
 import FileDataService from './FileDataService';
 import { ChatMessage } from '../models/ChatCompletion';
@@ -25,53 +26,14 @@ import { Attestation,
   from '../models/Attestation';
 
 import { Organization } from '../models/Organization';
-import { ethers, formatEther, Interface, ZeroAddress } from "ethers"; // install alongside EAS
-import { EAS, SchemaEncoder, SchemaDecodedItem, SchemaItem } from '@ethereum-attestation-service/eas-sdk';
-
-import { encodeNonce } from "permissionless/utils"
-
-
-
-import {WEB3_AUTH_NETWORK, WEB3_AUTH_CLIENT_ID, RPC_URL, BUNDLER_URL, PAYMASTER_URL, EAS_URL, EAS_AUTH_TOKEN, EAS_CONTRACT_ADDRESS} from "../config";
+import { ethers } from "ethers";
+import { EAS, SchemaEncoder, type SchemaDecodedItem } from '@ethereum-attestation-service/eas-sdk';
+import { RPC_URL, EAS_URL, EAS_AUTH_TOKEN, EAS_CONTRACT_ADDRESS } from "../config";
+import type { MetaMaskSmartAccount, Delegation } from "@metamask/delegation-toolkit";
+import type { Chain, WalletClient } from 'viem';
+import { Account, IndivAccount, ACCOUNT_TYPES } from '../models/Account';
 
 const STORE_URL = `${import.meta.env.VITE_API_URL}/json`;
-
-
-import {
-  Implementation,
-  toMetaMaskSmartAccount,
-  type MetaMaskSmartAccount,
-  type DelegationStruct,
-  createDelegation,
-  DelegationFramework,
-  SINGLE_DEFAULT_MODE,
-  getExplorerTransactionLink,
-  getExplorerAddressLink,
-  createExecution,
-  Delegation,
-  getDeleGatorEnvironment
-} from "@metamask/delegation-toolkit";
-
-import {
-  createBundlerClient,
-  createPaymasterClient,
-  UserOperationReceipt,
-} from "viem/account-abstraction";
-
-import { createPimlicoClient } from "permissionless/clients/pimlico";
-import {
-  Client,
-  createPublicClient,
-  Hex,
-  http,
-  toHex,
-  zeroAddress,
-} from "viem";
-import { type Chain } from 'viem'
-
-import { Account, IndivAccount, AccountType, ACCOUNT_TYPES } from '../models/Account';
-import { SingleBedRounded } from "@mui/icons-material";
-import { attributesToProps } from "html-react-parser";
 
 export interface AttestationChangeEvent {
   action: 'add' | 'edit' | 'delete' | 'delete-all' | 'revoke',
@@ -81,12 +43,12 @@ export interface AttestationChangeEvent {
 
 
 
-const graphQLUrl = EAS_URL || "https://optimism.easscan.org";
+const graphQLUrl = EAS_URL;
 
 
 
 
-console.info("easAuthToken: ", EAS_AUTH_TOKEN)
+
 console.info("graphQLUrl: ", graphQLUrl)
 // Simple GraphQL POST helper using fetch
 const GRAPHQL_API_KEY = EAS_AUTH_TOKEN;
@@ -95,7 +57,8 @@ const GRAPHQL_URL = graphQLUrl;
 const fetchJson = async (body: any) => {
 
 
-  const endpoint = (GRAPHQL_URL || '').replace(/\/graphql\/?$/i, '');
+  if (!GRAPHQL_URL) throw new Error('Configure the FaithNet EAS indexer to query attestations.');
+  const endpoint = GRAPHQL_URL;
     
   // Prepare headers
   const headers: Record<string, string> = {
@@ -128,16 +91,19 @@ const fetchJson = async (body: any) => {
 };
 
 
-const easContractAddress = EAS_CONTRACT_ADDRESS ||"0x4200000000000000000000000000000000000021";
-console.info("easContractAddress: ", easContractAddress)
-const eas = new EAS(easContractAddress);
+function createFaithnetEas() {
+  if (!EAS_CONTRACT_ADDRESS) throw new Error('Configure the historical EAS contract to read archived attestations.');
+  return new EAS(EAS_CONTRACT_ADDRESS);
+}
 
-const provider = new JsonRpcProvider(RPC_URL);
-eas.connect(provider)
-
-
-
-
+let easClient: EAS | undefined;
+function getEas() {
+  if (!easClient) {
+    easClient = createFaithnetEas();
+    easClient.connect(new JsonRpcProvider(RPC_URL));
+  }
+  return easClient;
+}
 
 class AttestationService {
 
@@ -241,7 +207,7 @@ class AttestationService {
         let decodedData : SchemaDecodedItem[] = []
 
         try {
-          const att = await eas.getAttestation(item.id)
+          const att = await getEas().getAttestation(item.id)
           decodedData = schemaEncoder.decodeData(att.data);
           for (const field of decodedData) {
 
@@ -404,44 +370,7 @@ class AttestationService {
   static RevokeSchemaUID = "0x8ced29acd56451bf43c457bd0cc1c13aa213fcdcdbd872ab87674d3fbf9fc218"
   static RevokeSchema = "string vccomm, string proof, uint64 issuedate"
   static async addRevokeAttestation(vccomm: string, proof: string, signer: ethers.JsonRpcSigner, burnerAccountClient: MetaMaskSmartAccount): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-
-    //console.info("attestation: ", attestation)
-
-    const schemaEncoder = new SchemaEncoder(this.RevokeSchema);
-    const schemaItems = [
-        { name: 'vccomm', value: vccomm, type: 'string' },
-        { name: 'proof', value: proof, type: 'string' },
-        { name: 'issuedate', value: issuedate, type: 'uint64' },
-      ];
-
-    const encodedData = schemaEncoder.encodeData(schemaItems);
-    let swa = await burnerAccountClient.getAddress()
-
-    let tx = await eas.attest({
-      schema: AttestationService.RevokeSchemaUID,
-      data: {
-        recipient: swa,
-        expirationTime: 0n, // BigInt in v6
-        revocable: true,
-        data: encodedData
-      }
-    })
-
-    let swTx = await burnerAccountClient.sendTransaction(tx.data, {
-            paymasterServiceData: {
-              mode: 'SPONSORED',
-            },
-          })
-
-
-    let resp = await swTx.wait()
-
-    return ""
-
+    throw new Error("Historical EAS attestations are read-only in MyOrgWallet.");
   }
   static async getVcRevokedAttestation(chain: Chain, orgDid: string, vccomm: string) {
 
@@ -477,7 +406,7 @@ class AttestationService {
       let decodedData : SchemaDecodedItem[] = []
 
       try {
-        const att = await eas.getAttestation(item.id)
+        const att = await getEas().getAttestation(item.id)
         decodedData = schemaEncoder.decodeData(att.data);
         for (const field of decodedData) {
 
@@ -518,204 +447,7 @@ class AttestationService {
 
 
   static async storeAttestation(chain: Chain, schema: string, encodedData: any, delegator: MetaMaskSmartAccount, delegate: MetaMaskSmartAccount, delegationChain: Delegation[], easInstance?: EAS, verifyAttestationAvailability: boolean = true) {
-
-    console.info("inside store attestation: ", delegator.address)
-
-    const key1 = BigInt(Date.now())      // or some secure random
-    const nonce1 = encodeNonce({ key: key1, sequence: 0n })
-
-    // This code was duplicated and causing issues - removing it
-
-
-    const paymasterClient = createPaymasterClient({
-      transport: http(PAYMASTER_URL),
-    });
-
-
-
-    try {
-      const key1 = BigInt(Date.now())      // or some secure random
-      const nonce1 = encodeNonce({ key: key1, sequence: 0n })
-
-      // Use the provided EAS instance or create a new one
-      const easToUse = easInstance || eas;
-      console.info("eas connect: ", easToUse)
-      console.info("delegator: ", delegator)
-
-      let tx = await easToUse.attest({
-        schema: schema,
-        data: {
-          recipient: delegator.address,
-          expirationTime: 0n, // BigInt in v6
-          revocable: true,
-          data: encodedData
-        }
-      })
-
-
-      console.info("eas attest tx: ", tx)
-      const executions = [
-        {
-          target: tx.data.to,
-          value: 0n,
-          callData: tx.data.data,
-        },
-      ];
-
-
-      const paymasterClient = createPaymasterClient({
-        transport: http(PAYMASTER_URL),
-      });
-
-
-      console.info("pimlico client configruation for BUNDLER URL")
-      const pimlicoClient = createPimlicoClient({
-        transport: http(BUNDLER_URL),
-      });
-      const bundlerClient = createBundlerClient({
-                      transport: http(BUNDLER_URL),
-                      paymaster: paymasterClient,
-                      chain: chain,
-                      paymasterContext: {
-                        mode:             'SPONSORED',
-                      },
-                    });
-
-      console.info("redeem delegations: ", delegationChain)
-      console.info("delegation chain length: ", delegationChain.length)
-      console.info("executions: ", executions)
-
-      const data = DelegationFramework.encode.redeemDelegations({
-        delegations: [ delegationChain ],
-        modes: [SINGLE_DEFAULT_MODE],
-        executions: [executions]
-      });
-
-      //console.info("encoded delegation data: ", data)
-
-
-      const { fast: fee } = await pimlicoClient.getUserOperationGasPrice();
-      let userOpHash: Hex;
-
-      userOpHash = await bundlerClient.sendUserOperation({
-        account: delegate,
-        calls: [
-          {
-            to: delegate.address,
-            data,
-          },
-        ],
-        nonce: nonce1,
-        paymaster: paymasterClient,
-        ...fee
-
-      });
-
-      console.info("done sending user operation")
-      console.info("waiting for user operation receipt with hash: ", userOpHash)
-
-      // Add timeout to prevent hanging
-      const timeoutPromise = new Promise((_, reject) => {
-        setTimeout(() => reject(new Error('User operation receipt timeout after 60 seconds')), 60000);
-      });
-
-      const userOperationReceipt = await Promise.race([
-        bundlerClient.waitForUserOperationReceipt({ hash: userOpHash }),
-        timeoutPromise
-      ]);
-      console.info("......... add attestation receipt ................: ", userOperationReceipt)
-      
-      // Verify attestation was created and is available with retry logic (only if requested)
-      if (verifyAttestationAvailability) {
-        console.info("Verifying attestation availability...");
-        const maxRetries = 5;
-        const baseDelay = 4000; // Start with 4 seconds
-        let attestationQuery = null;
-
-        let lastError = null;
-        
-        for (let attempt = 1; attempt <= maxRetries; attempt++) {
-          try {
-            // Calculate delay with exponential backoff: 2s, 4s, 8s, 16s, 32s
-            const delay = baseDelay * Math.pow(2, attempt - 1);
-            console.info(`🔄 Attempt ${attempt}/${maxRetries}: Waiting ${delay}ms before verification...`);
-            
-            await new Promise(resolve => setTimeout(resolve, delay));
-            
-            // Step 1: Query the attestation on-chain to verify it exists
-            console.info("🔍 Step 1: Verifying on-chain attestation...");
-            attestationQuery = await easToUse.getAttestation((userOperationReceipt as any).receipt.transactionHash);
-            console.info(`✅ On-chain attestation verified successfully on attempt ${attempt}:`, attestationQuery);
-            
-            // Step 2: Query the attestation via subgraph to verify indexer is ready
-            console.info("🔍 Step 2: Verifying GraphQL indexer availability...");
-            const txHash = (userOperationReceipt as any).receipt.transactionHash;
-
-
-
-            const query = `
-            query Attestations($first: Int, $txHash: String! ) {
-              attestations(first: $first, where: { 
-                    txHash: $txHash
-                    revoked: false
-              }) {
-                id
-                schema
-              }
-            }
-          `;
-          
-            const resp = await fetchJson({ query, variables: { first: 1000, txHash: txHash } }) as any;
-            const data = resp?.data;
-
-            
-            if (data.attestations && data.attestations.length > 0) {
-              const attestation = data.attestations[0];
-              console.info(`✅ GraphQL indexer verification successful on attempt ${attempt}:`, attestation);
-              
-
-              
-              // Success! Both on-chain and GraphQL are ready
-              console.info("🎉 Complete verification successful - attestation is available both on-chain and via GraphQL!");
-              break;
-              
-            } else {
-              throw new Error("GraphQL query returned no attestations for transaction hash");
-            }
-            
-          } catch (verificationError) {
-            lastError = verificationError;
-            console.warn(`⚠️ Attestation verification attempt ${attempt}/${maxRetries} failed:`, verificationError);
-            
-            if (attempt === maxRetries) {
-              console.warn("⚠️ All attestation verification attempts failed. Final error:", lastError);
-              console.warn("⚠️ This is just verification - the main operation succeeded, so continuing...");
-              console.warn("⚠️ Note: Attestation may not be immediately available via GraphQL indexer");
-            } else {
-              console.info(`⏳ Retrying in ${baseDelay * Math.pow(2, attempt)}ms...`);
-            }
-          }
-        }
-      } else {
-        console.info("⏭️ Skipping attestation availability verification as requested");
-      }
-    }
-    catch (error) {
-      console.info(">>>>>>>>>>>> error trying to save using delegate address: ", delegate.address)
-      console.info(">>>>>>>>>>>>>> try saving with Delegation Manager")
-      console.error("......... error: ", error)
-
-      // Log more detailed error information
-      if (error instanceof Error) {
-        console.error("Error name:", error.name);
-        console.error("Error message:", error.message);
-        console.error("Error stack:", error.stack);
-      }
-
-      // Re-throw the error to prevent silent failures
-      throw error;
-    }
-
+    throw new Error("Open Credentials and attestations to review and sign a FaithNet credential.");
   }
 
 
@@ -723,48 +455,7 @@ class AttestationService {
   static AIAgentSchemaUID = "0xeab949eeef45faa3119bea08f4fa0460e446354f1eee808737266bd6c3588e8b"
   static AIAgentSchema = this.BaseSchema + "string orgdid, string agentdomain"
   static async addAIAgentAttestation(chain: Chain, attestation: AIAgentAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], aiAgentAccountClient: MetaMaskSmartAccount, aiAgentDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    console.info("....... add ai agent attestation signer: ", signer)
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    console.info("create ai agent attestation: ", attestation)
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.agentDomain) {
-
-      const schemaEncoder = new SchemaEncoder(this.AIAgentSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'orgdid', value: attestation.orgDid, type: 'string' },
-          { name: 'agentdomain', value: attestation.agentDomain, type: 'string' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.AIAgentSchemaUID, encodedData, aiAgentAccountClient, aiAgentDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-        console.info("********************  done adding ai agent attestation *********************")
-
-    }
-
-    return attestation.entityId
-
+    return reviewCredential("Agent", attestation);
   }
   static constructAIAgentAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -841,51 +532,7 @@ class AttestationService {
   static IndivSchemaUID = "0x6cec06c3c01411fb63e6635161a5b761c0f57c99d5e067d459174d193b32b6fb"
   static IndivSchema = this.BaseSchema + "string orgdid, string name"
   static async addIndivAttestation(chain: Chain, attestation: IndivAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], indivAccountClient: MetaMaskSmartAccount, indivDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    console.info("....... add indiv attestation signer: ", signer)
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    console.info("create attestation: ", attestation)
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.name) {
-
-      const schemaEncoder = new SchemaEncoder(this.IndivSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'orgdid', value: attestation.orgDid, type: 'string' },
-          { name: 'name', value: attestation.name, type: 'string' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.IndivSchemaUID, encodedData, indivAccountClient, indivDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-        console.info("********************  done adding indiv attestation *********************")
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("IndividualIdentity", attestation);
   }
   static constructIndivAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -960,49 +607,7 @@ class AttestationService {
   static OrgIndivSchemaUID = "0xf814ab5706be8e7e4491e73c729a35453a5b8ebf48b0975dc95ddb77162b149f"
   static OrgIndivSchema = this.BaseSchema + "string indivdid, string name, string delegation"
   static async addOrgIndivAttestation(chain: Chain, attestation: OrgIndivAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.name && attestation.delegation) {
-
-      const schemaEncoder = new SchemaEncoder(this.OrgIndivSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'indivdid', value: attestation.indivDid, type: 'string' },
-          { name: 'name', value: attestation.name, type: 'string' },
-          { name: 'delegation', value: attestation.delegation, type: 'string' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.OrgIndivSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-        console.info("********************  done adding attestation *********************")
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("OrganizationMembership", attestation);
   }
   static constructOrgIndivAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1083,70 +688,7 @@ class AttestationService {
   static OrgSchemaUID = "0x50aa9bcdc8b8d6c926a9790dd7dc81f74b30f29b697777c8c7e39384571f9d09"
   static OrgSchema = this.BaseSchema + "string name"
   static async addOrgAttestation(chain: Chain, attestation: OrgAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    console.info("....... add org attestation signer: ", signer)
-    console.info("....... signer type: ", typeof signer)
-    console.info("....... signer address: ", await signer.getAddress())
-    console.info("....... signer provider: ", signer.provider)
-
-    // Create a new EAS instance for this specific chain
-    const easContractAddress = EAS_CONTRACT_ADDRESS || "0x4200000000000000000000000000000000000021";
-    console.info("....... EAS contract address: ", easContractAddress)
-    const chainEas = new EAS(easContractAddress);
-    console.info("....... EAS instance created: ", chainEas)
-
-    try {
-      chainEas.connect(signer)
-      console.info("....... EAS connected successfully")
-    } catch (error) {
-      console.error("....... Error connecting EAS: ", error)
-      throw error
-    }
-
-
-
-    console.info("eas is connected so add org attestation: ", attestation)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    //console.info("attestation: ", attestation)
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.name) {
-
-      const schemaEncoder = new SchemaEncoder(this.OrgSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'name', value: attestation.name, type: 'string' },
-
-        ];
-
-        console.info("Store attestation: ", attestation)
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.OrgSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, chainEas, verifyAttestationAvailability)
-
-        console.info("send out attestation change event")
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("OrganizationIdentity", attestation);
   }
   static constructOrgAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1217,51 +759,7 @@ class AttestationService {
   static IndivAccountSchemaUID = "0x5c969e9ab4d9b6e2e4c77ab03395fdb70e907c1e3e55b1728f70319fc54b3169"
   static IndivAccountSchema = this.BaseSchema + "string accountname, string accountdid"
   static async addIndivAccountAttestation(chain: Chain, attestation: IndivAccountAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], indivAccountClient: MetaMaskSmartAccount, indivDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    console.info("....... add account attestation attestation: ", attestation)
-    console.info("...... delegation chain: ", delegationChain)
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    //console.info("attestation: ", attestation)
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.accountName) {
-
-      const schemaEncoder = new SchemaEncoder(this.IndivAccountSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'accountname', value: attestation.accountName, type: 'string' },
-          { name: 'accountdid', value: attestation.accountDid, type: 'string' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.IndivAccountSchemaUID, encodedData, indivAccountClient, indivDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("IndividualAccount", attestation);
   }
   static constructIndivAccountAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1338,51 +836,7 @@ class AttestationService {
   static AccountOrgDelSchemaUID = "0x4a66bdbef7dff7dd4f7b87d955e1e83ec2b457e81c3b32a4f909a527b2b0065c"
   static AccountOrgDelSchema = this.BaseSchema + "string accountdid, string accountname, string coacode, string coacategory, string delegation"
   static async addAccountOrgDelAttestation(chain: Chain, attestation: AccountOrgDelAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.accountName) {
-
-      const schemaEncoder = new SchemaEncoder(this.AccountOrgDelSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'accountdid', value: attestation.accountDid, type: 'string' },
-          { name: 'accountname', value: attestation.accountName, type: 'string' },
-
-
-          { name: 'coacode', value: attestation.coaCode, type: 'string' },
-          { name: 'coacategory', value: attestation.coaCategory, type: 'string' },
-
-          { name: 'delegation', value: attestation.delegation, type: 'string' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain,this.AccountOrgDelSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("AccountDelegation", attestation);
   }
   static constructAccountOrgDelAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1470,57 +924,7 @@ class AttestationService {
   static AccountIndivDelSchemaUID = "0x671dc5424b2424e57e002804b70b39d3150fc472a819e030237dc0a915ccaf33"
   static AccountIndivDelSchema = this.BaseSchema + "string indivdid, string accountdid, string accountname, string coacode, string coacategory, string orgdelegation, string indivdelegation"
   static async addAccountIndivDelAttestation(chain: Chain, attestation: AccountIndivDelAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.accountName) {
-
-      const schemaEncoder = new SchemaEncoder(this.AccountIndivDelSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'indivdid', value: attestation.indivDid, type: 'string' },
-
-          { name: 'accountdid', value: attestation.accountDid, type: 'string' },
-          { name: 'accountname', value: attestation.accountName, type: 'string' },
-
-
-          { name: 'coacode', value: attestation.coaCode, type: 'string' },
-          { name: 'coacategory', value: attestation.coaCategory, type: 'string' },
-
-
-          { name: 'orgdelegation', value: attestation.orgDelegation, type: 'string' },
-          { name: 'indivdelegation', value: attestation.indivDelegation, type: 'string' },
-
-        ];
-
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain,this.AccountIndivDelSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("AccountDelegation", attestation);
   }
   static constructAccountIndivDelAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1619,50 +1023,7 @@ class AttestationService {
   static OrgAccountSchemaUID = "0xf965206ce74eb4591fca4065803bd1512041bc8816444265a4c2fa497f5f43f1"
   static OrgAccountSchema = this.BaseSchema + "string accountdid, string accountname, string coacode, string coacategory"
   static async addOrgAccountAttestation(chain: Chain, attestation: OrgAccountAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.accountName) {
-
-      const schemaEncoder = new SchemaEncoder(this.OrgAccountSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'accountdid', value: attestation.accountDid, type: 'string' },
-          { name: 'accountname', value: attestation.accountName, type: 'string' },
-
-
-          { name: 'coacode', value: attestation.coaCode, type: 'string' },
-          { name: 'coacategory', value: attestation.coaCategory, type: 'string' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain,this.OrgAccountSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-
-
-    return attestation.entityId
-
+    return reviewCredential("OrganizationAccount", attestation);
   }
   static constructOrgAccountAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1748,68 +1109,10 @@ class AttestationService {
   static SocialSchemaUID = "0xd00b6934cdad8201a14471d066718b63ae5be129cde05159afd2fce232f4b06d"
   static SocialSchema = this.BaseSchema + "string name, string url"
   static async addSocialAttestation(chain: Chain, attestation: SocialAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], indivAccountClient: MetaMaskSmartAccount, burnerAccountClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.name != undefined && attestation.url != undefined && attestation.proof != undefined) {
-
-      const schemaEncoder = new SchemaEncoder(this.SocialSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'name', value: attestation.name, type: 'string' },
-          { name: 'url', value: attestation.url, type: 'string' },
-        ];
-
-      const encodedData = schemaEncoder.encodeData(schemaItems);
-
-      console.info("store attestation")
-              await AttestationService.storeAttestation(chain, this.SocialSchemaUID, encodedData, indivAccountClient, burnerAccountClient, delegationChain, undefined, verifyAttestationAvailability)
-
-      console.info("done")
-      let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-      attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-    else {
-      console.info("parms: ", attestation.vccomm, attestation.vcsig, attestation.vciss, attestation.name, attestation.url, attestation.proof)
-
-
-      throw new Error("social attestation info not complete")
-    }
-
-    return attestation.entityId
+    return reviewCredential("SocialAccount", attestation);
   }
   static async updateSocialAttestation(chain: Chain, attestation: SocialAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, walletClient: WalletClient): Promise<void> {
-
-    eas.connect(signer)
-
-    // revoke
-    if (attestation?.uid) {
-      let tx = await eas.revoke({ schema: this.SocialSchemaUID, data: { uid: attestation.uid }})
-      let trx = await orgAccountClient.sendTransaction(tx.data, {
-        paymasterServiceData: {
-          mode: 'SPONSORED',
-        },
-      })
-      let rsl = await trx.wait()
-    }
-
-    let result2 = await this.addSocialAttestation(chain, attestation, signer, delegationChain, orgAccountClient, orgAccountClient)
+    return reviewCredential("SocialAccount", attestation);
   }
   static constructSocialAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1889,44 +1192,7 @@ class AttestationService {
   static RegisteredDomainSchemaUID = "0xf4385673957d7b6a14c1c175cb46ffb90bfc7a31b7515333582d32de797d2d85"
   static RegisteredDomainSchema = this.BaseSchema + "string domain, uint64 domaincreationdate"
   static async addRegisteredDomainAttestation(chain: Chain, attestation: RegisteredDomainAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.domain && attestation.domaincreationdate) {
-
-      const schemaEncoder = new SchemaEncoder(this.RegisteredDomainSchema);
-      const schemaItems : SchemaItem[] = [
-
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'domain', value: attestation.domain, type: 'string' },
-          { name: 'domaincreationdate', value: attestation.domaincreationdate, type: 'uint64' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.RegisteredDomainSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-    return attestation.entityId
-
+    return reviewCredential("DomainRegistration", attestation);
   }
   static constructRegisteredDomainAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -1997,44 +1263,7 @@ class AttestationService {
   static RegisteredENSSchemaUID = "0xa5fd47bc58477f60bf9e0578d792ac9831563f11bfc453111bec62cac130d6b2"
   static RegisteredENSSchema = this.BaseSchema + "string name, uint64 enscreationdate"
   static async addRegisteredENSAttestation(chain: Chain, attestation: RegisteredENSAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.name && attestation.enscreationdate) {
-
-      const schemaEncoder = new SchemaEncoder(this.RegisteredENSSchema);
-      const schemaItems : SchemaItem[] = [
-
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'name', value: attestation.name, type: 'string' },
-          { name: 'enscreationdate', value: attestation.enscreationdate, type: 'uint64' },
-
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.RegisteredENSSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-    return attestation.entityId
-
+    return reviewCredential("NameRegistration", attestation);
   }
   static constructRegisteredENSAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -2105,50 +1334,7 @@ class AttestationService {
   static StateRegistrationSchemaUID = "0x3d1a1b62328b2161cd15c71ada653f08dc92644707a3321af21067746729335c"
   static StateRegistrationSchema = this.BaseSchema + "string name, string idnumber, string status, uint64 formationdate, string locationaddress"
   static async addStateRegistrationAttestation(chain: Chain, attestation: StateRegistrationAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.name) {
-
-      //console.info("adding attestation: ", attestation)
-      const schemaEncoder = new SchemaEncoder(this.StateRegistrationSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'name', value: attestation.name, type: 'string' },
-          { name: 'idnumber', value: attestation.idnumber, type: 'string' },
-          { name: 'status', value: attestation.status, type: 'string' },
-          { name: 'formationdate', value: issuedate, type: 'uint64' },
-          { name: 'locationaddress', value: attestation.locationaddress, type: 'string' },
-        ];
-
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-
-        console.info("store state registration ... attestation")
-        await AttestationService.storeAttestation(chain, this.StateRegistrationSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-
-    }
-
-    return attestation.entityId
-
+    return reviewCredential("StateRegistration", attestation);
   }
   static constructStateRegistrationAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -2239,47 +1425,7 @@ class AttestationService {
   static EmailSchemaUID = "0x6726283e51f9967cce55736a73082ef5e0d653f77fed99c255e9a150217d059a"
   static EmailSchema = this.BaseSchema + "string type, string email"
   static async addEmailAttestation(chain: Chain, attestation: EmailAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof) {
-
-      //console.info("add email attestation: ", attestation)
-      const schemaEncoder = new SchemaEncoder(this.EmailSchema);
-      const schemaItems : SchemaItem[] = [
-
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'type', value: attestation.type, type: 'string' },
-          { name: 'email', value: attestation.email, type: 'string' },
-
-        ];
-
-
-
-      const encodedData = schemaEncoder.encodeData(schemaItems);
-              await AttestationService.storeAttestation(chain, this.EmailSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, verifyAttestationAvailability)
-
-      let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-      attestationsEmitter.emit('attestationChangeEvent', event);
-
-
-    }
-
-    return attestation.entityId
+    return reviewCredential("Email", attestation);
   }
   static constructEmailAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -2381,42 +1527,7 @@ class AttestationService {
   static WebsiteSchemaUID = "0x5afa13313c6ba5a36ff495105bcd15106fc7c706ba7a58911d90d0ea412b3d6f"
   static WebsiteSchema = this.BaseSchema + "string type, string url"
   static async addWebsiteAttestation(chain: Chain, attestation: WebsiteAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof && attestation.type && attestation.url) {
-      const schemaEncoder = new SchemaEncoder(this.WebsiteSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'type', value: attestation.type, type: 'string' },
-          { name: 'url', value: attestation.url, type: 'string' },
-        ];
-
-      const encodedData = schemaEncoder.encodeData(schemaItems);
-              await AttestationService.storeAttestation(chain, this.WebsiteSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, true)
-
-      let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-      attestationsEmitter.emit('attestationChangeEvent', event);
-
-
-    }
-
-
-    return attestation.entityId
+    return reviewCredential("Website", attestation);
   }
   static constructWebsiteAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -2498,41 +1609,7 @@ class AttestationService {
   static InsuranceSchemaUID = "0xc953d1ea2c3802bee32b482c89c62eb4c41782f3f6dc02bcac06ae8ebab72abd"
   static InsuranceSchema = this.BaseSchema + "string type, string policy"
   static async addInsuranceAttestation(chain: Chain, attestation: InsuranceAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof) {
-
-      const schemaEncoder = new SchemaEncoder(this.InsuranceSchema);
-      const schemaItems : SchemaItem[] = [
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'type', value: attestation.type, type: 'string' },
-          { name: 'policy', value: attestation.policy, type: 'string' },
-        ];
-
-        const encodedData = schemaEncoder.encodeData(schemaItems);
-        await AttestationService.storeAttestation(chain, this.InsuranceSchemaUID, encodedData, orgAccountClient, orgDelegateClient, delegationChain, undefined, true)
-
-        let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-        attestationsEmitter.emit('attestationChangeEvent', event);
-
-    }
-
-    return attestation.entityId
+    return reviewCredential("Insurance", attestation);
   }
   static constructInsuranceAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -2613,47 +1690,7 @@ class AttestationService {
   static IndivEmailSchemaUID = "0x78169438b35b97515fdb9d53e942b90bb380c0c56319a88ff2862425dc4bed20"
   static IndivEmailSchema = this.BaseSchema + "string class, string email"
   static async addIndivEmailAttestation(chain: Chain, attestation: IndivEmailAttestation, signer: ethers.JsonRpcSigner, delegationChain: Delegation[], indivAccountClient: MetaMaskSmartAccount, burnerAccountClient: MetaMaskSmartAccount, verifyAttestationAvailability: boolean = true): Promise<string> {
-
-    eas.connect(signer)
-
-    const issuedate = Math.floor(new Date().getTime() / 1000); // Convert to seconds
-    const expiredate = Math.floor(new Date("2027-03-10").getTime() / 1000); // Convert to seconds
-
-    if (attestation.vccomm && attestation.vcsig && attestation.vciss && attestation.vcid && attestation.proof) {
-
-      //console.info("add email attestation: ", attestation)
-      const schemaEncoder = new SchemaEncoder(this.IndivEmailSchema);
-      const schemaItems : SchemaItem[] = [
-
-          { name: 'entityid', value: attestation.entityId, type: 'string' },
-          { name: 'hash', value: attestation.hash, type: 'bytes32' },
-          { name: 'issuedate', value: issuedate, type: 'uint64' },
-          { name: 'expiredate', value: expiredate, type: 'uint64' },
-
-          { name: 'vccomm', value: attestation.vccomm, type: 'string' },
-          { name: 'vcsig', value: attestation.vcsig, type: 'string' },
-          { name: 'vciss', value: attestation.vciss, type: 'string' },
-          { name: 'vcid', value: attestation.vcid, type: 'string' },
-
-          { name: 'proof', value: attestation.proof, type: 'string' },
-
-          { name: 'class', value: attestation.type, type: 'string' },
-          { name: 'email', value: attestation.email, type: 'string' },
-
-        ];
-
-
-
-      const encodedData = schemaEncoder.encodeData(schemaItems);
-              await AttestationService.storeAttestation(chain, this.IndivEmailSchemaUID, encodedData, indivAccountClient, burnerAccountClient, delegationChain, undefined, verifyAttestationAvailability)
-
-      let event: AttestationChangeEvent = {action: 'add', entityId: attestation.entityId, attestation: attestation};
-      attestationsEmitter.emit('attestationChangeEvent', event);
-
-
-    }
-
-    return attestation.entityId
+    return reviewCredential("Email", attestation);
   }
   static constructIndivEmailAttestation(chain: Chain, uid: string, schemaId: string, entityId : string, attester: string, hash: string, decodedData: SchemaDecodedItem[]) : Attestation | undefined {
 
@@ -2764,123 +1801,11 @@ class AttestationService {
   }
 
   static async deleteIssuerAttestation(uid: string, schemaId: string, signer: ethers.JsonRpcSigner, burnerAccountClient: MetaMaskSmartAccount): Promise<void> {
-
-    eas.connect(signer)
-
-    if (burnerAccountClient) {
-
-      //let att = atts[0]
-      let txs : any[] = []
-
-      const tx = await eas.revoke({ schema: schemaId, data: { uid: uid }})
-      txs.push(tx.data)
-
-      console.info("send transactions: ", schemaId, uid)
-      const delTx = await burnerAccountClient.sendTransaction(txs, {
-        paymasterServiceData: {
-          mode: 'SPONSORED',
-        },
-      })
-      const delResp = await delTx.wait()
-      console.info("delete done: ", delResp)
-
-    }
-
-
+    throw new Error("Historical EAS attestations are read-only in MyOrgWallet.");
   }
 
   static async deleteAttestations(chain: Chain, atts: Attestation[], signer: ethers.JsonRpcSigner, delegationChain: Delegation[], delegateClient: MetaMaskSmartAccount): Promise<void> {
-
-    eas.connect(signer)
-
-    const pimlicoClient = createPimlicoClient({
-      transport: http(BUNDLER_URL),
-      //entryPoint: { address: ENTRY_POINT_ADDRESS, version: '0.7' },
-    });
-    const bundlerClient = createBundlerClient({
-                    transport: http(BUNDLER_URL),
-                    paymaster: createPaymasterClient({
-                      transport: http(PAYMASTER_URL),
-                    }),
-                    chain: chain,
-                    paymasterContext: {
-                      // at minimum this must be an object; for Biconomy you can use:
-                      mode:             'SPONSORED',
-                      //calculateGasLimits: true,
-                      //expiryDuration:  300,
-                    },
-                  });
-
-    const { fast: fee } = await pimlicoClient.getUserOperationGasPrice();
-    let userOpHash: Hex;
-
-    let calls = []
-
-    for (const att of atts) {
-      if (att.schemaId && att.uid) {
-
-        const tx = await eas.revoke({ schema: att.schemaId, data: { uid: att.uid }})
-
-        let execution = [
-          {
-            target: tx.data.to,
-            value: 0n,
-            callData: tx.data.data,
-          },
-        ];
-
-        console.info("redeemDelegations ........")
-        const data = DelegationFramework.encode.redeemDelegations({
-          delegations: [ delegationChain ],
-          modes: [SINGLE_DEFAULT_MODE],
-          executions: [execution]
-        });
-
-        const call = {
-          to: delegateClient.address,
-          data,
-        }
-
-        console.info("delete attestation: ", att.schemaId, att.uid)
-
-        console.info("################# sendUserOperation ........")
-        const singleCall = [call]
-        userOpHash = await bundlerClient.sendUserOperation({
-          account: delegateClient,
-          calls: singleCall,
-          ...fee,
-        });
-    
-    
-        const userOperationReceipt = await bundlerClient.waitForUserOperationReceipt({ hash: userOpHash });
-        console.info("################# delete result: ", userOperationReceipt)
-    
-        console.info("################# delete successful")
-
-        calls.push(call)
-      }
-    }
-
-
-    /*
-    console.info("################# sendUserOperation ........")
-    userOpHash = await bundlerClient.sendUserOperation({
-      account: delegateClient,
-      calls: calls,
-      ...fee,
-    });
-
-
-    const userOperationReceipt = await bundlerClient.waitForUserOperationReceipt({ hash: userOpHash });
-    console.info("################# delete result: ", userOperationReceipt)
-
-    console.info("################# delete successful")
-
-
-    let event: AttestationChangeEvent = {action: 'delete-all', entityId: ""};
-    attestationsEmitter.emit('attestationChangeEvent', event);
-    */
-
+    throw new Error("Historical EAS attestations are read-only in MyOrgWallet.");
   }
 
   static async deleteAllAttestations(): Promise<void> {
@@ -3022,7 +1947,7 @@ class AttestationService {
 
             try {
               const schemaEncoder = new SchemaEncoder(schema);
-              const att = await eas.getAttestation(item.id)
+              const att = await getEas().getAttestation(item.id)
               decodedData = schemaEncoder.decodeData(att.data);
               for (const field of decodedData) {
                 if (field["name"] == "entityid") {
@@ -3231,8 +2156,9 @@ class AttestationService {
 
 
     try {
+      if (!GRAPHQL_URL) return [];
       // Log the GraphQL endpoint being used for debugging
-      const graphQLEndpoint = graphQLUrl + "/graphql";
+      const graphQLEndpoint = graphQLUrl;
       console.info(`Loading organizations from GraphQL endpoint: ${graphQLEndpoint}, chain: ${chain?.id}`);
 
 
@@ -3265,7 +2191,7 @@ class AttestationService {
 
 
         // get attestation from eas contract
-        const att = await eas.getAttestation(item.id)
+        const att = await getEas().getAttestation(item.id)
 
         let schema = this.OrgSchema
 
@@ -3333,11 +2259,12 @@ class AttestationService {
       return organizations;
 
     } catch (error) {
-      const graphQLEndpoint = graphQLUrl + "/graphql";
+      const graphQLEndpoint = graphQLUrl;
       console.error("Error loading organizations:", error);
       console.error("GraphQL endpoint attempted:", graphQLEndpoint);
       console.error("Chain ID:", chain?.id);
       console.error("Schema ID:", AttestationService.OrgSchemaUID);
+      return [];
     }
   }
 
@@ -3462,7 +2389,7 @@ class AttestationService {
     // cycle through aes attestations and update entity with attestation info
     for (const item of data.attestations) {
 
-      const att = await eas.getAttestation(item.id)
+      const att = await getEas().getAttestation(item.id)
 
       //console.info("reading attestations: ", item.id, data.attestations.length)
       if (schemaId == this.IndivSchemaUID) {
@@ -3628,7 +2555,7 @@ class AttestationService {
     let rtnAttestations : Attestation[] = []
     for (const item of data.attestations) {
       if (schemaId == this.RegisteredDomainSchemaUID) {
-        const att = await eas.getAttestation(item.id)
+        const att = await getEas().getAttestation(item.id)
         const schemaEncoder = new SchemaEncoder(this.RegisteredDomainSchema);
         const decodedData = schemaEncoder.decodeData(att.data);
         if (this.checkEntity(entityId, decodedData)) {
@@ -3674,7 +2601,7 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
   for (const item of data.attestations) {
     const schemaEncoder = new SchemaEncoder(this.IndivSchema);
 
-    const att = await eas.getAttestation(item.id)
+    const att = await getEas().getAttestation(item.id)
     const decodedData = schemaEncoder.decodeData(att.data);
     if (this.checkEntity(entityId, decodedData)) {
       const indAtt = this.constructIndivAttestation(chain, item.id, item.schema, entityId, item.attester, "", decodedData)
@@ -3720,7 +2647,7 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
       if (schemaId == this.OrgIndivSchemaUID) {
         const schemaEncoder = new SchemaEncoder(this.OrgIndivSchema);
 
-        const att = await eas.getAttestation(item.id)
+        const att = await getEas().getAttestation(item.id)
         const decodedData = schemaEncoder.decodeData(att.data);
         if (this.checkEntity(entityId, decodedData)) {
           const orgAddress = item.attester
@@ -3958,26 +2885,7 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
   ]
 
   static async revokeAttestation(uid: string, orgAccountClient: MetaMaskSmartAccount, orgDelegateClient: MetaMaskSmartAccount, delegationChain: Delegation[]): Promise<void> {
-    try {
-      console.info("Revoking attestation:", uid);
-
-      // TODO: Implement actual revocation using EAS
-      // This will need to be implemented using the EAS SDK
-      // const revoke = await eas.revoke({
-      //   uid: uid,
-      // });
-
-      // Emit event to update UI
-      let event: AttestationChangeEvent = {
-        action: 'revoke',
-        entityId: uid
-      };
-      attestationsEmitter.emit('attestationChangeEvent', event);
-
-    } catch (error) {
-      console.error("Error revoking attestation:", error);
-      throw error;
-    }
+    throw new Error("Historical EAS attestations are read-only in MyOrgWallet.");
   }
 }
 

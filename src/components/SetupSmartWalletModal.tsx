@@ -69,7 +69,7 @@ const SetupSmartWalletModal: React.FC = () => {
   };
 
   // Handlers for each step
-  // Note: Wallet connection is now handled in the welcome page via Web3Auth or MetaMask
+  // Note: Wallet connection is now handled in the welcome page
 
 
   const handleBuildWallet = async () => {
@@ -110,7 +110,7 @@ const SetupSmartWalletModal: React.FC = () => {
       // Check if we already have the owner and signatory from the welcome page
       let owner, signatory;
       
-      // Check if we're using MetaMask (injected provider) or Web3Auth
+      // Check if we're using MetaMask (injected provider)
       const provider = (window as any).ethereum;
       const isUsingMetaMask = selectedSignatoryFactory && provider && selectedSignatoryFactoryName === 'injectedProviderSignatoryFactory';
       console.info("------------> handleBuildWallet 2: ", isUsingMetaMask)
@@ -142,7 +142,7 @@ const SetupSmartWalletModal: React.FC = () => {
           throw new Error(`MetaMask connection error: ${errorMessage}. Please ensure MetaMask is connected and try again.`);
         }
       } else {
-        // For Web3Auth or other providers, we can safely call login
+        // For other providers, we can safely call login
         const loginResp = await selectedSignatoryFactory.login();
         owner = loginResp.owner;
         signatory = loginResp.signatory;

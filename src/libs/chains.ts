@@ -1,3 +1,5 @@
+import { faithnet, faithnetRpcUrl } from "../config/faithnet";
+import { BUNDLER_URL } from "../config";
 import {
   createWalletClient,
   http,
@@ -77,6 +79,7 @@ export enum SupportedChainId {
 
 
 export const CHAINS: Record<number, Chain> = {
+  [faithnet.id]: faithnet,
   [SupportedChainId.ETH_MAINNET]: mainnet,
   [SupportedChainId.OPTIMISM_MAINNET]: optimism,
   [SupportedChainId.BASE_MAINNET]: base,
@@ -99,6 +102,7 @@ export const DEFAULT_MAX_FEE = 1000n;
 export const DEFAULT_FINALITY_THRESHOLD = 2000;
 
 export const CHAIN_IDS_TO_RPC_URLS: Record<number, string> = {
+  [faithnet.id]: faithnetRpcUrl,
   [SupportedChainId.ETH_MAINNET]: ETHERUM_RPC_URL,
   [SupportedChainId.OPTIMISM_MAINNET]: OPTIMISM_RPC_URL,
   [SupportedChainId.BASE_MAINNET]: "https://mainnet.base.org",
@@ -118,6 +122,7 @@ export const CHAIN_IDS_TO_RPC_URLS: Record<number, string> = {
 };
 
 export const CHAIN_IDS_TO_BUNDLER_URL: Record<number, string> = {
+  [faithnet.id]: BUNDLER_URL,
   [SupportedChainId.ETH_MAINNET]: ETHERUM_BUNDLER_URL,
   [SupportedChainId.OPTIMISM_MAINNET]: OPTIMISM_BUNDLER_URL,
   [SupportedChainId.BASE_MAINNET]: BASE_SEPOLIA_BUNDLER_URL,
@@ -137,6 +142,7 @@ export const CHAIN_IDS_TO_BUNDLER_URL: Record<number, string> = {
 };
 
 export const CHAIN_TO_CHAIN_NAME: Record<number, string> = {
+  [faithnet.id]: faithnet.name,
   [SupportedChainId.ETH_MAINNET]: "Ethereum Mainnet",
   [SupportedChainId.OPTIMISM_MAINNET]: "Optimism Mainnet",
   [SupportedChainId.BASE_MAINNET]: "Base Mainnet",
@@ -158,6 +164,7 @@ export const CHAIN_TO_CHAIN_NAME: Record<number, string> = {
 };
 
 export const CIRCLE_SUPPORTED_CHAINS: Record<number, boolean> = {
+  [faithnet.id]: false,
   [SupportedChainId.ETH_MAINNET]: false,
   [SupportedChainId.OPTIMISM_MAINNET]: false,
   [SupportedChainId.BASE_MAINNET]: false,

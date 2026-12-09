@@ -4,7 +4,6 @@ import { useWallectConnectContext } from '../context/walletConnectContext';
 import AttestationService, { attestationsEmitter, type AttestationChangeEvent } from '../service/AttestationService';
 import { Implementation, toMetaMaskSmartAccount } from '@metamask/delegation-toolkit';
 import { createPublicClient, http, keccak256, stringToHex, zeroAddress, toHex } from 'viem';
-import { sepolia } from 'viem/chains';
 import { encodeNewAgent, getAgentByDomain, ensureIdentityWithAA, fetchAgentsByOwner, checkAgentExistsByDomain, type AgentData, type AgentsResponse } from '../service/AgentAdapter';
 import { createBundlerClient } from 'viem/account-abstraction';
 import { createPimlicoClient } from 'permissionless/clients/pimlico';
@@ -137,7 +136,7 @@ const AddAgentModal: React.FC<AddAgentModalProps> = ({ isVisible, onClose, orgDi
 
       // 1) Check if agent already exists via API first (faster check)
       const existsInAPI = await checkAgentExistsByDomain(ownerAddress, normalizedDomain);
-      const publicClient = createPublicClient({ chain: sepolia, transport: http() });
+      const publicClient = createPublicClient({ chain, transport: http() });
       const identityRegistrationAddress = (import.meta as any).env.VITE_IDENTITY_REGISTRY_ADDRESS as `0x${string}`
       if (!identityRegistrationAddress) throw new Error('Missing VITE_IDENTITY_REGISTRY_ADDRESS')
       
@@ -214,7 +213,7 @@ const AddAgentModal: React.FC<AddAgentModalProps> = ({ isVisible, onClose, orgDi
         const bundlerClient = createBundlerClient({
           transport: http(BUNDLER_URL),
           paymaster: true,
-          chain: sepolia,
+          chain,
           paymasterContext: { mode: 'SPONSORED' },
         });
         const { fast: fee } = await pimlicoClient.getUserOperationGasPrice();
@@ -233,7 +232,7 @@ const AddAgentModal: React.FC<AddAgentModalProps> = ({ isVisible, onClose, orgDi
       await ensureIdentityWithAA({
         publicClient,
         bundlerUrl: BUNDLER_URL,
-        chain: sepolia,
+        chain,
         registry: identityRegistrationAddress,
         domain: domain.trim().toLowerCase(),
         agentAccount: agentAccountClient,

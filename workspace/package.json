@@ -1,0 +1,31 @@
+{
+  "name": "myorgwallet-workspace",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "deploy": "wrangler deploy --config vault.wrangler.toml && wrangler deploy",
+    "test": "tsx --test test/*.test.ts",
+    "typecheck": "tsc --noEmit",
+    "domain:publish": "tsx scripts/publish.mts",
+    "domain:check": "tsx scripts/publish.mts check"
+  },
+  "dependencies": {
+    "@agenticprimitives/a2a": "0.0.0-alpha.50",
+    "@agenticprimitives/attestations": "0.0.0-alpha.46",
+    "@agenticprimitives/capability-claims": "0.0.0-alpha.48",
+    "@agenticprimitives/chain-state-viem": "0.0.0-alpha.7",
+    "@agenticprimitives/delegation": "1.0.0-alpha.48",
+    "@agenticprimitives/harness": "0.0.0-alpha.32",
+    "@agenticprimitives/key-custody": "1.0.0-alpha.50",
+    "@agenticprimitives/privacy-credentials": "0.0.0-alpha.24",
+    "hono": "^4.13.18",
+    "jose": "^6.2.17",
+    "viem": "^2.52.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.6.0",
+    "wrangler": "^4.0.0"
+  }
+}

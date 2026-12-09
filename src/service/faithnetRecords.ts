@@ -1,0 +1,324 @@
+import { useEffect, useRef, useState } from "react";
+import { walletRequest } from "../context/faithnetSession";
+import { CREDENTIAL_TYPE } from "@agenticprimitives/attestations";
+import {
+  VC_CONTEXT_V2,
+  EIP712_SIG_2026_CONTEXT,
+  credentialHash,
+  type VerifiableCredential,
+} from "@agenticprimitives/verifiable-credentials";
+import { keccak256, toBytes, type Address } from "viem";
+
+export type RecordKind = "credential" | "attestation";
+export type AccountRole = "personal" | "organization" | "myorgwallet";
+export const walletIssuer = {
+  name: "myorgwallet-app.org",
+  address: "0xdb2f1e360F7CD39EaF8031c9f7Bd18a517d07fDB" as Address,
+};
+export const credentialFields: Record<string, string[]> = {
+  Evidence: [],
+  OrganizationStatement: [],
+  IndividualIdentity: ["name"],
+  OrganizationIdentity: ["name"],
+  OrganizationMembership: ["name", "role"],
+  Agent: ["agentDomain"],
+  IndividualAccount: ["accountName", "accountDid", "accountBalance"],
+  OrganizationAccount: [
+    "accountName",
+    "accountDid",
+    "accountBalance",
+    "coaCode",
+    "coaCategory",
+  ],
+  AccountDelegation: [
+    "accountName",
+    "accountDid",
+    "coaCode",
+    "coaCategory",
+    "delegationReference",
+  ],
+  SocialAccount: ["platform", "accountName", "profileUrl"],
+  DomainRegistration: ["domain", "creationDate"],
+  NameRegistration: ["name", "creationDate"],
+  StateRegistration: [
+    "name",
+    "registrationNumber",
+    "status",
+    "formationDate",
+    "address",
+  ],
+  Email: ["email", "purpose"],
+  Website: ["url", "websiteType"],
+  Insurance: ["policyType", "policyNumber"],
+};
+export const credentialTypes = Object.keys(credentialFields);
+const schemaNames = new Map<string, string>(
+  credentialTypes.map((type) => [
+    keccak256(toBytes("myorgwallet/" + type + "Credential")),
+    type,
+  ])
+);
+export function publicAttestationLabel(type: string, schema: string) {
+  const name =
+    (type === CREDENTIAL_TYPE.Evidence && schemaNames.get(schema)) ||
+    Object.entries(CREDENTIAL_TYPE).find(([, hash]) => hash === type)?.[0];
+  return name
+    ? name.replace(/([a-z])([A-Z])/g, "$1 $2") + " attestation"
+    : "Attestation";
+}
+export function prepareRecord(
+  statement: string,
+  subject: Address,
+  type = "Evidence",
+  claims?: Record<string, string>
+) {
+  return {
+    "@context": [VC_CONTEXT_V2],
+    type: ["VerifiableCredential", type + "Credential"],
+    issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
+    validFrom: new Date().toISOString(),
+    credentialSubject: {
+      id: "did:pkh:eip155:34348:" + subject.toLowerCase(),
+      statement,
+      ...(claims && Object.keys(claims).length > 0 && { claims }),
+    },
+  };
+}
+export function personalDraft(
+  doc: VerifiableCredential,
+  person: Address
+): VerifiableCredential {
+  if (doc.proof)
+    throw Error(
+      "Import the issuer-signed file or recover the original statement at Home."
+    );
+  return {
+    ...doc,
+    issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
+    credentialSubject: {
+      ...doc.credentialSubject,
+      id: "did:pkh:eip155:34348:" + person.toLowerCase(),
+    },
+  };
+}
+export function draftCredentialHash(doc: VerifiableCredential) {
+  const contexts = Array.from(
+    new Set([...doc["@context"], VC_CONTEXT_V2, EIP712_SIG_2026_CONTEXT])
+  );
+  return credentialHash({ ...doc, "@context": contexts });
+}
+export function chatStorageKey(person: string, org: string) {
+  return "mow.chat.34348." + person.toLowerCase() + "." + org.toLowerCase();
+}
+export type ChatDraft = {
+  id: string;
+  kind: RecordKind;
+  holderOrg?: Address;
+  issuer: AccountRole;
+  document: VerifiableCredential;
+};
+export function readChatDrafts(person: string, org: string): ChatDraft[] {
+  try {
+    const records = JSON.parse(
+      sessionStorage.getItem(chatStorageKey(person, org)) || "{}"
+    ).records;
+    return Array.isArray(records)
+      ? records.filter(
+          (r) =>
+            typeof r?.id === "string" &&
+            ["personal", "organization", "myorgwallet"].includes(r.issuer) &&
+            ["credential", "attestation"].includes(r.kind) &&
+            Array.isArray(r.document?.["@context"]) &&
+            Array.isArray(r.document.type) &&
+            typeof r.document.credentialSubject?.statement === "string"
+        )
+      : [];
+  } catch {
+    return [];
+  }
+}
+export type RecordRequest =
+  | { action: "browse"; org: Address }
+  | { action: "personal" }
+  | { action: BadgeAction; state: string }
+  | {
+      action: "import";
+      document: VerifiableCredential;
+      issuerSignature: string;
+    }
+  | { action: "issue"; document: VerifiableCredential }
+  | {
+      action: "publish";
+      hash: string;
+      type: string;
+      ticket: string;
+      handle: string;
+    };
+// Reserve during the click, before requesting a publication ticket.
+export function reserveRecordWindow(): Window | null {
+  const popup = window.open("", "_blank", "popup,width=560,height=720");
+  if (popup) {
+    popup.opener = null;
+    popup.document.title = "MyOrgWallet approval";
+    popup.document.body.textContent = "Preparing your FaithNet Home request…";
+  }
+  return popup;
+}
+/** Personal account badges verified by FaithNet Home and issued into the individual's vault. */
+export type BadgeAction = "linkedin" | "google" | "email";
+export const badgeLabel: Record<BadgeAction, string> = {
+  linkedin: "LinkedIn",
+  google: "Google",
+  email: "email",
+};
+const badgeType: Record<BadgeAction, string> = {
+  linkedin: "SocialAccountCredential",
+  google: "SocialAccountCredential",
+  email: "EmailCredential",
+};
+const isBadge = (action: string): action is BadgeAction => action in badgeType;
+export function useLinkedInBadge(home: string | undefined, person: Address, enabled = true) {
+  return useAccountBadge("linkedin", home, person, enabled);
+}
+export function useAccountBadge(
+  action: BadgeAction,
+  home: string | undefined,
+  person: Address,
+  enabled = true
+) {
+  const request = useRef<AbortController | null>(null);
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    setPending(false);
+    setError("");
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [action, home, person, enabled]);
+
+  async function start() {
+    if (!enabled || !home || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    setPending(true);
+    setError("");
+    try {
+      const result = await walletRequest(
+        action === "linkedin" ? "records/linkedin" : "records/badge",
+        action === "linkedin" ? {} : { provider: action },
+        controller.signal
+      );
+      if (controller.signal.aborted) return;
+      if (result.person !== person.toLowerCase() || !/^badge-[0-9a-f-]{36}$/.test(result.state))
+        throw Error(
+          "The " + badgeLabel[action] + " badge request did not match your individual account."
+        );
+      openRecordAtHome(home, person, { action, state: result.state });
+    } catch (err) {
+      if (!controller.signal.aborted) setError((err as Error).message);
+    } finally {
+      if (request.current === controller) {
+        request.current = null;
+        setPending(false);
+      }
+    }
+  }
+  return { start, pending, error };
+}
+export function openRecordAtHome(
+  home: string,
+  person: Address,
+  request: RecordRequest,
+  holderOrg?: Address,
+  approvalWindow?: Window | null
+) {
+  const homeUrl = new URL(home);
+  if (isBadge(request.action) && holderOrg)
+    throw Error("Verify " + badgeLabel[request.action] + " using your personal vault.");
+  if (
+    homeUrl.protocol !== "https:" ||
+    !/^(?:[a-z0-9-]+\.)?faithnet\.me$/.test(homeUrl.hostname) ||
+    homeUrl.origin !== home
+  )
+    throw Error("Choose a verified FaithNet Home.");
+  const state = "state" in request ? request.state : crypto.randomUUID();
+  const org =
+    holderOrg ?? (request.action === "browse" ? request.org : "personal");
+  const issuer = "myorgwallet";
+  const fields =
+    request.action === "issue"
+      ? {
+          type: request.document.type.at(-1),
+          statement: request.document.credentialSubject.statement,
+          validFrom: request.document.validFrom,
+          claims: request.document.credentialSubject.claims,
+        }
+      : request.action === "publish"
+      ? {
+          hash: request.hash,
+          type: request.type,
+          ticket: request.ticket,
+          handle: request.handle,
+        }
+      : request.action === "import"
+      ? {
+          document: request.document,
+          issuerSignature: request.issuerSignature,
+        }
+      : {};
+  const singleApproval =
+    request.action === "issue" ||
+    request.action === "publish" ||
+    isBadge(request.action);
+  const popup =
+    (request.action === "issue" || request.action === "publish") && approvalWindow === undefined
+      ? reserveRecordWindow()
+      : approvalWindow;
+  if (popup?.closed) throw Error("The approval window was closed.");
+  const pending = JSON.stringify({
+    state,
+    person,
+    ...(holderOrg && { holderOrg }),
+    org,
+    issuer,
+    action: request.action,
+    started: Date.now(),
+    ...(request.action === "issue" && {
+      draftHash: draftCredentialHash(request.document),
+    }),
+    hash: request.action === "publish" ? request.hash : undefined,
+    type:
+      isBadge(request.action)
+        ? badgeType[request.action]
+        : "document" in request
+        ? request.document.type.at(-1)
+        : undefined,
+  });
+  // The same-origin callback verifies the receipt in the window that made this request.
+  // Its own tab storage survives the trip through Home, including an identity-provider redirect.
+  const store = popup ? popup.sessionStorage : sessionStorage;
+  store.removeItem("mow.record-return");
+  store.setItem("mow.record-approval", pending);
+  if (popup) {
+    store.setItem("mow.approval-window", state);
+    sessionStorage.setItem("mow.waiting-for-approval", state);
+  }
+  homeUrl.pathname = "/wallet-record";
+  if (singleApproval) homeUrl.searchParams.set("from", "myorgwallet");
+  homeUrl.hash = new URLSearchParams({
+    request: JSON.stringify({
+      state,
+      person,
+      ...(holderOrg && { holderOrg }),
+      ...(request.action === "browse" && { org: request.org }),
+      action: request.action,
+      ...fields,
+    }),
+    // Home returns here only when this origin is registered for client myorgwallet.
+    wallet: window.location.origin,
+  }).toString();
+  if (popup) popup.location.replace(homeUrl.href);
+  else window.location.assign(homeUrl);
+}
