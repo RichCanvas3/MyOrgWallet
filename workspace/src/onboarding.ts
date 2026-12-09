@@ -7,7 +7,7 @@ import { organizationTool, type Fetcher } from "./sos";
 
 export type HeldBadge = { type: string; platform?: string; display?: string };
 export type Step = {
-  step: "email" | "website" | "organization" | "choose-registration" | "registration" | "personal" | "done";
+  step: "email" | "website" | "organization" | "choose-registration" | "registration" | "domain" | "personal" | "done";
   say: string;
   facts: Record<string, string>;
   actions: Action[];
@@ -18,7 +18,8 @@ export type Action =
   | { kind: "ask"; field: "website" | "name"; label: string }
   | { kind: "registration"; ref: string; label: string }
   | { kind: "lookup"; name: string; label: string }
-  | { kind: "choose-organization"; label: string };
+  | { kind: "choose-organization"; label: string }
+  | { kind: "domain"; domain?: string; label: string };
 type Candidate = {
   ref: string;
   name: string;
@@ -211,13 +212,26 @@ export async function nextStep(sos: Fetcher, input: Input, fetcher: typeof fetch
     ...(!has(badges, "SocialAccountCredential", "LinkedIn") ? [{ kind: "badge", badge: "linkedin", label: "Add LinkedIn badge" } as Action] : []),
     ...(!has(badges, "SocialAccountCredential", "Google") ? [{ kind: "badge", badge: "google", label: "Add Google badge" } as Action] : []),
   ];
+  const domainBadge = orgBadges.find((b) => b.type === "DomainRegistrationCredential");
+  if (registered && !domainBadge && steward) {
+    const known = clean(input.website) ? hostOf(String(input.website)) : [email, google].map((e) => e && workDomain(e)).find(Boolean);
+    if (known) facts.domain = known;
+    return {
+      step: "domain",
+      say: known
+        ? `Next, prove ${orgName ?? "your organization"} controls ${known}. You'll add one DNS TXT record; it ties the website and your work email to the State registration.`
+        : `Next, prove ${orgName ?? "your organization"} controls its web domain with one DNS TXT record.`,
+      facts,
+      actions: [{ kind: "domain", ...(known && { domain: known }), label: "Add domain badge" }],
+    };
+  }
   if (registered) {
     const actions = personalNext();
     return {
       step: actions.length ? "personal" : "done",
       say: actions.length
         ? `${orgName ?? "Your organization"} has its State registration badge. Next, add your ${actions.map((a) => a.label.replace(/^Add | badge$/g, "")).join(" and ")} badge so others can see who stewards it.`
-        : `You're set: your badges and ${orgName ?? "your organization"}'s State registration badge are in place.`,
+        : `You're set: your badges and ${orgName ?? "your organization"}'s State registration${domainBadge ? " and domain" : ""} badges are in place.`,
       facts,
       actions,
     };

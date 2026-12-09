@@ -8,7 +8,8 @@ export type OnboardingAction =
   | { kind: "ask"; field: "website" | "name"; label: string }
   | { kind: "registration"; ref: string; label: string }
   | { kind: "lookup"; name: string; label: string }
-  | { kind: "choose-organization"; label: string };
+  | { kind: "choose-organization"; label: string }
+  | { kind: "domain"; domain?: string; label: string };
 export type OnboardingCandidate = {
   ref: string;
   name: string;

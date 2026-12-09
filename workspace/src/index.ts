@@ -42,6 +42,7 @@ import {
 } from "./wallet-skills";
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
 import { registrationDraft } from "./registration";
+import { challenge, checkDomain, normalizeDomain } from "./domain";
 import { nextStep, onboardingInput } from "./onboarding";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
@@ -185,6 +186,18 @@ app.get("/.well-known/agent-card.json", (c) =>
         id: "myorgwallet.org.registration-draft",
         name: "State registration badge draft",
         description: "The claims and statement for an organization's State registration badge, from its Secretary of State record. The issuer checks them again before signing.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.domain.challenge",
+        name: "Domain badge record",
+        description: "The DNS TXT record an organization publishes to prove it controls a domain.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.domain.check",
+        name: "Check a domain",
+        description: "Read the organization's TXT record over DNS and, when it is published, return the Domain badge's claims with the registration date from RDAP.",
         tags: ["organizations", "credentials"],
       },
       {
@@ -528,6 +541,11 @@ const walletSkills: Record<
   "myorgwallet.org.resolve": (env, who, input) => resolveOrganization(env.SOS, input),
   "myorgwallet.org.details": (env, who, input) => organizationDetails(env.SOS, input),
   "myorgwallet.org.registration-draft": (env, who, input) => registrationDraft(env.SOS, input),
+  // Domain badges belong to an organization the person stewards.
+  "myorgwallet.domain.challenge": async (env, who, input) =>
+    challenge((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
+  "myorgwallet.domain.check": async (env, who, input) =>
+    checkDomain((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
   "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS, onboardingInput(input)),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),

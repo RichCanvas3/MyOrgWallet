@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from "@mui/material";
 import { BadgePanel } from "./BadgePanel";
 import OrgLookup from "./OrgLookup";
+import { DomainDialog } from "./DomainDialog";
 import { OnboardingGuide } from "./OnboardingGuide";
 import { useOnboarding, type OnboardingAction } from "../service/onboarding";
 import type { Address } from "viem";
@@ -22,6 +23,7 @@ import {
   openRecordAtHome,
   useAccountBadge,
   useRegistrationBadge,
+  useDomainBadge,
   type AccountRole,
   type RecordKind,
 } from "../service/faithnetRecords";
@@ -105,6 +107,9 @@ export function FaithnetWalletChat({ person, organization }: Props) {
   const [lookup, setLookup] = useState<string | null>(null);
   const guide = useOnboarding(saved.index?.refs, organization);
   const registration = useRegistrationBadge(account?.issuer, person.address, organization);
+  const domainBadge = useDomainBadge(account?.issuer, person.address, organization);
+  // The domain dialog, opened with the domain the guide found (or "" to type one).
+  const [domainOpen, setDomainOpen] = useState<string | null>(null);
   // The guide asked for a website or name: the next typed message answers it.
   const [answering, setAnswering] = useState<"website" | "name" | null>(null);
   const [error, setError] = useState("");
@@ -350,6 +355,7 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       input.current?.focusTextarea();
     } else if (a.kind === "registration") void registration.start(a.ref);
     else if (a.kind === "lookup") setLookup(a.name);
+    else if (a.kind === "domain") setDomainOpen(a.domain ?? "");
     else
       setThread((prev) => ({
         ...prev,
@@ -360,13 +366,26 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       }));
   }
 
+  // Shortcuts only for what is still missing: badges already in the vault drop out.
+  const refs = saved.index?.refs ?? [];
+  const personalRefs = refs.filter((r) => r.issuer === "myorgwallet" && r.org === "personal");
+  const holds = (type: string, platform?: string) =>
+    personalRefs.some((r) => r.type === type && (!platform || r.platform === platform));
+  const orgHolds = (type: string) =>
+    !!organization && refs.some((r) => r.org === organization.address.toLowerCase() && r.type === type);
+  const registered = orgHolds("StateRegistrationCredential");
   const quick = [
-    { label: "Add LinkedIn badge", run: () => void badge.start() },
-    { label: "Add Google badge", run: () => void googleBadge.start() },
-    { label: "Add email badge", run: () => setEmailOpen(true) },
-    { label: "Find an organization", run: () => setLookup(organization?.name ?? "") },
+    !holds("SocialAccountCredential", "LinkedIn") && { label: "Add LinkedIn badge", run: () => void badge.start() },
+    !holds("SocialAccountCredential", "Google") && { label: "Add Google badge", run: () => void googleBadge.start() },
+    !holds("EmailCredential") && { label: "Add email badge", run: () => setEmailOpen(true) },
+    !registered && { label: "Find an organization", run: () => setLookup(organization?.name ?? "") },
+    organization?.relationship === "steward" &&
+      !orgHolds("DomainRegistrationCredential") && {
+        label: "Add domain badge",
+        run: () => setDomainOpen(guide.step?.facts.domain ?? ""),
+      },
     { label: "Create credential", run: () => begin("credential") },
-  ];
+  ].filter((q): q is { label: string; run: () => void } => !!q);
   return (
     <Box
       component="main"
@@ -503,6 +522,14 @@ export function FaithnetWalletChat({ person, organization }: Props) {
             emailOpen={emailOpen}
             onEmailOpen={setEmailOpen}
             onFindOrganization={(name) => setLookup(name)}
+            onAddDomain={() => setDomainOpen(guide.step?.facts.domain ?? "")}
+          />
+          <DomainDialog
+            open={domainOpen !== null}
+            initialDomain={domainOpen ?? ""}
+            onClose={() => setDomainOpen(null)}
+            organizationName={organization?.name}
+            badge={domainBadge}
           />
           <OrgLookup
             open={lookup !== null}

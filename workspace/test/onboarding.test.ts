@@ -112,7 +112,7 @@ test("another state's website is reported, not searched in Colorado", async () =
 test("with the State registration badge, the remaining personal badges come next", async () => {
   const step = await nextStep(fakeSos(() => []), {
     badges: [{ type: "EmailCredential", display: "a@b.org" }, { type: "SocialAccountCredential", platform: "LinkedIn" }],
-    organization: { name: "Acme", relationship: "steward", badges: [{ type: "StateRegistrationCredential" }] },
+    organization: { name: "Acme", relationship: "steward", badges: [{ type: "StateRegistrationCredential" }, { type: "DomainRegistrationCredential" }] },
   });
   assert.equal(step.step, "personal");
   assert.deepEqual(step.actions.map((a: any) => a.badge), ["google"]);
@@ -139,4 +139,13 @@ test("registration drafts carry registry facts; the issuer rejects anything that
   // A holder's own statement is not checked against the registry.
   await verifyStateRegistration(undefined, { type: "StateRegistrationCredential", statement: "x", claims: {} });
   await assert.rejects(registrationDraft(fakeSos(() => []), { ref: "ein:1" }), (e: any) => e.status === 400);
+});
+
+test("after the State registration, the Domain badge comes next, with the work email's domain", async () => {
+  const step = await nextStep(fakeSos(() => []), {
+    badges: [{ type: "EmailCredential", display: "pat@richcanvas.io" }],
+    organization: { name: "Richcanvas", relationship: "steward", badges: [{ type: "StateRegistrationCredential" }] },
+  });
+  assert.equal(step.step, "domain");
+  assert.deepEqual(step.actions, [{ kind: "domain", domain: "richcanvas.io", label: "Add domain badge" }]);
 });

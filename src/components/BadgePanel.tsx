@@ -26,6 +26,7 @@ import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import PendingIcon from "@mui/icons-material/Pending";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
+import LanguageIcon from "@mui/icons-material/Language";
 import type { Address } from "viem";
 import type { SmartAccount } from "../context/faithnetSession";
 import type { StoredRef } from "../service/walletRecordIndex";
@@ -252,6 +253,7 @@ export function BadgePanel({
   emailOpen,
   onEmailOpen,
   onFindOrganization,
+  onAddDomain,
 }: {
   home?: string;
   person: SmartAccount;
@@ -262,6 +264,7 @@ export function BadgePanel({
   emailOpen: boolean;
   onEmailOpen: (open: boolean) => void;
   onFindOrganization: (name: string) => void;
+  onAddDomain: () => void;
 }) {
   const [tab, setTab] = useState<"individual" | "organization">("individual");
   const setEmailOpen = onEmailOpen;
@@ -274,6 +277,7 @@ export function BadgePanel({
     ? refs.filter((r) => r.org === organization.address.toLowerCase())
     : [];
   const registration = orgRefs.find((r) => r.type === "StateRegistrationCredential");
+  const domain = orgRefs.find((r) => r.type === "DomainRegistrationCredential");
   const errors = [linkedin.error, google.error].filter(Boolean);
   return (
     <Stack spacing={2}>
@@ -390,7 +394,22 @@ export function BadgePanel({
                   )
                 }
               />
-              {orgRefs.filter((r) => r !== registration).map((r) => (
+              <BadgeCard
+                title="Domain"
+                color="#0f766e"
+                icon={LanguageIcon}
+                complete={!!domain}
+                value={domain ? domain.display || "Saved in the organization vault" : undefined}
+                action={
+                  !domain &&
+                  organization.relationship === "steward" && (
+                    <Button size="small" variant="outlined" fullWidth onClick={onAddDomain}>
+                      Add badge
+                    </Button>
+                  )
+                }
+              />
+              {orgRefs.filter((r) => r !== registration && r !== domain).map((r) => (
                 <BadgeCard
                   key={r.hash}
                   title={typeLabel(r.type)}

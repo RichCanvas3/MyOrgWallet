@@ -101,10 +101,10 @@ export function OnboardingGuide({
                 <Button
                   key={a.kind + a.label}
                   size="small"
-                  variant={a.kind === "badge" ? "contained" : "outlined"}
+                  variant={a.kind === "badge" || a.kind === "domain" ? "contained" : "outlined"}
                   disabled={busy}
                   onClick={() => onAction(a)}
-                  sx={a.kind === "badge" ? undefined : { color: "grey.200", borderColor: "grey.600" }}
+                  sx={a.kind === "badge" || a.kind === "domain" ? undefined : { color: "grey.200", borderColor: "grey.600" }}
                 >
                   {a.label}
                 </Button>

@@ -38,7 +38,7 @@ export const credentialFields: Record<string, string[]> = {
     "delegationReference",
   ],
   SocialAccount: ["platform", "accountName", "profileUrl"],
-  DomainRegistration: ["domain", "creationDate"],
+  DomainRegistration: ["domain", "creationDate", "registrar", "recordName"],
   NameRegistration: ["name", "creationDate"],
   StateRegistration: [
     "name",
@@ -407,4 +407,72 @@ export function useRegistrationBadge(
     }
   }
   return { start, pending, error, ready: !!home && steward };
+}
+
+export type DomainRecord = { domain: string; recordName: string; recordType: string; recordValue: string };
+type DomainCheck = DomainRecord &
+  (
+    | { verified: false; found: string[] }
+    | { verified: true; type: "DomainRegistration"; claims: Record<string, string>; statement: string; display: string }
+  );
+/**
+ * An organization's Domain badge: the steward publishes a DNS TXT record for the organization, the agent reads it,
+ * and Home asks to approve. The workspace reads the record again before signing.
+ */
+export function useDomainBadge(
+  home: string | undefined,
+  person: Address,
+  organization?: { address: Address; relationship: string } | null
+) {
+  const [record, setRecord] = useState<DomainRecord>();
+  const [notYet, setNotYet] = useState<string[]>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const steward = organization?.relationship === "steward";
+  useEffect(() => {
+    setRecord(undefined);
+    setNotYet(undefined);
+    setError("");
+  }, [organization?.address]);
+  async function getRecord(domain: string) {
+    if (!organization || !steward) return setError("Choose an organization you steward in the top bar.");
+    setPending(true);
+    setError("");
+    setNotYet(undefined);
+    try {
+      setRecord(await callSkill<DomainRecord>("myorgwallet.domain.challenge", { domain, organization: organization.address }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+  /** Returns true when Home's approval has opened. */
+  async function checkAndAdd() {
+    if (!home || !organization || !record || pending) return false;
+    const popup = reserveRecordWindow();
+    setPending(true);
+    setError("");
+    try {
+      const r = await callSkill<DomainCheck>("myorgwallet.domain.check", {
+        domain: record.domain,
+        organization: organization.address,
+      });
+      if (!r.verified) {
+        popup?.close();
+        setNotYet(r.found);
+        return false;
+      }
+      const document = prepareRecord(r.statement, organization.address, "DomainRegistration", r.claims);
+      openRecordAtHome(home, person, { action: "issue", document, display: r.display }, organization.address, popup);
+      return true;
+    } catch (e) {
+      popup?.close();
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  return { record, notYet, pending, error, getRecord, checkAndAdd, reset: () => setRecord(undefined), ready: !!home && steward };
 }
