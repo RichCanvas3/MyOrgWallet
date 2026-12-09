@@ -476,3 +476,145 @@ export function useDomainBadge(
   }
   return { record, notYet, pending, error, getRecord, checkAndAdd, reset: () => setRecord(undefined), ready: !!home && steward };
 }
+
+export type WebsiteProof = {
+  url: string;
+  host: string;
+  dns: { recordName: string; recordType: string; recordValue: string };
+  meta: string;
+};
+type WebsiteCheck = WebsiteProof &
+  (
+    | { verified: false; reason: string }
+    | { verified: true; type: "Website"; claims: Record<string, string>; statement: string; display: string }
+  );
+/** An organization's Website badge: proven by the domain's DNS record or a meta tag on the home page. */
+export function useWebsiteBadge(
+  home: string | undefined,
+  person: Address,
+  organization?: { address: Address; relationship: string } | null
+) {
+  const [proof, setProof] = useState<WebsiteProof>();
+  const [notYet, setNotYet] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const steward = organization?.relationship === "steward";
+  useEffect(() => {
+    setProof(undefined);
+    setNotYet(undefined);
+    setError("");
+  }, [organization?.address]);
+  async function getProof(url: string) {
+    if (!organization || !steward) return setError("Choose an organization you steward in the top bar.");
+    setPending(true);
+    setError("");
+    setNotYet(undefined);
+    try {
+      setProof(await callSkill<WebsiteProof>("myorgwallet.website.challenge", { url, organization: organization.address }));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+  /** Returns true when Home's approval has opened. */
+  async function checkAndAdd() {
+    if (!home || !organization || !proof || pending) return false;
+    const popup = reserveRecordWindow();
+    setPending(true);
+    setError("");
+    try {
+      const r = await callSkill<WebsiteCheck>("myorgwallet.website.check", { url: proof.host, organization: organization.address });
+      if (!r.verified) {
+        popup?.close();
+        setNotYet(r.reason);
+        return false;
+      }
+      const document = prepareRecord(r.statement, organization.address, "Website", r.claims);
+      openRecordAtHome(home, person, { action: "issue", document, display: r.display }, organization.address, popup);
+      return true;
+    } catch (e) {
+      popup?.close();
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  return { proof, notYet, pending, error, getProof, checkAndAdd, reset: () => setProof(undefined), ready: !!home && steward };
+}
+
+type OrgEmailDraft = {
+  draft: { type: string; statement: string; validFrom: string; claims: Record<string, string> };
+  display: string;
+};
+/**
+ * An organization's contact email: Home sends a code to the address and signs it for the organization; the steward
+ * then approves its issue into the organization's vault.
+ */
+export function useOrgEmailBadge(
+  home: string | undefined,
+  person: Address,
+  organization?: { address: Address; relationship: string } | null
+) {
+  const [state, setState] = useState<string>();
+  const [devCode, setDevCode] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const steward = organization?.relationship === "steward";
+  function reset() {
+    setState(undefined);
+    setDevCode(undefined);
+    setError("");
+  }
+  useEffect(reset, [organization?.address]);
+  async function sendCode(email: string) {
+    if (pending || !organization || !steward) return;
+    setPending(true);
+    setError("");
+    try {
+      const r = await callSkill<{ state: string; devCode?: string }>("myorgwallet.org-email.prepare", {
+        email: email.trim(),
+        organization: organization.address,
+      });
+      if (!validState(r.state)) throw Error("The email badge request did not match your account.");
+      setState(r.state);
+      setDevCode(r.devCode);
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+  /** Returns true when Home's approval has opened. */
+  async function verify(code: string) {
+    if (pending || !state || !home || !organization) return false;
+    const popup = reserveRecordWindow();
+    setPending(true);
+    setError("");
+    try {
+      const { draft, display } = await callSkill<OrgEmailDraft>("myorgwallet.org-email.confirm", {
+        state,
+        code: code.trim(),
+        organization: organization.address,
+      });
+      if (draft.type !== "EmailCredential" || draft.claims.purpose !== "organization contact")
+        throw Error("Home verified a different address.");
+      // Home signed this exact draft, its time included: the document carries it unchanged.
+      const document = {
+        ...prepareRecord(draft.statement, organization.address, "Email", draft.claims),
+        validFrom: draft.validFrom,
+      };
+      openRecordAtHome(home, person, { action: "issue", document, display }, organization.address, popup);
+      reset();
+      return true;
+    } catch (e) {
+      popup?.close();
+      setError((e as Error).message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  return { state, devCode, pending, error, sendCode, verify, reset, ready: !!home && steward };
+}

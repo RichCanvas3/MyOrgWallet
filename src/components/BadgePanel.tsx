@@ -27,6 +27,8 @@ import PendingIcon from "@mui/icons-material/Pending";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
 import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import LanguageIcon from "@mui/icons-material/Language";
+import PublicIcon from "@mui/icons-material/Public";
+import AlternateEmailIcon from "@mui/icons-material/AlternateEmail";
 import type { Address } from "viem";
 import type { SmartAccount } from "../context/faithnetSession";
 import type { StoredRef } from "../service/walletRecordIndex";
@@ -254,6 +256,8 @@ export function BadgePanel({
   onEmailOpen,
   onFindOrganization,
   onAddDomain,
+  onAddWebsite,
+  onAddOrgEmail,
 }: {
   home?: string;
   person: SmartAccount;
@@ -265,6 +269,8 @@ export function BadgePanel({
   onEmailOpen: (open: boolean) => void;
   onFindOrganization: (name: string) => void;
   onAddDomain: () => void;
+  onAddWebsite: () => void;
+  onAddOrgEmail: () => void;
 }) {
   const [tab, setTab] = useState<"individual" | "organization">("individual");
   const setEmailOpen = onEmailOpen;
@@ -278,6 +284,9 @@ export function BadgePanel({
     : [];
   const registration = orgRefs.find((r) => r.type === "StateRegistrationCredential");
   const domain = orgRefs.find((r) => r.type === "DomainRegistrationCredential");
+  const website = orgRefs.find((r) => r.type === "WebsiteCredential");
+  const orgEmail = orgRefs.find((r) => r.type === "EmailCredential");
+  const steward = organization?.relationship === "steward";
   const errors = [linkedin.error, google.error].filter(Boolean);
   return (
     <Stack spacing={2}>
@@ -409,7 +418,37 @@ export function BadgePanel({
                   )
                 }
               />
-              {orgRefs.filter((r) => r !== registration && r !== domain).map((r) => (
+              <BadgeCard
+                title="Website"
+                color="#2563eb"
+                icon={PublicIcon}
+                complete={!!website}
+                value={website ? website.display || "Saved in the organization vault" : undefined}
+                action={
+                  !website &&
+                  steward && (
+                    <Button size="small" variant="outlined" fullWidth onClick={onAddWebsite}>
+                      Add badge
+                    </Button>
+                  )
+                }
+              />
+              <BadgeCard
+                title="Organization email"
+                color="#b45309"
+                icon={AlternateEmailIcon}
+                complete={!!orgEmail}
+                value={orgEmail ? orgEmail.display || "Saved in the organization vault" : undefined}
+                action={
+                  !orgEmail &&
+                  steward && (
+                    <Button size="small" variant="outlined" fullWidth onClick={onAddOrgEmail}>
+                      Add badge
+                    </Button>
+                  )
+                }
+              />
+              {orgRefs.filter((r) => ![registration, domain, website, orgEmail].includes(r)).map((r) => (
                 <BadgeCard
                   key={r.hash}
                   title={typeLabel(r.type)}

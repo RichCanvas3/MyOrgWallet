@@ -9,7 +9,9 @@ export type OnboardingAction =
   | { kind: "registration"; ref: string; label: string }
   | { kind: "lookup"; name: string; label: string }
   | { kind: "choose-organization"; label: string }
-  | { kind: "domain"; domain?: string; label: string };
+  | { kind: "domain"; domain?: string; label: string }
+  | { kind: "org-website"; url?: string; label: string }
+  | { kind: "org-email"; email?: string; label: string };
 export type OnboardingCandidate = {
   ref: string;
   name: string;

@@ -3,6 +3,7 @@ import { Alert, Box, Button, Chip, Paper, Stack, Typography } from "@mui/materia
 import { BadgePanel } from "./BadgePanel";
 import OrgLookup from "./OrgLookup";
 import { DomainDialog } from "./DomainDialog";
+import { OrgEmailDialog, WebsiteDialog } from "./OrgBadgeDialogs";
 import { OnboardingGuide } from "./OnboardingGuide";
 import { useOnboarding, type OnboardingAction } from "../service/onboarding";
 import type { Address } from "viem";
@@ -24,6 +25,8 @@ import {
   useAccountBadge,
   useRegistrationBadge,
   useDomainBadge,
+  useWebsiteBadge,
+  useOrgEmailBadge,
   type AccountRole,
   type RecordKind,
 } from "../service/faithnetRecords";
@@ -110,6 +113,10 @@ export function FaithnetWalletChat({ person, organization }: Props) {
   const domainBadge = useDomainBadge(account?.issuer, person.address, organization);
   // The domain dialog, opened with the domain the guide found (or "" to type one).
   const [domainOpen, setDomainOpen] = useState<string | null>(null);
+  const websiteBadge = useWebsiteBadge(account?.issuer, person.address, organization);
+  const [websiteOpen, setWebsiteOpen] = useState<string | null>(null);
+  const orgEmailBadge = useOrgEmailBadge(account?.issuer, person.address, organization);
+  const [orgEmailOpen, setOrgEmailOpen] = useState<string | null>(null);
   // The guide asked for a website or name: the next typed message answers it.
   const [answering, setAnswering] = useState<"website" | "name" | null>(null);
   const [error, setError] = useState("");
@@ -356,6 +363,8 @@ export function FaithnetWalletChat({ person, organization }: Props) {
     } else if (a.kind === "registration") void registration.start(a.ref);
     else if (a.kind === "lookup") setLookup(a.name);
     else if (a.kind === "domain") setDomainOpen(a.domain ?? "");
+    else if (a.kind === "org-website") setWebsiteOpen(a.url ?? "");
+    else if (a.kind === "org-email") setOrgEmailOpen(a.email ?? "");
     else
       setThread((prev) => ({
         ...prev,
@@ -383,6 +392,15 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       !orgHolds("DomainRegistrationCredential") && {
         label: "Add domain badge",
         run: () => setDomainOpen(guide.step?.facts.domain ?? ""),
+      },
+    organization?.relationship === "steward" &&
+      orgHolds("DomainRegistrationCredential") &&
+      !orgHolds("WebsiteCredential") && { label: "Add website badge", run: () => setWebsiteOpen(guide.step?.facts.domain ?? "") },
+    organization?.relationship === "steward" &&
+      orgHolds("DomainRegistrationCredential") &&
+      !orgHolds("EmailCredential") && {
+        label: "Add organization email badge",
+        run: () => setOrgEmailOpen(guide.step?.facts.domain ? "info@" + guide.step.facts.domain : ""),
       },
     { label: "Create credential", run: () => begin("credential") },
   ].filter((q): q is { label: string; run: () => void } => !!q);
@@ -523,6 +541,22 @@ export function FaithnetWalletChat({ person, organization }: Props) {
             onEmailOpen={setEmailOpen}
             onFindOrganization={(name) => setLookup(name)}
             onAddDomain={() => setDomainOpen(guide.step?.facts.domain ?? "")}
+            onAddWebsite={() => setWebsiteOpen(guide.step?.facts.domain ?? "")}
+            onAddOrgEmail={() => setOrgEmailOpen(guide.step?.facts.domain ? "info@" + guide.step.facts.domain : "")}
+          />
+          <WebsiteDialog
+            open={websiteOpen !== null}
+            initialUrl={websiteOpen ?? ""}
+            onClose={() => setWebsiteOpen(null)}
+            organizationName={organization?.name}
+            badge={websiteBadge}
+          />
+          <OrgEmailDialog
+            open={orgEmailOpen !== null}
+            initialEmail={orgEmailOpen ?? ""}
+            onClose={() => setOrgEmailOpen(null)}
+            organizationName={organization?.name}
+            badge={orgEmailBadge}
           />
           <DomainDialog
             open={domainOpen !== null}

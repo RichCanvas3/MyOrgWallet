@@ -112,7 +112,7 @@ test("another state's website is reported, not searched in Colorado", async () =
 test("with the State registration badge, the remaining personal badges come next", async () => {
   const step = await nextStep(fakeSos(() => []), {
     badges: [{ type: "EmailCredential", display: "a@b.org" }, { type: "SocialAccountCredential", platform: "LinkedIn" }],
-    organization: { name: "Acme", relationship: "steward", badges: [{ type: "StateRegistrationCredential" }, { type: "DomainRegistrationCredential" }] },
+    organization: { name: "Acme", relationship: "steward", badges: [{ type: "StateRegistrationCredential" }, { type: "DomainRegistrationCredential" }, { type: "WebsiteCredential" }, { type: "EmailCredential" }] },
   });
   assert.equal(step.step, "personal");
   assert.deepEqual(step.actions.map((a: any) => a.badge), ["google"]);
@@ -148,4 +148,16 @@ test("after the State registration, the Domain badge comes next, with the work e
   });
   assert.equal(step.step, "domain");
   assert.deepEqual(step.actions, [{ kind: "domain", domain: "richcanvas.io", label: "Add domain badge" }]);
+});
+
+test("a proven domain leads to the website, then the organization's email", async () => {
+  const org = (badges: object[]) => ({ name: "Richcanvas", relationship: "steward", badges });
+  const base = [{ type: "StateRegistrationCredential" }, { type: "DomainRegistrationCredential", display: "richcanvas.io" }];
+  const web = await nextStep(fakeSos(() => []), { badges: [{ type: "EmailCredential", display: "a@gmail.com" }], organization: org(base) });
+  assert.deepEqual(web.actions, [{ kind: "org-website", url: "richcanvas.io", label: "Add website badge" }]);
+  const mail = await nextStep(fakeSos(() => []), {
+    badges: [{ type: "EmailCredential", display: "a@gmail.com" }],
+    organization: org([...base, { type: "WebsiteCredential" }]),
+  });
+  assert.deepEqual(mail.actions, [{ kind: "org-email", email: "info@richcanvas.io", label: "Add organization email badge" }]);
 });

@@ -169,3 +169,47 @@ export async function confirmEmailBadge(token: string, state: unknown, code: unk
   );
   return { state, verified: true };
 }
+
+/**
+ * An organization's contact email: Home sends the code and, once it matches, signs the address for the organization.
+ * The caller has already checked that the person stewards the organization.
+ */
+export async function prepareOrgEmail(token: string, person: string, org: string, email: unknown) {
+  if (typeof email !== "string" || email.length > 254 || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim()))
+    throw new Failure(400, "Enter a valid email address.");
+  const result = await callHome(
+    token,
+    "/connect/account-badge",
+    { provider: "email", action: "prepare", email: email.trim(), holderOrg: org },
+    "Home could not send the code.",
+  );
+  if (typeof result.state !== "string" || !/^badge-[0-9a-f-]{36}$/.test(result.state) || result.person !== person.toLowerCase())
+    throw new Failure(409, "The email badge request did not match your account.");
+  return {
+    state: result.state,
+    delivery: result.delivery === "logged" ? "logged" : "sent",
+    ...(typeof result.devCode === "string" && { devCode: result.devCode }),
+  };
+}
+
+export async function confirmOrgEmail(token: string, person: string, org: string, state: unknown, code: unknown) {
+  if (typeof state !== "string" || !/^badge-[0-9a-f-]{36}$/.test(state))
+    throw new Failure(400, "Start a new email badge.");
+  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim())) throw new Failure(400, "Enter the 6-digit code.");
+  const result = (await callHome(
+    token,
+    "/connect/account-badge",
+    { provider: "email", action: "confirm", state, code: code.trim() },
+    "Home could not check the code.",
+  )) as { holderOrg?: string; draft?: { type: string; statement: string; validFrom: string; claims: Record<string, string> } };
+  const d = result.draft;
+  if (
+    result.holderOrg !== org ||
+    d?.type !== "EmailCredential" ||
+    d.claims?.purpose !== "organization contact" ||
+    d.claims.connectedBy !== person.toLowerCase() ||
+    typeof d.claims.homeProof !== "string"
+  )
+    throw new Failure(409, "Home verified a different address or organization.");
+  return { draft: d, display: d.claims.email };
+}

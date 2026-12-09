@@ -7,7 +7,17 @@ import { organizationTool, type Fetcher } from "./sos";
 
 export type HeldBadge = { type: string; platform?: string; display?: string };
 export type Step = {
-  step: "email" | "website" | "organization" | "choose-registration" | "registration" | "domain" | "personal" | "done";
+  step:
+    | "email"
+    | "website"
+    | "organization"
+    | "choose-registration"
+    | "registration"
+    | "domain"
+    | "org-website"
+    | "org-email"
+    | "personal"
+    | "done";
   say: string;
   facts: Record<string, string>;
   actions: Action[];
@@ -19,7 +29,9 @@ export type Action =
   | { kind: "registration"; ref: string; label: string }
   | { kind: "lookup"; name: string; label: string }
   | { kind: "choose-organization"; label: string }
-  | { kind: "domain"; domain?: string; label: string };
+  | { kind: "domain"; domain?: string; label: string }
+  | { kind: "org-website"; url?: string; label: string }
+  | { kind: "org-email"; email?: string; label: string };
 type Candidate = {
   ref: string;
   name: string;
@@ -225,13 +237,31 @@ export async function nextStep(sos: Fetcher, input: Input, fetcher: typeof fetch
       actions: [{ kind: "domain", ...(known && { domain: known }), label: "Add domain badge" }],
     };
   }
+  // With the domain proven: its website, then a contact address at it.
+  const verifiedDomain = domainBadge?.display?.split(" · ")[0];
+  const websiteBadge = orgBadges.some((b) => b.type === "WebsiteCredential");
+  const orgEmail = orgBadges.some((b) => b.type === "EmailCredential");
+  if (registered && domainBadge && steward && !websiteBadge)
+    return {
+      step: "org-website",
+      say: `Next, add ${orgName ?? "your organization"}'s website${verifiedDomain ? ` (${verifiedDomain}): the Domain badge's DNS record already proves it` : ""}.`,
+      facts: { ...facts, ...(verifiedDomain && { domain: verifiedDomain }) },
+      actions: [{ kind: "org-website", ...(verifiedDomain && { url: verifiedDomain }), label: "Add website badge" }],
+    };
+  if (registered && domainBadge && steward && !orgEmail)
+    return {
+      step: "org-email",
+      say: `Next, verify a contact address for ${orgName ?? "your organization"}${verifiedDomain ? ` at ${verifiedDomain}, such as info@${verifiedDomain}` : ""}. A code goes to that address.`,
+      facts: { ...facts, ...(verifiedDomain && { domain: verifiedDomain }) },
+      actions: [{ kind: "org-email", ...(verifiedDomain && { email: "info@" + verifiedDomain }), label: "Add organization email badge" }],
+    };
   if (registered) {
     const actions = personalNext();
     return {
       step: actions.length ? "personal" : "done",
       say: actions.length
         ? `${orgName ?? "Your organization"} has its State registration badge. Next, add your ${actions.map((a) => a.label.replace(/^Add | badge$/g, "")).join(" and ")} badge so others can see who stewards it.`
-        : `You're set: your badges and ${orgName ?? "your organization"}'s State registration${domainBadge ? " and domain" : ""} badges are in place.`,
+        : `You're set: your badges and ${orgName ?? "your organization"}'s organization badges are in place.`,
       facts,
       actions,
     };

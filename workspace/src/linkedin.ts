@@ -21,6 +21,9 @@ const verifiedAccounts = {
   Google: { typ: "google-account+jws", method: "OpenIDConnect" },
 } as const;
 const emailProof = { typ: "email-address+jws", method: "EmailOneTimeCode" };
+/** An organization's contact address: Home signs it for the organization, naming the steward who verified it. */
+const orgEmailProof = { typ: "org-email-address+jws", method: "EmailOneTimeCode" };
+const orgContact = "organization contact";
 
 /** The provider verification is issued by Home. Its signed digest covers the entire draft and the vault holder. */
 export async function verifySocialAccount(
@@ -57,13 +60,19 @@ export async function verifySocialAccount(
         403,
         "Verify the address through FaithNet Home to issue this Email credential."
       );
-    expected = { ...emailProof, name: "email address" };
+    expected =
+      claims.purpose === orgContact
+        ? { ...orgEmailProof, name: "organization email address" }
+        : { ...emailProof, name: "email address" };
   } else return;
   const age = Date.now() - Date.parse(draft.validFrom);
   if (
     !homeProof ||
     claims.verificationMethod !== expected.method ||
-    claims.connectedBy?.toLowerCase() !== holder.toLowerCase() ||
+    // A personal badge is connected by its holder; an organization's address by a person acting for it.
+    (expected.typ === orgEmailProof.typ
+      ? !/^0x[0-9a-f]{40}$/.test(claims.connectedBy ?? "") || claims.connectedBy === holder.toLowerCase()
+      : claims.connectedBy?.toLowerCase() !== holder.toLowerCase()) ||
     !Number.isFinite(age) ||
     age < -30000 ||
     age > 600000

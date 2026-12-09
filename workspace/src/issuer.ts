@@ -24,6 +24,7 @@ import { Failure, type Kv } from "./authority";
 import { verifySocialAccount } from "./linkedin";
 import { verifyStateRegistration } from "./registration";
 import { verifyDomainRegistration } from "./domain";
+import { verifyWebsite } from "./website";
 import type { Fetcher } from "./sos";
 
 export const issuer = "0xdb2f1e360f7cd39eaf8031c9f7bd18a517d07fdb";
@@ -217,6 +218,7 @@ export async function issueStatement(env: IssuerEnv, request: any) {
   await verifySocialAccount(approval.person, approval.draft);
   await verifyStateRegistration(env.SOS, approval.draft);
   await verifyDomainRegistration(approval.person, approval.draft);
+  await verifyWebsite(approval.person, approval.draft);
   const { kty, crv, x, y } = approval.holderKey ?? {};
   if (
     kty !== "EC" ||

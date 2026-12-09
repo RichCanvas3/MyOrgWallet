@@ -38,11 +38,14 @@ import {
   confirmEmailBadge,
   listOrganizations,
   prepareBadge,
+  prepareOrgEmail,
+  confirmOrgEmail,
   readBalance,
 } from "./wallet-skills";
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
 import { registrationDraft } from "./registration";
 import { challenge, checkDomain, normalizeDomain } from "./domain";
+import { checkWebsite, normalizeWebsite, websiteChallenge } from "./website";
 import { nextStep, onboardingInput } from "./onboarding";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
@@ -198,6 +201,30 @@ app.get("/.well-known/agent-card.json", (c) =>
         id: "myorgwallet.domain.check",
         name: "Check a domain",
         description: "Read the organization's TXT record over DNS and, when it is published, return the Domain badge's claims with the registration date from RDAP.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.website.challenge",
+        name: "Website badge proof",
+        description: "The DNS record or home-page meta tag an organization publishes to prove it controls its website.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.website.check",
+        name: "Check a website",
+        description: "Load the organization's home page over HTTPS and, when its proof is published, return the Website badge's claims.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.org-email.prepare",
+        name: "Organization email code",
+        description: "Ask FaithNet Home to send a code to an organization's contact address.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.org-email.confirm",
+        name: "Confirm an organization email",
+        description: "Relay the code to FaithNet Home, which signs the address for the organization; the steward then issues it into the organization's vault.",
         tags: ["organizations", "credentials"],
       },
       {
@@ -546,6 +573,14 @@ const walletSkills: Record<
     challenge((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
   "myorgwallet.domain.check": async (env, who, input) =>
     checkDomain((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
+  "myorgwallet.website.challenge": async (env, who, input) =>
+    websiteChallenge((await organization(who.token, input.organization, true)).address, normalizeWebsite(input.url)),
+  "myorgwallet.website.check": async (env, who, input) =>
+    checkWebsite((await organization(who.token, input.organization, true)).address, normalizeWebsite(input.url)),
+  "myorgwallet.org-email.prepare": async (env, who, input) =>
+    prepareOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.email),
+  "myorgwallet.org-email.confirm": async (env, who, input) =>
+    confirmOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.state, input.code),
   "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS, onboardingInput(input)),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),

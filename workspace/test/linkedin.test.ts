@@ -147,3 +147,36 @@ test("verified Email credentials require Home's email evidence; unverified state
     keys
   );
 });
+
+test("an organization's contact email needs Home's organization proof, for that organization", async () => {
+  const { keys, key } = await homeKey();
+  const person = "0x" + "1".repeat(40);
+  const org = "0x" + "4".repeat(40);
+  const draft = {
+    type: "EmailCredential",
+    statement: "The organization verified its contact email address.",
+    validFrom: new Date().toISOString(),
+    claims: {
+      email: "info@example.org",
+      purpose: "organization contact",
+      verificationMethod: "EmailOneTimeCode",
+      connectedBy: person,
+      requestId: "badge-" + crypto.randomUUID(),
+    },
+  };
+  const sign = async (typ: string, holder: string, d: { type: string; statement: string; validFrom: string; claims: Record<string, string> } = draft) => {
+    const digest = keccak256(toBytes(canonicalize({ audience: "myorgwallet-app.workspace", holder, draft: d })));
+    const homeProof = await new CompactSign(toBytes(digest)).setProtectedHeader({ kid: "test-home", alg: "ES256", typ }).sign(key.privateKey);
+    return { ...d, claims: { ...d.claims, homeProof } };
+  };
+  await verifySocialAccount(org, await sign("org-email-address+jws", org), keys);
+  // Not for another organization, not with a personal email proof, and not as the person's own badge.
+  await assert.rejects(verifySocialAccount("0x" + "5".repeat(40), await sign("org-email-address+jws", org), keys));
+  await assert.rejects(verifySocialAccount(org, await sign("email-address+jws", org), keys));
+  const personal = { ...draft, claims: { ...draft.claims, connectedBy: org } };
+  await assert.rejects(verifySocialAccount(org, await sign("org-email-address+jws", org, personal), keys));
+  // A personal proof cannot be relabelled as an organization contact.
+  const { purpose, ...mine } = draft.claims;
+  const own = await sign("email-address+jws", person, { ...draft, claims: mine });
+  await assert.rejects(verifySocialAccount(person, { ...own, claims: { ...own.claims, purpose } }, keys));
+});
