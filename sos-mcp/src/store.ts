@@ -1,0 +1,147 @@
+// The D1 copy of Secretary of State entities and each state's sync position.
+import type { Entity } from "./types";
+
+/** Uppercase, accents and punctuation removed, "&" read as "AND": the form names are matched in. */
+export function nameKey(name: string) {
+  return name
+    .normalize("NFKD")
+    .replace(/[̀-ͯ]/g, "")
+    .toUpperCase()
+    .replace(/&/g, " AND ")
+    .replace(/[^A-Z0-9]+/g, " ")
+    .trim();
+}
+
+const legalSuffixes = new Set([
+  "INC", "INCORPORATED", "CORP", "CORPORATION", "CO", "COMPANY", "LLC", "LTD", "LIMITED", "PC", "PLLC", "LLP",
+  "LP", "LLLP", "PBC", "NFP",
+]);
+/**
+ * The name without what differs between registries: the status note Colorado appends to inactive names, a leading
+ * "THE", legal suffixes and spaced initials ("L L C"). Used to match Secretary of State names to IRS names.
+ */
+export function matchKey(name: string) {
+  const words = nameKey(
+    name.replace(/,\s*(?:Dissolved|Delinquent|Colorado Authority Relinquished|Withdrawn|Merged|Converted)\b.*$/i, ""),
+  )
+    .replace(/\b([A-Z]) (?=[A-Z]\b)/g, "$1")
+    .split(" ")
+    .filter(Boolean);
+  if (words[0] === "THE" && words.length > 1) words.shift();
+  while (words.length > 1 && legalSuffixes.has(words.at(-1)!)) words.pop();
+  return words.join(" ");
+}
+
+const upsert = `INSERT INTO entities (state, entity_id, name, name_key, status, type, jurisdiction, formed,
+  address1, address2, city, region, postal, country, agent, source_updated)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  ON CONFLICT (state, entity_id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key,
+  status = excluded.status, type = excluded.type, jurisdiction = excluded.jurisdiction, formed = excluded.formed,
+  address1 = excluded.address1, address2 = excluded.address2, city = excluded.city, region = excluded.region,
+  postal = excluded.postal, country = excluded.country, agent = excluded.agent,
+  source_updated = excluded.source_updated
+  WHERE excluded.source_updated >= entities.source_updated`;
+
+export async function writeEntities(db: D1Database, rows: Entity[]) {
+  const statement = db.prepare(upsert);
+  // D1 runs each batch as one transaction; keep batches small enough to stay well inside its limits.
+  for (let i = 0; i < rows.length; i += 400)
+    await db.batch(
+      rows.slice(i, i + 400).map((e) =>
+        statement.bind(
+          e.state, e.entityId, e.name, nameKey(e.name), e.status, e.type, e.jurisdiction, e.formed,
+          e.address1, e.address2, e.city, e.region, e.postal, e.country, e.agent, e.sourceUpdated,
+        ),
+      ),
+    );
+}
+
+export type Stored = {
+  state: string;
+  entity_id: string;
+  name: string;
+  status: string | null;
+  type: string | null;
+  jurisdiction: string | null;
+  formed: string | null;
+  address1: string | null;
+  address2: string | null;
+  city: string | null;
+  region: string | null;
+  postal: string | null;
+  country: string | null;
+  agent: string | null;
+  source_updated: string;
+};
+
+export async function getEntity(db: D1Database, state: string, entityId: string) {
+  return db
+    .prepare("SELECT * FROM entities WHERE state = ? AND entity_id = ?")
+    .bind(state, entityId)
+    .first<Stored>();
+}
+
+/** Exact name matches first, then names that start with the query; good standing before other statuses. */
+export async function searchEntities(db: D1Database, state: string, name: string, limit: number) {
+  const key = nameKey(name);
+  if (key.length < 2) return [];
+  const { results } = await db
+    .prepare(
+      `SELECT * FROM entities WHERE state = ? AND ((name_key >= ? AND name_key < ?) OR (name_key >= ? AND name_key < ?))
+       ORDER BY (name_key IN (?, ?)) DESC, (status = 'Good Standing') DESC, length(name_key), entity_id LIMIT ?`,
+    )
+    // Keys hold only A-Z, 0-9 and spaces, so "~" sorts after every key that starts with the query. Names that
+    // begin with "THE" are found without it.
+    .bind(state, key, key + "~", "THE " + key, "THE " + key + "~", key, "THE " + key, limit)
+    .all<Stored>();
+  return results;
+}
+
+export type SyncState = {
+  state: string;
+  phase: "backfill" | "incremental";
+  backfill_started: string | null;
+  cursor_id: string | null;
+  high_water: string | null;
+  rows_written: number;
+  last_run: string | null;
+  last_error: string | null;
+};
+
+export async function readSync(db: D1Database, state: string) {
+  return db.prepare("SELECT * FROM sync_state WHERE state = ?").bind(state).first<SyncState>();
+}
+
+export async function saveSync(db: D1Database, s: SyncState) {
+  await db
+    .prepare(
+      `INSERT INTO sync_state (state, phase, backfill_started, cursor_id, high_water, rows_written, last_run, last_error)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT (state) DO UPDATE SET phase = excluded.phase, backfill_started = excluded.backfill_started,
+       cursor_id = excluded.cursor_id, high_water = excluded.high_water, rows_written = excluded.rows_written,
+       last_run = excluded.last_run, last_error = excluded.last_error`,
+    )
+    .bind(s.state, s.phase, s.backfill_started, s.cursor_id, s.high_water, s.rows_written, s.last_run, s.last_error)
+    .run();
+}
+
+export type StoredNonprofit = {
+  ein: string; name: string; dba: string | null; match_key: string; street: string | null; city: string | null; state: string;
+  zip: string | null; subsection: string | null; ntee: string | null; ruling: string | null;
+  deductibility: string | null; file_modified: string;
+};
+
+/** IRS-listed nonprofits in a state whose names match any of the given names. */
+export async function nonprofitsNamed(db: D1Database, state: string, names: string[]) {
+  const keys = [...new Set(names.map(matchKey).filter((k) => k.length >= 2))].slice(0, 25);
+  if (!keys.length) return [];
+  const { results } = await db
+    .prepare(`SELECT * FROM nonprofits WHERE state = ? AND match_key IN (${keys.map(() => "?").join(",")}) LIMIT 50`)
+    .bind(state, ...keys)
+    .all<StoredNonprofit>();
+  return results;
+}
+
+export async function nonprofitByEin(db: D1Database, ein: string) {
+  return db.prepare("SELECT * FROM nonprofits WHERE ein = ?").bind(ein).first<StoredNonprofit>();
+}

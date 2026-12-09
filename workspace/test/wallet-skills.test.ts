@@ -1,3 +1,4 @@
+import { organizationDetails, resolveOrganization, searchOrganizations } from "../src/sos";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { confirmEmailBadge, listOrganizations, prepareBadge, readBalance } from "../src/wallet-skills";
@@ -77,4 +78,26 @@ test("email badges carry the address to Home and relay the code", async (t) => {
   });
   await assert.rejects(confirmEmailBadge("home-token", state, "12"), /6-digit/);
   await assert.rejects(prepareBadge("home-token", person, "email"), /valid email/);
+});
+
+test("organization lookups call the registry MCP's read-only tools and pass its refusals through", async () => {
+  const calls: { name: string; arguments: any }[] = [];
+  const sos = {
+    async fetch(req: Request) {
+      const { params } = (await req.json()) as any;
+      calls.push(params);
+      if (params.arguments.ref === "ein:1")
+        return Response.json({ jsonrpc: "2.0", id: 1, result: { isError: true, content: [{ text: "An EIN has nine digits." }] } });
+      return Response.json({ jsonrpc: "2.0", id: 1, result: { structuredContent: { tool: params.name } } });
+    },
+  };
+  assert.deepEqual(await searchOrganizations(sos, { name: " Denver Rescue " }), { tool: "organization.search" });
+  assert.deepEqual(calls[0].arguments, { name: "Denver Rescue", jurisdiction: "US-CO", limit: 10 });
+  assert.deepEqual(await resolveOrganization(sos, { ref: "RA000599:1" }), { organization: { tool: "organization.resolve" } });
+  const details = await organizationDetails(sos, { ref: "RA000599:1" });
+  assert.deepEqual([details.people, details.history], [{ tool: "organization.getOfficers" }, { tool: "organization.getFilingHistory" }]);
+  await assert.rejects(resolveOrganization(sos, { ref: "ein:1" }), (e: any) => e.status === 400 && /nine digits/.test(e.message));
+  await assert.rejects(searchOrganizations(sos, {}), (e: any) => e.status === 400);
+  const down = { fetch: async () => { throw Error("down"); } };
+  await assert.rejects(searchOrganizations(down, { name: "x y" }), (e: any) => e.status === 503);
 });

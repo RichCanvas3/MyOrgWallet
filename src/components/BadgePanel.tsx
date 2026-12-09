@@ -25,6 +25,7 @@ import DescriptionIcon from "@mui/icons-material/Description";
 import CheckCircleIcon from "@mui/icons-material/CheckCircle";
 import PendingIcon from "@mui/icons-material/Pending";
 import VerifiedUserIcon from "@mui/icons-material/VerifiedUser";
+import AccountBalanceIcon from "@mui/icons-material/AccountBalance";
 import type { Address } from "viem";
 import type { SmartAccount } from "../context/faithnetSession";
 import type { StoredRef } from "../service/walletRecordIndex";
@@ -250,6 +251,7 @@ export function BadgePanel({
   google,
   emailOpen,
   onEmailOpen,
+  onFindOrganization,
 }: {
   home?: string;
   person: SmartAccount;
@@ -259,6 +261,7 @@ export function BadgePanel({
   google: ProviderBadge;
   emailOpen: boolean;
   onEmailOpen: (open: boolean) => void;
+  onFindOrganization: (name: string) => void;
 }) {
   const [tab, setTab] = useState<"individual" | "organization">("individual");
   const setEmailOpen = onEmailOpen;
@@ -347,27 +350,47 @@ export function BadgePanel({
             ))}
           </Box>
         </>
-      ) : !organization ? (
-        <Typography color="text.secondary">
-          Choose an organization in the top bar to see its credentials.
-        </Typography>
-      ) : orgRefs.length ? (
-        <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-          {orgRefs.map((r) => (
-            <BadgeCard
-              key={r.hash}
-              title={typeLabel(r.type)}
-              color="#6b7280"
-              icon={DescriptionIcon}
-              complete
-              value={r.uid ? "Published on FaithNet" : "Saved in " + (organization.name || "the organization") + " vault"}
-            />
-          ))}
-        </Box>
       ) : (
-        <Typography color="text.secondary">
-          {organization.name || organization.address} has no saved credentials yet. Ask in chat to create one.
-        </Typography>
+        <>
+          <Paper elevation={1} sx={{ p: 2 }}>
+            <Stack direction="row" alignItems="center" gap={2} flexWrap="wrap">
+              <Avatar sx={{ bgcolor: "#7c3aed1a", color: "#7c3aed" }}>
+                <AccountBalanceIcon />
+              </Avatar>
+              <Box sx={{ flex: 1, minWidth: 180 }}>
+                <Typography sx={{ fontWeight: 600 }}>Registry identity</Typography>
+                <Typography variant="body2" color="text.secondary">
+                  Find a state ID, EIN, LEI and good standing in public records.
+                </Typography>
+              </Box>
+              <Button variant="outlined" size="small" onClick={() => onFindOrganization(organization?.name ?? "")}>
+                {organization?.name ? "Find " + organization.name : "Find an organization"}
+              </Button>
+            </Stack>
+          </Paper>
+          {!organization ? (
+            <Typography color="text.secondary">
+              Choose an organization in the top bar to see its credentials.
+            </Typography>
+          ) : orgRefs.length ? (
+            <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+              {orgRefs.map((r) => (
+                <BadgeCard
+                  key={r.hash}
+                  title={typeLabel(r.type)}
+                  color="#6b7280"
+                  icon={DescriptionIcon}
+                  complete
+                  value={r.uid ? "Published on FaithNet" : "Saved in " + (organization.name || "the organization") + " vault"}
+                />
+              ))}
+            </Box>
+          ) : (
+            <Typography color="text.secondary">
+              {organization.name || organization.address} has no saved credentials yet. Ask in chat to create one.
+            </Typography>
+          )}
+        </>
       )}
       <EmailDialog open={emailOpen} onClose={() => setEmailOpen(false)} home={home} person={person.address} />
     </Stack>

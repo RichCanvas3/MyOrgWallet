@@ -1,0 +1,31 @@
+# SOS MCP: Secretary of State business registrations synced from state open data (Colorado today) into D1 by a
+# cron, and served as read-only MCP tools at https://sos-mcp.faithnet.ai/mcp. Requests cannot start a sync.
+name = "sos-mcp-faithnet"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+
+[[d1_databases]]
+binding = "DB"
+database_name = "sos-mcp"
+database_id = "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a"
+
+# Every 10 minutes: during the backfill each run writes up to 100,000 rows; afterwards it pulls only changes.
+[triggers]
+crons = ["*/10 * * * *"]
+
+[limits]
+cpu_ms = 300000
+
+[observability]
+enabled = true
+
+[[routes]]
+pattern = "sos-mcp.faithnet.ai"
+custom_domain = true
+
+# faithnet.ai has a wildcard route (*.faithnet.ai/* -> demo-a2a-faithnet); this more specific route takes precedence.
+[[routes]]
+pattern = "sos-mcp.faithnet.ai/*"
+zone_name = "faithnet.ai"

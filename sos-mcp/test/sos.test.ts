@@ -1,0 +1,234 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { testDb } from "./d1.ts";
+import { colorado, coloradoEntity } from "../src/colorado.ts";
+import { matchKey, nameKey, nonprofitByEin } from "../src/store.ts";
+import { parseNonprofits, syncNonprofits } from "../src/irs.ts";
+import type { Context } from "../src/organization.ts";
+import type { Query } from "../src/colorado-live.ts";
+import { pageSize, syncSource } from "../src/sync.ts";
+import { mcpResponse } from "../src/mcp.ts";
+import type { Source } from "../src/types.ts";
+
+const row = (id: number, name: string, status = "Good Standing", updated = "2026-01-01T00:00:00.000Z") => ({
+  ":updated_at": updated,
+  entityid: String(id),
+  entityname: name,
+  entitystatus: status,
+  entitytype: "DLLC",
+  jurisdictonofformation: "CO",
+  entityformdate: "2020-08-20T00:00:00.000",
+  principaladdress1: "3501 Wazee St",
+  principalcity: "Denver",
+  principalstate: "CO",
+  principalzipcode: "80216",
+  principalcountry: "US",
+  agentfirstname: "Pat",
+  agentlastname: "Lee",
+});
+
+/** A source over an in-memory table, paged exactly like the Socrata queries. */
+function fakeSource(rows: ReturnType<typeof row>[]): Source & { rows: typeof rows } {
+  const co = colorado();
+  const src = {
+    ...co,
+    rows,
+    async backfill(after: string | null, limit: number) {
+      return src.rows.filter((r) => !after || BigInt(r.entityid) > BigInt(after))
+        .sort((a, b) => Number(BigInt(a.entityid) - BigInt(b.entityid))).slice(0, limit);
+    },
+    async changes(since: string, after: string | null, limit: number) {
+      const at = since.replace(/Z$/, "");
+      return src.rows
+        .filter((r) => {
+          const u = r[":updated_at"].replace(/Z$/, "");
+          return u > at || (u === at && !!after && BigInt(r.entityid) > BigInt(after));
+        })
+        .sort((a, b) => a[":updated_at"].localeCompare(b[":updated_at"]) || Number(BigInt(a.entityid) - BigInt(b.entityid)))
+        .slice(0, limit);
+    },
+  };
+  return src;
+}
+// Live sources stubbed: GLEIF finds nothing; Colorado charity datasets answer from fixtures.
+globalThis.fetch = (async (url: string | URL) => {
+  const u = String(url);
+  if (u.includes("api.gleif.org")) return Response.json({ data: [], meta: { pagination: { lastPage: 1 } } });
+  throw Error("unexpected fetch " + u);
+}) as typeof fetch;
+
+const charityRows = [
+  { entityid: "20023003251", name: "THE DENVER RESCUE MISSION", fein: "84-6038762", currentstatus: "GOOD",
+    legalbusinessformation: "CORPORATION", website: "WWW.DENVERRESCUEMISSION.ORG", principalcity: "Denver" },
+];
+const people = [
+  { entityid: "20023003251", documentid: "2", name: "THE DENVER RESCUE MISSION", firstname: "JANE", lastname: "DOE", title: "Chief Executive Officer" },
+  { entityid: "20023003251", documentid: "1", name: "THE DENVER RESCUE MISSION", firstname: "OLD", lastname: "OFFICER", title: "Treasurer" },
+];
+const fakeQuery: Query = async (dataset, params) => {
+  const where = params.$where ?? "";
+  if (dataset === "37wu-kn3g") {
+    if (where.includes("fein in")) return charityRows.filter((r) => where.includes(r.fein));
+    if (where.includes("entityid =")) return charityRows.filter((r) => where.includes(r.entityid));
+    const like = /like '%(.+)%'/.exec(where)?.[1] ?? "";
+    return charityRows.filter((r) => r.name.includes(like));
+  }
+  if (dataset === "mr4v-jz8u") return people.filter((p) => where.includes(p.entityid));
+  return [];
+};
+const ctxFor = (db: D1Database, src: Source): Context => ({ db, sources: [src], query: fakeQuery });
+
+async function call(db: D1Database, src: Source, name: string, args: object) {
+  const res = await mcpResponse(
+    new Request("https://sos.test/mcp", {
+      method: "POST",
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
+    }),
+    ctxFor(db, src),
+  );
+  return ((await res.json()) as any).result;
+}
+
+const irsCsv = [
+  "EIN,NAME,ICO,STREET,CITY,STATE,ZIP,GROUP,SUBSECTION,AFFILIATION,CLASSIFICATION,RULING,DEDUCTIBILITY,FOUNDATION,ACTIVITY,ORGANIZATION,STATUS,TAX_PERIOD,ASSET_CD,INCOME_CD,FILING_REQ_CD,PF_FILING_REQ_CD,ACCT_PD,ASSET_AMT,INCOME_AMT,REVENUE_AMT,NTEE_CD,SORT_NAME",
+  '846038762,DENVER RESCUE MISSION,,"6100 SMITH RD",DENVER,CO,80216-0000,0000,03,3,1000,195301,1,15,000000000,1,01,202406,6,6,01,0,06,1,1,1,P85,',
+  '840000001,"CALVARY BIBLE CHURCH, INC.",,1 MAIN ST,BOULDER,CO,80301,0000,03,3,7000,198701,1,10,0,1,01,,0,0,06,0,12,0,0,0,X21,',
+  ...Array.from({ length: 120 }, (_, i) => `${850000000 + i},FILLER ORG ${i},,,DENVER,CO,80202,0,03,3,0,0,1,0,0,1,01,,0,0,0,0,12,0,0,0,,`),
+].join("\r\n");
+const irsFetch = (async (_url: string | URL, init?: RequestInit) =>
+  (init?.headers as Record<string, string>)?.["if-modified-since"] === "Mon, 07 Dec 2026 00:00:00 GMT"
+    ? new Response(null, { status: 304 })
+    : new Response(irsCsv, { headers: { "last-modified": "Mon, 07 Dec 2026 00:00:00 GMT" } })) as typeof fetch;
+
+test("names are normalized for matching", () => {
+  assert.equal(nameKey("Rich Canvas, L.L.C."), "RICH CANVAS L L C");
+  assert.equal(nameKey("Smith & Sons"), "SMITH AND SONS");
+  assert.equal(nameKey("Café  Olé"), "CAFE OLE");
+});
+
+test("Colorado rows map to registrations and skip invalid rows", () => {
+  const e = coloradoEntity(row(20201748606, "Rich Canvas LLC"))!;
+  assert.equal(e.state, "CO");
+  assert.equal(e.formed, "2020-08-20");
+  assert.equal(e.agent, "Pat Lee");
+  assert.equal(coloradoEntity({ ...row(1, "x"), entityid: "abc" }), null);
+  assert.equal(coloradoEntity({ ...row(1, "  ") }), null);
+});
+
+test("a backfill resumes across runs, then only changes are pulled", async () => {
+  const db = testDb();
+  const many = Array.from({ length: pageSize * 2 + 10 }, (_, i) => row(1000 + i, "Company " + i));
+  const src = fakeSource(many);
+  const now = () => new Date("2026-06-01T12:00:00Z");
+  let r = await syncSource(db, src, { maxPages: 1, now });
+  assert.deepEqual([r.phase, r.rows, r.done], ["backfill", pageSize, false]);
+  r = await syncSource(db, src, { maxPages: 5, now });
+  assert.equal(r.phase, "incremental");
+  assert.equal(r.done, true);
+  const status = (await call(db, src, "organization.syncStatus", {})).structuredContent;
+  assert.equal(status.coloradoSecretaryOfState.rowsWritten, pageSize * 2 + 10);
+  assert.equal(status.coloradoSecretaryOfState.complete, true);
+  // A status change published later is applied; an older copy of the same row never overwrites it.
+  src.rows.push({ ...row(1003, "Company 3", "Delinquent", "2026-06-02T00:00:00.000Z") });
+  r = await syncSource(db, src, { now });
+  assert.equal(r.rows, 1);
+  const got = (await call(db, src, "organization.verifyLegalStatus", { ref: "RA000599:1003" })).structuredContent;
+  assert.deepEqual([got.status, got.goodStanding, got.legallyExists], ["Delinquent", false, true]);
+  r = await syncSource(db, src, { now });
+  assert.equal(r.rows, 0);
+});
+
+test("match keys drop what differs between registries", () => {
+  assert.equal(matchKey("Rich Canvas, L.L.C."), "RICH CANVAS");
+  assert.equal(matchKey("THE DENVER RESCUE MISSION"), "DENVER RESCUE MISSION");
+  assert.equal(matchKey("Calvary Bible Chapel, Delinquent August 1, 2012"), "CALVARY BIBLE CHAPEL");
+  assert.equal(matchKey("Acme Corp."), "ACME");
+  assert.equal(matchKey("Inc"), "INC");
+});
+
+test("the IRS file is parsed, loaded once per publication, and replaced when it changes", async () => {
+  const rows = parseNonprofits(irsCsv);
+  assert.equal(rows.length, 122);
+  assert.equal(rows[1].name, "CALVARY BIBLE CHURCH, INC.");
+  assert.equal(rows[0].street, "6100 SMITH RD");
+  const db = testDb();
+  assert.equal(await syncNonprofits(db, "CO", irsFetch), 122);
+  assert.equal(await syncNonprofits(db, "CO", irsFetch), 0);
+  assert.equal((await nonprofitByEin(db, "840000001"))!.match_key, "CALVARY BIBLE CHURCH");
+});
+
+test("search links Secretary of State records to EINs and lists charities without a business record", async () => {
+  const db = testDb();
+  const src = fakeSource([
+    row(20201748606, "Rich Canvas LLC"),
+    row(19871107741, "Calvary Bible Church", "Good Standing"),
+    row(19871427879, "Calvary Bible Chapel, Delinquent August 1, 2012", "Delinquent"),
+  ]);
+  await syncSource(db, src, { now: () => new Date("2026-06-01T00:00:00Z") });
+  await syncNonprofits(db, "CO", irsFetch);
+  const calvary = (await call(db, src, "organization.search", { name: "Calvary Bible" })).structuredContent;
+  const church = calvary.candidates.find((c: any) => c.ref === "RA000599:19871107741");
+  assert.equal(church.ein, "84-0000001");
+  assert.match(church.einSource, /IRS/);
+  assert.equal(calvary.candidates.find((c: any) => c.ref === "RA000599:19871427879").ein, null);
+  const rich = (await call(db, src, "organization.search", { name: "rich canvas" })).structuredContent;
+  assert.deepEqual(rich.candidates.map((c: any) => [c.ref, c.ein]), [["RA000599:20201748606", null]]);
+  const mission = (await call(db, src, "organization.search", { name: "Denver Rescue" })).structuredContent;
+  assert.deepEqual(mission.candidates.map((c: any) => c.ref), ["ein:84-6038762"]);
+  assert.equal(mission.candidates[0].ein, "84-6038762");
+});
+
+test("resolve gathers registrations, identifiers and evidence; registry data never grants authority", async () => {
+  const db = testDb();
+  const src = fakeSource([row(19871107741, "Calvary Bible Church")]);
+  await syncSource(db, src, { now: () => new Date("2026-06-01T00:00:00Z") });
+  await syncNonprofits(db, "CO", irsFetch);
+  const org = (await call(db, src, "organization.resolve", { ref: "RA000599:19871107741" })).structuredContent;
+  assert.equal(org.legalName, "Calvary Bible Church");
+  assert.equal(org.entityType, "limited liability company");
+  assert.deepEqual(org.legalStatus, { status: "Good Standing", goodStanding: true, legallyExists: true, authority: "Colorado Secretary of State" });
+  assert.deepEqual(org.identifiers.map((i: any) => [i.scheme, i.value]), [["sos", "19871107741"], ["ein", "84-0000001"]]);
+  const irs = org.evidence.find((e: any) => e.claim === "tax-exempt organization");
+  assert.deepEqual([irs.method, irs.confidence], ["name match", "probable"]);
+  assert.equal(org.evidence[0].confidence, "authoritative");
+  assert.match(org.evidence[0]["prov:wasDerivedFrom"], /masterFileId=19871107741$/);
+
+  const byEin = (await call(db, src, "organization.resolve", { ref: "ein:84-6038762" })).structuredContent;
+  assert.equal(byEin.legalName, "THE DENVER RESCUE MISSION");
+  assert.equal(byEin.website, "https://www.denverrescuemission.org");
+  assert.deepEqual(byEin.registrations.map((r: any) => r.kind), ["charity", "tax-exempt"]);
+  assert.ok(byEin.evidence.every((e: any) => e.confidence === "authoritative"));
+
+  const rep = (await call(db, src, "organization.verifyRepresentative", { ref: "ein:846038762", personName: "Jane Doe" })).structuredContent;
+  assert.equal(rep.relationship, "listed in public registry records");
+  assert.equal(rep.relationshipEvidence[0].role, "Chief Executive Officer");
+  assert.equal(rep.authority.established, false);
+  const listed = (await call(db, src, "organization.getOfficers", { ref: "ein:84-6038762" })).structuredContent;
+  assert.deepEqual(listed.people.map((p: any) => p.name), ["JANE DOE"]);
+
+  const bad = await call(db, src, "organization.resolve", { ref: "ein:123" });
+  assert.equal(bad.isError, true);
+  assert.match(bad.content[0].text, /nine digits/);
+  const none = await call(db, src, "organization.resolve", { ref: "RA000599:999" });
+  assert.match(none.content[0].text, /No organization/);
+});
+
+test("speaks MCP: initialize, tools/list, notifications and unknown methods", async () => {
+  const db = testDb();
+  const src = fakeSource([]);
+  const post = (body: object) =>
+    mcpResponse(new Request("https://sos.test/mcp", { method: "POST", body: JSON.stringify(body) }), ctxFor(db, src));
+  const init = (await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).json()) as any;
+  assert.equal(init.result.serverInfo.name, "sos-mcp");
+  const list = (await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json()) as any;
+  assert.deepEqual(list.result.tools.map((t: any) => t.name), [
+    "organization.search", "organization.resolve", "organization.getRegistrations", "organization.getIdentifiers",
+    "organization.verifyLegalStatus", "organization.getFilingHistory", "organization.getOfficers",
+    "organization.getEvidence", "organization.verifyRepresentative", "organization.listRegistrationAuthorities",
+    "organization.syncStatus",
+  ]);
+  assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
+  const bad = (await (await post({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json()) as any;
+  assert.equal(bad.error.code, -32601);
+  assert.equal((await mcpResponse(new Request("https://sos.test/mcp"), ctxFor(db, src))).status, 405);
+});

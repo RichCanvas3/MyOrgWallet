@@ -40,11 +40,13 @@ import {
   prepareBadge,
   readBalance,
 } from "./wallet-skills";
+import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
   GRANTS: Kv;
   MCP: { fetch(req: Request): Promise<Response> };
   SKILLS: { fetch(req: Request): Promise<Response> };
+  SOS: Fetcher;
   AI: Ai;
 }
 // The MyOrgWallet web app calls /a2a from these origins with the person's Home ID token.
@@ -158,6 +160,24 @@ app.get("/.well-known/agent-card.json", (c) =>
         name: "Confirm an email badge",
         description: "Relay the emailed 6-digit code to FaithNet Home, which signs the email badge.",
         tags: ["credentials"],
+      },
+      {
+        id: "myorgwallet.org.search",
+        name: "Find an organization",
+        description: "Search the Secretary of State, charity, IRS and GLEIF registries by name: state ID, status, type and EIN where public.",
+        tags: ["organizations"],
+      },
+      {
+        id: "myorgwallet.org.resolve",
+        name: "Organization identity",
+        description: "Every registration and identifier for an organization (state ID, EIN, LEI, charity ID), with the evidence for each.",
+        tags: ["organizations"],
+      },
+      {
+        id: "myorgwallet.org.details",
+        name: "Organization people and filings",
+        description: "The registered agent, charity officers and recent Secretary of State filings and trade names.",
+        tags: ["organizations"],
       },
       {
         id: "myorgwallet.workspace.status",
@@ -490,6 +510,9 @@ const walletSkills: Record<
     prepareBadge(who.token, who.address, input.provider, input.email),
   "myorgwallet.badge.confirm": (env, who, input) =>
     confirmEmailBadge(who.token, input.state, input.code),
+  "myorgwallet.org.search": (env, who, input) => searchOrganizations(env.SOS, input),
+  "myorgwallet.org.resolve": (env, who, input) => resolveOrganization(env.SOS, input),
+  "myorgwallet.org.details": (env, who, input) => organizationDetails(env.SOS, input),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),

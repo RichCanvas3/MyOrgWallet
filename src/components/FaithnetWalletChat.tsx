@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from "@mui/material";
 import { BadgePanel } from "./BadgePanel";
+import OrgLookup from "./OrgLookup";
 import type { Address } from "viem";
 import { WalletRecordSubject } from "./WalletRecordSubject";
 import type { VerifiableCredential } from "@agenticprimitives/verifiable-credentials";
@@ -97,6 +98,8 @@ export function FaithnetWalletChat({ person, organization }: Props) {
   const badge = useAccountBadge("linkedin", account?.issuer, person.address);
   const googleBadge = useAccountBadge("google", account?.issuer, person.address);
   const [emailOpen, setEmailOpen] = useState(false);
+  // The organization lookup dialog, opened with a name to search (or "" to type one).
+  const [lookup, setLookup] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [askError, setAskError] = useState("");
   const [asking, setAsking] = useState(false);
@@ -148,6 +151,13 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       )
     ) {
       await badge.start();
+      return;
+    }
+    const find = /^(?:please\s+)?(?:find|look ?up|search(?: for)?)\s+(?:(?:the|my|our)\s+)?(?:(?:ein|state id|sos id|registration|organization|org|company|nonprofit|charity)s?\s*(?:for|of)?\s*)*(.*?)[.?!]?$/i.exec(
+      content
+    );
+    if (find && /\b(?:ein|state id|sos|registration|organization|org|company|nonprofit|charity)\b/i.test(content)) {
+      setLookup(find[1].trim() || organization?.name || "");
       return;
     }
     const verify = /^(?:please\s+)?(?:(?:connect|verify|link|add|get) (?:my |a )?(google|email)(?: account| address| badge)?|(?:create|issue|request|add|get) (?:a |my )?(google|email) (?:social account )?(?:vc|credential|badge))[.!]?$/i.exec(
@@ -310,6 +320,7 @@ export function FaithnetWalletChat({ person, organization }: Props) {
     { label: "Add LinkedIn badge", run: () => void badge.start() },
     { label: "Add Google badge", run: () => void googleBadge.start() },
     { label: "Add email badge", run: () => setEmailOpen(true) },
+    { label: "Find an organization", run: () => setLookup(organization?.name ?? "") },
     { label: "Create credential", run: () => begin("credential") },
   ];
   return (
@@ -433,7 +444,9 @@ export function FaithnetWalletChat({ person, organization }: Props) {
             google={googleBadge}
             emailOpen={emailOpen}
             onEmailOpen={setEmailOpen}
+            onFindOrganization={(name) => setLookup(name)}
           />
+          <OrgLookup open={lookup !== null} initialName={lookup ?? ""} onClose={() => setLookup(null)} />
           {(thread.kind || drafts.length > 0) && (
             <Stack spacing={1.5}>
               <Typography variant="h6">Credential drafts</Typography>

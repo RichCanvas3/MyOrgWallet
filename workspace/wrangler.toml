@@ -17,6 +17,9 @@ service = "skills-a2a-production"
 binding = "ISSUANCE"
 service = "demo-a2a-faithnet"
 entrypoint = "MyOrgWalletIssuance"
+[[services]]
+binding = "SOS"
+service = "sos-mcp-faithnet"
 [ai]
 binding = "AI"
 

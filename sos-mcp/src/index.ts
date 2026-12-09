@@ -1,0 +1,73 @@
+// SOS MCP: organization identity. Secretary of State registrations (Colorado synced into D1), the IRS exempt
+// organizations list and GLEIF's registration authority directory are synced on a cron; Colorado charity, trade
+// name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
+// Tools are read-only at /mcp; syncing runs only on the schedule.
+import { importAuthorities } from "./authorities";
+import { colorado } from "./colorado";
+import { socrata } from "./colorado-live";
+import { syncNonprofits } from "./irs";
+import { mcpResponse } from "./mcp";
+import type { Context } from "./organization";
+import { readSync } from "./store";
+import { syncSource } from "./sync";
+
+export interface Env {
+  DB: D1Database;
+  /** Optional Socrata app token: higher open-data rate limits. */
+  SOCRATA_APP_TOKEN?: string;
+  /** Optional live sources: each is skipped (and reported "not configured") without its credential. */
+  OPENCORPORATES_API_TOKEN?: string;
+  SAM_API_KEY?: string;
+  /** The SEC requires "<operator> <contact email>" as the User-Agent. */
+  SEC_USER_AGENT?: string;
+}
+
+const sources = (env: Env) => [colorado(env.SOCRATA_APP_TOKEN)];
+const context = (env: Env): Context => ({
+  db: env.DB,
+  sources: sources(env),
+  query: socrata(env.SOCRATA_APP_TOKEN),
+  openCorporatesToken: env.OPENCORPORATES_API_TOKEN,
+  samKey: env.SAM_API_KEY,
+  secUserAgent: env.SEC_USER_AGENT,
+});
+
+async function logged(name: string, db: D1Database, key: string, run: () => Promise<unknown>) {
+  try {
+    console.log(name, JSON.stringify(await run()));
+  } catch (e) {
+    const message = e instanceof Error ? e.message : String(e);
+    console.warn(name + " failed", message);
+    await db.prepare("UPDATE sync_state SET last_error = ? WHERE state = ?").bind(message.slice(0, 500), key).run().catch(() => {});
+  }
+}
+
+export default {
+  async fetch(request: Request, env: Env): Promise<Response> {
+    const { pathname } = new URL(request.url);
+    if (pathname === "/mcp") return mcpResponse(request, context(env));
+    if (pathname === "/health") {
+      const states = await Promise.all(
+        ["CO", "IRS:CO", "GLEIF:RA"].map(async (s) => {
+          const sync = await readSync(env.DB, s);
+          return { source: s, phase: sync?.phase ?? "not started", lastRun: sync?.last_run ?? null };
+        }),
+      );
+      return Response.json({ ok: true, server: "sos-mcp", mcp: "/mcp", states }, { headers: { "cache-control": "no-store" } });
+    }
+    return new Response("Not found", { status: 404 });
+  },
+
+  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    const deadline = Date.now() + 8 * 60_000;
+    ctx.waitUntil(
+      (async () => {
+        // The small, monthly or weekly lists first; then the Secretary of State pages for the rest of the run.
+        await logged("IRS sync", env.DB, "IRS:CO", () => syncNonprofits(env.DB, "CO"));
+        await logged("GLEIF authorities", env.DB, "GLEIF:RA", () => importAuthorities(env.DB));
+        for (const source of sources(env))
+          await logged("SOS sync", env.DB, source.state, () => syncSource(env.DB, source, { maxPages: 20, deadline }));
+      })(),
+    );
+  },
+} satisfies ExportedHandler<Env>;
