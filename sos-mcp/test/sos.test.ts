@@ -33,6 +33,15 @@ function fakeSource(rows: ReturnType<typeof row>[]): Source & { rows: typeof row
   const src = {
     ...co,
     rows,
+    live: {
+      async byId(id: string) {
+        return src.rows.filter((r) => r.entityid === id);
+      },
+      async named(text: string) {
+        const t = text.toUpperCase();
+        return src.rows.filter((r) => r.entityname.toUpperCase().startsWith(t) || r.entityname.toUpperCase().startsWith("THE " + t));
+      },
+    },
     async backfill(after: string | null, limit: number) {
       return src.rows.filter((r) => !after || BigInt(r.entityid) > BigInt(after))
         .sort((a, b) => Number(BigInt(a.entityid) - BigInt(b.entityid))).slice(0, limit);
@@ -231,4 +240,26 @@ test("speaks MCP: initialize, tools/list, notifications and unknown methods", as
   const bad = (await (await post({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json()) as any;
   assert.equal(bad.error.code, -32601);
   assert.equal((await mcpResponse(new Request("https://sos.test/mcp"), ctxFor(db, src))).status, 405);
+});
+
+test("until the copy is complete, lookups also query the source live", async () => {
+  const db = testDb();
+  const src = fakeSource(Array.from({ length: pageSize + 3 }, (_, i) => row(1000 + i, "Filler " + i)));
+  await syncSource(db, src, { maxPages: 1, now: () => new Date("2026-06-01T00:00:00Z") });
+  // Not yet copied: a later ID, found live by name and by ID.
+  src.rows.push(row(20251780950, "The Nexus ML Holdings LLC"));
+  const found = (await call(db, src, "organization.search", { name: "nexus ml" })).structuredContent;
+  assert.deepEqual(found.candidates.map((c: any) => c.ref), ["RA000599:20251780950"]);
+  assert.equal(found.sources[0].status, "ok");
+  const org = (await call(db, src, "organization.resolve", { ref: "RA000599:20251780950" })).structuredContent;
+  assert.equal(org.legalName, "The Nexus ML Holdings LLC");
+  // Copied rows still come from the database, merged without duplicates.
+  const filler = (await call(db, src, "organization.search", { name: "Filler 1", limit: 3 })).structuredContent;
+  assert.equal(filler.candidates[0].ref, "RA000599:1001");
+  assert.equal(new Set(filler.candidates.map((c: any) => c.ref)).size, filler.candidates.length);
+  // Once complete, the source is not queried live.
+  await syncSource(db, src, { maxPages: 5, now: () => new Date("2026-06-01T00:00:00Z") });
+  src.live.named = async () => { throw Error("should not be called"); };
+  const after = (await call(db, src, "organization.search", { name: "nexus ml" })).structuredContent;
+  assert.deepEqual(after.candidates.map((c: any) => c.ref), ["RA000599:20251780950"]);
 });

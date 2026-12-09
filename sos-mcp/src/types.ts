@@ -29,4 +29,10 @@ export interface Source {
   /** Rows changed after `since` (or at `since` and after an entity ID), oldest first. */
   changes(since: string, afterId: string | null, limit: number): Promise<Row[]>;
   toEntity(row: Row): Entity | null;
+  /** Live queries against the source, used while the synced copy is incomplete. */
+  live: {
+    byId(entityId: string): Promise<Row[]>;
+    /** Names starting with the text (or with "THE " and the text). */
+    named(text: string, limit: number): Promise<Row[]>;
+  };
 }

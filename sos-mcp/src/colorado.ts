@@ -83,13 +83,13 @@ export function coloradoEntity(row: Row): Entity | null {
 const floating = (iso: string) => iso.replace(/Z$/, "");
 
 export function colorado(appToken?: string, fetcher: typeof fetch = fetch): Source {
-  async function page(params: Record<string, string>) {
+  async function page(params: Record<string, string>, timeout = 60000) {
     const url = new URL(dataset);
     url.searchParams.set("$select", columns);
     for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
     const res = await fetcher(url, {
       headers: { accept: "application/json", ...(appToken && { "x-app-token": appToken }) },
-      signal: AbortSignal.timeout(60000),
+      signal: AbortSignal.timeout(timeout),
     });
     if (!res.ok) throw Error(`Colorado open data returned ${res.status}`);
     const rows = (await res.json()) as Row[];
@@ -122,5 +122,20 @@ export function colorado(appToken?: string, fetcher: typeof fetch = fetch): Sour
       });
     },
     toEntity: coloradoEntity,
+    live: {
+      byId: (entityId) =>
+        /^\d{1,20}$/.test(entityId) ? page({ $where: `entityid = '${entityId}'`, $limit: "1" }, 10000) : Promise.resolve([]),
+      named(text, limit) {
+        const prefix = text.toUpperCase().replace(/[%_]/g, " ").replace(/'/g, "''").trim();
+        if (prefix.length < 2) return Promise.resolve([]);
+        return page(
+          {
+            $where: `upper(entityname) like '${prefix}%' OR upper(entityname) like 'THE ${prefix}%'`,
+            $limit: String(Math.min(limit * 5, 100)),
+          },
+          10000,
+        );
+      },
+    },
   };
 }

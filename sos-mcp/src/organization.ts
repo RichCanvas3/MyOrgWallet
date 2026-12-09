@@ -7,7 +7,7 @@ import { formatEin } from "./irs";
 import { leiFor, gleif, openCorporates, type LeiRecord } from "./live";
 import { samEntities, secCompanies } from "./federal";
 import { getAuthority } from "./authorities";
-import { getEntity, matchKey, nameKey, nonprofitByEin, nonprofitsNamed, readSync, searchEntities, type Stored, type StoredNonprofit } from "./store";
+import { asStored, getEntity, matchKey, nameKey, nonprofitByEin, nonprofitsNamed, rankEntities, readSync, searchEntities, type Stored, type StoredNonprofit } from "./store";
 import type { Source } from "./types";
 
 export type Context = {
@@ -102,6 +102,44 @@ export function parseRef(ref: string) {
 }
 export class RefError extends Error {}
 
+/** True once the state's synced copy is complete; until then lookups also query the source live. */
+async function synced(ctx: Context, source: Source) {
+  return (await readSync(ctx.db, source.state))?.phase === "incremental";
+}
+const live = (source: Source, rows: Record<string, string | undefined>[]) =>
+  rows.flatMap((r) => {
+    const e = source.toEntity(r as any);
+    return e ? [asStored(e)] : [];
+  });
+
+/** One entity by ID: the synced copy, or the source itself while the copy is incomplete. */
+async function entityById(ctx: Context, source: Source, id: string) {
+  const stored = await getEntity(ctx.db, source.state, id);
+  if (stored || (await synced(ctx, source))) return stored;
+  try {
+    return live(source, await source.live.byId(id))[0] ?? null;
+  } catch (e) {
+    console.warn("Live entity lookup failed", e instanceof Error ? e.message : e);
+    return null;
+  }
+}
+
+/** Entities by name: the synced copy, merged with a live query while the copy is incomplete. */
+export async function entitiesNamed(ctx: Context, source: Source, name: string, limit: number) {
+  const [stored, done] = await Promise.all([searchEntities(ctx.db, source.state, name, limit), synced(ctx, source)]);
+  if (done) return { rows: stored, live: "not needed" };
+  try {
+    const rows = new Map(stored.map((r) => [r.entity_id, r]));
+    for (const r of live(source, await source.live.named(name, limit)))
+      // A row copied during the sync may be newer than the live one only if the source changed in between; keep the newest.
+      if (!rows.has(r.entity_id) || rows.get(r.entity_id)!.source_updated < r.source_updated) rows.set(r.entity_id, r);
+    return { rows: rankEntities([...rows.values()], name).slice(0, limit), live: "ok" };
+  } catch (e) {
+    console.warn("Live entity search failed", e instanceof Error ? e.message : e);
+    return { rows: stored, live: "unavailable" };
+  }
+}
+
 const coloradoUrl = (id: string) => "https://www.coloradosos.gov/biz/BusinessEntityDetail.do?masterFileId=" + id;
 const einDigits = (v: string | null) => (v ? v.replace(/\D/g, "") : "");
 
@@ -139,13 +177,13 @@ export async function resolveOrganization(ctx: Context, ref: string): Promise<Or
   let nonprofit: StoredNonprofit | null = null;
   let anchorName: string | null = null;
 
-  if (r.kind === "sos") entity = await getEntity(ctx.db, "CO", r.value);
+  if (r.kind === "sos") entity = await entityById(ctx, co, r.value);
   if (r.kind === "lei") {
     const found = await leiFor({ lei: r.value });
     b.source("GLEIF", found ? "ok" : "unavailable");
     lei = found?.[0] ?? null;
     if (lei?.registrationAuthority === authorities.CO && lei.registrationNumber)
-      entity = await getEntity(ctx.db, "CO", lei.registrationNumber);
+      entity = await entityById(ctx, co, lei.registrationNumber);
     anchorName = lei?.legalName ?? null;
   }
   if (r.kind === "ein" || r.kind === "charity") {
@@ -173,7 +211,7 @@ export async function resolveOrganization(ctx: Context, ref: string): Promise<Or
   // Without a direct Colorado ID, link by name: an exact match on the name without legal suffixes.
   if (!entity && anchorName) {
     const key = matchKey(anchorName);
-    entity = (await searchEntities(ctx.db, "CO", anchorName.replace(/^the\s+/i, ""), 10)).find((e) => matchKey(e.name) === key) ?? null;
+    entity = (await entitiesNamed(ctx, co, anchorName.replace(/^the\s+/i, ""), 10)).rows.find((e) => matchKey(e.name) === key) ?? null;
   }
   if (!entity && !lei && !charity && !nonprofit && !anchorName)
     throw new RefError("No organization was found for " + ref + ".");
@@ -353,8 +391,8 @@ export async function searchOrganizations(ctx: Context, name: string, jurisdicti
   const state = jurisdiction.replace(/^US-/i, "").toUpperCase();
   const co = ctx.sources.find((s) => s.state === state);
   const sources: { source: string; status: string }[] = [];
-  const [rows, charities, leis, oc, sam, sec] = await Promise.all([
-    co ? searchEntities(ctx.db, co.state, name, limit) : Promise.resolve([] as Stored[]),
+  const [found, charities, leis, oc, sam, sec] = await Promise.all([
+    co ? entitiesNamed(ctx, co, name, limit) : Promise.resolve({ rows: [] as Stored[], live: "not applicable" }),
     state === "CO"
       ? charitiesNamed(ctx.query, name, 8).catch((e) => (console.warn("Charity search failed", e instanceof Error ? e.message : e), null))
       : Promise.resolve([]),
@@ -363,7 +401,11 @@ export async function searchOrganizations(ctx: Context, name: string, jurisdicti
     samEntities(ctx.samKey, { name, state }),
     secCompanies(ctx.secUserAgent, { name }),
   ]);
-  sources.push({ source: co ? co.name + " Secretary of State" : "Secretary of State", status: co ? "ok" : "not synced for " + state });
+  const rows = found.rows;
+  sources.push({
+    source: co ? co.name + " Secretary of State" : "Secretary of State",
+    status: !co ? "not synced for " + state : found.live === "unavailable" ? "synced copy only (live search unavailable)" : "ok",
+  });
   sources.push({ source: "Colorado charity registrations", status: state !== "CO" ? "not applicable" : charities ? "ok" : "unavailable" });
   const nonprofits = await nonprofitsNamed(ctx.db, state, [name, ...rows.map((r) => r.name), ...(charities ?? []).map((c) => c.name)]);
   sources.push({ source: "IRS exempt organizations", status: "ok" });

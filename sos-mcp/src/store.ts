@@ -74,6 +74,26 @@ export type Stored = {
   source_updated: string;
 };
 
+/** An entity from the source, in the stored shape. */
+export const asStored = (e: Entity): Stored => ({
+  state: e.state, entity_id: e.entityId, name: e.name, status: e.status, type: e.type, jurisdiction: e.jurisdiction,
+  formed: e.formed, address1: e.address1, address2: e.address2, city: e.city, region: e.region, postal: e.postal,
+  country: e.country, agent: e.agent, source_updated: e.sourceUpdated,
+});
+
+/** Search order: exact names (with or without "THE") first, then good standing, then shorter names. */
+export function rankEntities(rows: Stored[], name: string) {
+  const key = nameKey(name);
+  const exact = (r: Stored) => [key, "THE " + key].includes(nameKey(r.name));
+  return rows.sort(
+    (a, b) =>
+      Number(exact(b)) - Number(exact(a)) ||
+      Number(b.status === "Good Standing") - Number(a.status === "Good Standing") ||
+      nameKey(a.name).length - nameKey(b.name).length ||
+      a.entity_id.localeCompare(b.entity_id),
+  );
+}
+
 export async function getEntity(db: D1Database, state: string, entityId: string) {
   return db
     .prepare("SELECT * FROM entities WHERE state = ? AND entity_id = ?")
