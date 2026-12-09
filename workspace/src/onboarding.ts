@@ -14,7 +14,6 @@ export type Step = {
     | "choose-registration"
     | "registration"
     | "domain"
-    | "org-website"
     | "org-email"
     | "personal"
     | "done";
@@ -30,7 +29,6 @@ export type Action =
   | { kind: "lookup"; name: string; label: string }
   | { kind: "choose-organization"; label: string }
   | { kind: "domain"; domain?: string; label: string }
-  | { kind: "org-website"; url?: string; label: string }
   | { kind: "org-email"; email?: string; label: string };
 type Candidate = {
   ref: string;
@@ -231,23 +229,15 @@ export async function nextStep(sos: Fetcher, input: Input, fetcher: typeof fetch
     return {
       step: "domain",
       say: known
-        ? `Next, prove ${orgName ?? "your organization"} controls ${known}. You'll add one DNS TXT record; it ties the website and your work email to the State registration.`
-        : `Next, prove ${orgName ?? "your organization"} controls its web domain with one DNS TXT record.`,
+        ? `Next, prove ${orgName ?? "your organization"} controls ${known} and its website. You'll add one DNS TXT record; it ties the website and your work email to the State registration.`
+        : `Next, prove ${orgName ?? "your organization"} controls its domain and website with one DNS TXT record.`,
       facts,
-      actions: [{ kind: "domain", ...(known && { domain: known }), label: "Add domain badge" }],
+      actions: [{ kind: "domain", ...(known && { domain: known }), label: "Add domain & website badge" }],
     };
   }
   // With the domain proven: its website, then a contact address at it.
   const verifiedDomain = domainBadge?.display?.split(" · ")[0];
-  const websiteBadge = orgBadges.some((b) => b.type === "WebsiteCredential");
   const orgEmail = orgBadges.some((b) => b.type === "EmailCredential");
-  if (registered && domainBadge && steward && !websiteBadge)
-    return {
-      step: "org-website",
-      say: `Next, add ${orgName ?? "your organization"}'s website${verifiedDomain ? ` (${verifiedDomain}): the Domain badge's DNS record already proves it` : ""}.`,
-      facts: { ...facts, ...(verifiedDomain && { domain: verifiedDomain }) },
-      actions: [{ kind: "org-website", ...(verifiedDomain && { url: verifiedDomain }), label: "Add website badge" }],
-    };
   if (registered && domainBadge && steward && !orgEmail)
     return {
       step: "org-email",

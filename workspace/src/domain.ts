@@ -1,8 +1,9 @@
-// Domain badges: an organization proves it controls a domain by publishing a DNS TXT record that carries a code
+// Domain & website badges: an organization proves it controls a domain by publishing a DNS TXT record that carries a code
 // derived from its own address and the domain. The code needs no storage (anyone can compute it, but only someone
-// who controls the domain's DNS can publish it), and it only ever proves control for that one organization.
+// who controls the domain's DNS can publish it), and it only ever proves control for that one organization. When the
+// domain's website loads over HTTPS, the badge also records its address and the name the site gives itself.
 import { Failure } from "./authority";
-import { hostOf } from "./onboarding";
+import { hostOf, readSite } from "./onboarding";
 
 export const domainMethod = "DnsTxtRecord";
 const prefix = "myorgwallet-verification=";
@@ -60,6 +61,32 @@ export async function registration(domain: string, fetcher: typeof fetch = fetch
   }
 }
 
+/** The home page over HTTPS (www. too), following redirects only within the site. */
+async function homePage(host: string, fetcher: typeof fetch) {
+  for (const start of ["https://" + host + "/", "https://www." + host + "/"]) {
+    try {
+      const res = await fetcher(start, {
+        headers: { accept: "text/html", "user-agent": "MyOrgWallet-Verification/1.0 (+https://myorgwallet.faithnet.ai)" },
+        signal: AbortSignal.timeout(8000),
+      });
+      const final = hostOf(res.url || start);
+      if (!res.ok || final !== host || !(res.headers.get("content-type") ?? "").includes("html")) continue;
+      return (await res.text()).slice(0, 400_000);
+    } catch {
+      // Try the next form of the address.
+    }
+  }
+  return null;
+}
+
+/** The website on the domain, when it loads: its address and the name it gives itself (not the bare domain). */
+async function website(domain: string, fetcher: typeof fetch) {
+  const html = await homePage(domain, fetcher);
+  if (html === null) return {};
+  const siteName = readSite(domain, html).names.find((n) => n !== domain.split(".").slice(-2)[0]);
+  return { url: "https://" + domain + "/", ...(siteName && { siteName: siteName.slice(0, 120) }) };
+}
+
 /** Whether the organization's record is published; when it is, the badge's claims and statement. */
 export async function checkDomain(org: string, domain: string, fetcher: typeof fetch = fetch) {
   const c = await challenge(org, domain);
@@ -69,6 +96,7 @@ export async function checkDomain(org: string, domain: string, fetcher: typeof f
     domain,
     recordName: c.recordName,
     ...(await registration(domain, fetcher)),
+    ...(await website(domain, fetcher)),
     verificationMethod: domainMethod,
   };
   return {
@@ -76,8 +104,10 @@ export async function checkDomain(org: string, domain: string, fetcher: typeof f
     verified: true as const,
     type: "DomainRegistration",
     claims,
-    statement: `This organization controls ${domain}: the DNS TXT record ${c.recordName} carries its MyOrgWallet verification code.`,
-    display: domain + (claims.creationDate ? " · registered " + claims.creationDate : ""),
+    statement:
+      `This organization controls ${domain}: the DNS TXT record ${c.recordName} carries its MyOrgWallet verification code.` +
+      (claims.url ? ` Its website ${claims.url}${claims.siteName ? ` ("${claims.siteName}")` : ""} loads over HTTPS.` : ""),
+    display: [domain, claims.siteName, claims.creationDate && "registered " + claims.creationDate].filter(Boolean).join(" · "),
   };
 }
 

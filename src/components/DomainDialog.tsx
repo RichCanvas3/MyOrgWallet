@@ -57,7 +57,7 @@ export function DomainDialog({
   const { record } = badge;
   return (
     <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Add {organizationName ? organizationName + "'s" : "the"} domain badge</DialogTitle>
+      <DialogTitle>Add {organizationName ? organizationName + "'s" : "the"} domain & website badge</DialogTitle>
       <DialogContent dividers>
         {!badge.ready ? (
           <Alert severity="info">Choose an organization you steward in the top bar.</Alert>
@@ -71,7 +71,8 @@ export function DomainDialog({
             }}
           >
             <Typography variant="body2" color="text.secondary">
-              You'll publish one DNS record to show the organization controls its domain.
+              You'll publish one DNS record to show the organization controls its domain. If its website loads there,
+              the badge also records the site's address and name.
             </Typography>
             <TextField autoFocus label="Domain" placeholder="example.org" value={domain} onChange={(e) => setDomain(e.target.value)} />
           </Stack>

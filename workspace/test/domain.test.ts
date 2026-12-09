@@ -9,6 +9,12 @@ function dns(t: test.TestContext, txt: () => string[], rdap: object | null = { e
     if (u.startsWith("https://cloudflare-dns.com/"))
       return Response.json({ Status: 0, Answer: txt().map((v) => ({ type: 16, data: JSON.stringify(v) })) });
     if (u.startsWith("https://rdap.org/")) return rdap ? Response.json(rdap) : new Response("", { status: 404 });
+    if (u === "https://example.org/") {
+      const res = new Response("<title>Home | Example Ministries</title>", { headers: { "content-type": "text/html" } });
+      Object.defineProperty(res, "url", { value: u });
+      return res;
+    }
+    if (u === "https://www.example.org/") return new Response("", { status: 404 });
     throw Error("unexpected " + u);
   });
 }
@@ -33,9 +39,10 @@ test("a published record gives the badge; the issuer re-checks it and the public
   if (!ok.verified) return;
   assert.deepEqual(ok.claims, {
     domain: "example.org", recordName: "_myorgwallet.example.org", creationDate: "2020-08-20",
-    registrar: "Example Registrar", verificationMethod: "DnsTxtRecord",
+    registrar: "Example Registrar", url: "https://example.org/", siteName: "Example Ministries", verificationMethod: "DnsTxtRecord",
   });
-  assert.equal(ok.display, "example.org · registered 2020-08-20");
+  assert.equal(ok.display, "example.org · Example Ministries · registered 2020-08-20");
+  assert.match(ok.statement, /Its website https:\/\/example\.org\/ \("Example Ministries"\) loads over HTTPS\.$/);
   const draft = { type: "DomainRegistrationCredential", statement: ok.statement, claims: ok.claims };
   await verifyDomainRegistration(org, draft);
   // Another organization cannot use this organization's record.

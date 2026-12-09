@@ -16,7 +16,7 @@ import {
   Typography,
 } from "@mui/material";
 import ContentCopyIcon from "@mui/icons-material/ContentCopy";
-import type { useOrgEmailBadge, useWebsiteBadge } from "../service/faithnetRecords";
+import type { useOrgEmailBadge } from "../service/faithnetRecords";
 
 function Copyable({ label, value }: { label: string; value: string }) {
   const [copied, setCopied] = useState(false);
@@ -34,118 +34,6 @@ function Copyable({ label, value }: { label: string; value: string }) {
         </IconButton>
       </Tooltip>
     </Stack>
-  );
-}
-
-/** The organization's website: proven by the Domain badge's DNS record or a meta tag on its home page. */
-export function WebsiteDialog({
-  open,
-  onClose,
-  initialUrl,
-  organizationName,
-  badge,
-  verifiedDomains = [],
-}: {
-  open: boolean;
-  onClose: () => void;
-  initialUrl?: string;
-  organizationName?: string;
-  badge: ReturnType<typeof useWebsiteBadge>;
-  /** Domains the organization's Domain badges prove: a site on one of them needs no other proof. */
-  verifiedDomains?: string[];
-}) {
-  const [url, setUrl] = useState(initialUrl ?? "");
-  const host = url
-    .trim()
-    .toLowerCase()
-    .replace(/^https?:\/\//, "")
-    .replace(/^www\./, "")
-    .split(/[/?#]/)[0];
-  const proven = !badge.proof && verifiedDomains.includes(host);
-  const [how, setHow] = useState<"dns" | "meta">("dns");
-  useEffect(() => {
-    if (open && !badge.proof) setUrl(initialUrl ?? "");
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, initialUrl]);
-  const { proof } = badge;
-  return (
-    <Dialog open={open} onClose={onClose} fullWidth maxWidth="sm">
-      <DialogTitle>Add {organizationName ? organizationName + "'s" : "the"} website badge</DialogTitle>
-      <DialogContent dividers>
-        {!badge.ready ? (
-          <Alert severity="info">Choose an organization you steward in the top bar.</Alert>
-        ) : !proof ? (
-          <Stack
-            component="form"
-            spacing={2}
-            onSubmit={(e) => {
-              e.preventDefault();
-              void badge.getProof(url);
-            }}
-          >
-            <TextField autoFocus label="Website" placeholder="example.org" value={url} onChange={(e) => setUrl(e.target.value)} />
-            {proven && (
-              <Alert severity="success">
-                Your Domain badge already proves {host}. Adding the website loads https://{host}/ and records the
-                name the site gives itself.
-              </Alert>
-            )}
-            {badge.notYet && <Alert severity="warning">{badge.notYet}</Alert>}
-          </Stack>
-        ) : (
-          <Stack spacing={2}>
-            <Typography variant="body2">
-              Show that the organization controls <b>{proof.url}</b> in either way:
-            </Typography>
-            <Tabs value={how} onChange={(_, v) => setHow(v)} sx={{ minHeight: 0 }}>
-              <Tab value="dns" label="DNS record" />
-              <Tab value="meta" label="Meta tag" />
-            </Tabs>
-            {how === "dns" ? (
-              <>
-                <Typography variant="body2" color="text.secondary">
-                  If you added the Domain badge for {proof.host}, this record is already published: just check.
-                </Typography>
-                <Box sx={{ p: 1.5, bgcolor: "grey.100", borderRadius: 1 }}>
-                  <Copyable label="Type" value={proof.dns.recordType} />
-                  <Copyable label="Name" value={proof.dns.recordName} />
-                  <Copyable label="Value" value={proof.dns.recordValue} />
-                </Box>
-              </>
-            ) : (
-              <>
-                <Typography variant="body2" color="text.secondary">
-                  Add this tag inside the <code>&lt;head&gt;</code> of the home page:
-                </Typography>
-                <Box sx={{ p: 1.5, bgcolor: "grey.100", borderRadius: 1 }}>
-                  <Copyable label="Tag" value={proof.meta} />
-                </Box>
-              </>
-            )}
-            {badge.notYet && <Alert severity="warning">{badge.notYet}</Alert>}
-          </Stack>
-        )}
-        {badge.error && <Alert severity="error" sx={{ mt: 2 }}>{badge.error}</Alert>}
-      </DialogContent>
-      <DialogActions>
-        {proof && <Button onClick={badge.reset}>Use a different website</Button>}
-        <Button onClick={onClose}>Close</Button>
-        {badge.ready &&
-          (proof ? (
-            <Button variant="contained" disabled={badge.pending} onClick={() => void badge.checkAndAdd().then((ok) => ok && onClose())}>
-              {badge.pending ? "Checking…" : "Check and add badge"}
-            </Button>
-          ) : proven ? (
-            <Button variant="contained" disabled={badge.pending} onClick={() => void badge.checkAndAdd(host).then((ok) => ok && onClose())}>
-              {badge.pending ? "Checking…" : "Add website badge"}
-            </Button>
-          ) : (
-            <Button variant="contained" disabled={badge.pending || url.trim().length < 3} onClick={() => void badge.getProof(url)}>
-              {badge.pending ? "Preparing…" : "Continue"}
-            </Button>
-          ))}
-      </DialogActions>
-    </Dialog>
   );
 }
 

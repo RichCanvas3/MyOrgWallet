@@ -45,7 +45,6 @@ import {
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
 import { registrationDraft } from "./registration";
 import { challenge, checkDomain, normalizeDomain } from "./domain";
-import { checkWebsite, normalizeWebsite, websiteChallenge } from "./website";
 import { nextStep, onboardingInput } from "./onboarding";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
@@ -193,26 +192,14 @@ app.get("/.well-known/agent-card.json", (c) =>
       },
       {
         id: "myorgwallet.domain.challenge",
-        name: "Domain badge record",
+        name: "Domain & website badge record",
         description: "The DNS TXT record an organization publishes to prove it controls a domain.",
         tags: ["organizations", "credentials"],
       },
       {
         id: "myorgwallet.domain.check",
         name: "Check a domain",
-        description: "Read the organization's TXT record over DNS and, when it is published, return the Domain badge's claims with the registration date from RDAP.",
-        tags: ["organizations", "credentials"],
-      },
-      {
-        id: "myorgwallet.website.challenge",
-        name: "Website badge proof",
-        description: "The DNS record or home-page meta tag an organization publishes to prove it controls its website.",
-        tags: ["organizations", "credentials"],
-      },
-      {
-        id: "myorgwallet.website.check",
-        name: "Check a website",
-        description: "Load the organization's home page over HTTPS and, when its proof is published, return the Website badge's claims.",
+        description: "Read the organization's TXT record over DNS and, when it is published, return the Domain & website badge's claims: registration date from RDAP and, when the site loads, its address and name.",
         tags: ["organizations", "credentials"],
       },
       {
@@ -573,10 +560,6 @@ const walletSkills: Record<
     challenge((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
   "myorgwallet.domain.check": async (env, who, input) =>
     checkDomain((await organization(who.token, input.organization, true)).address, normalizeDomain(input.domain)),
-  "myorgwallet.website.challenge": async (env, who, input) =>
-    websiteChallenge((await organization(who.token, input.organization, true)).address, normalizeWebsite(input.url)),
-  "myorgwallet.website.check": async (env, who, input) =>
-    checkWebsite((await organization(who.token, input.organization, true)).address, normalizeWebsite(input.url)),
   "myorgwallet.org-email.prepare": async (env, who, input) =>
     prepareOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.email),
   "myorgwallet.org-email.confirm": async (env, who, input) =>

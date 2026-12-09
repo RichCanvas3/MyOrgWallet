@@ -38,7 +38,7 @@ export const credentialFields: Record<string, string[]> = {
     "delegationReference",
   ],
   SocialAccount: ["platform", "accountName", "profileUrl"],
-  DomainRegistration: ["domain", "creationDate", "registrar", "recordName"],
+  DomainRegistration: ["domain", "url", "siteName", "creationDate", "registrar", "recordName"],
   NameRegistration: ["name", "creationDate"],
   StateRegistration: [
     "name",
@@ -475,74 +475,6 @@ export function useDomainBadge(
     }
   }
   return { record, notYet, pending, error, getRecord, checkAndAdd, reset: () => setRecord(undefined), ready: !!home && steward };
-}
-
-export type WebsiteProof = {
-  url: string;
-  host: string;
-  dns: { recordName: string; recordType: string; recordValue: string };
-  meta: string;
-};
-type WebsiteCheck = WebsiteProof &
-  (
-    | { verified: false; reason: string }
-    | { verified: true; type: "Website"; claims: Record<string, string>; statement: string; display: string }
-  );
-/** An organization's Website badge: proven by the domain's DNS record or a meta tag on the home page. */
-export function useWebsiteBadge(
-  home: string | undefined,
-  person: Address,
-  organization?: { address: Address; relationship: string } | null
-) {
-  const [proof, setProof] = useState<WebsiteProof>();
-  const [notYet, setNotYet] = useState<string>();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState("");
-  const steward = organization?.relationship === "steward";
-  useEffect(() => {
-    setProof(undefined);
-    setNotYet(undefined);
-    setError("");
-  }, [organization?.address]);
-  async function getProof(url: string) {
-    if (!organization || !steward) return setError("Choose an organization you steward in the top bar.");
-    setPending(true);
-    setError("");
-    setNotYet(undefined);
-    try {
-      setProof(await callSkill<WebsiteProof>("myorgwallet.website.challenge", { url, organization: organization.address }));
-    } catch (e) {
-      setError((e as Error).message);
-    } finally {
-      setPending(false);
-    }
-  }
-  /** Returns true when Home's approval has opened. A site on a proven domain needs no proof step: pass its host. */
-  async function checkAndAdd(host = proof?.host) {
-    if (!home || !organization || !host || pending) return false;
-    const popup = reserveRecordWindow();
-    setPending(true);
-    setError("");
-    setNotYet(undefined);
-    try {
-      const r = await callSkill<WebsiteCheck>("myorgwallet.website.check", { url: host, organization: organization.address });
-      if (!r.verified) {
-        popup?.close();
-        setNotYet(r.reason);
-        return false;
-      }
-      const document = prepareRecord(r.statement, organization.address, "Website", r.claims);
-      openRecordAtHome(home, person, { action: "issue", document, display: r.display }, organization.address, popup);
-      return true;
-    } catch (e) {
-      popup?.close();
-      setError((e as Error).message);
-      return false;
-    } finally {
-      setPending(false);
-    }
-  }
-  return { proof, notYet, pending, error, getProof, checkAndAdd, reset: () => setProof(undefined), ready: !!home && steward };
 }
 
 type OrgEmailDraft = {
