@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { createHash, randomBytes } from "node:crypto";
 import type { Address } from "viem";
 import { definitionDigest } from "@agenticprimitives/capability-claims";
@@ -79,20 +80,17 @@ app.use("*", async (c, next) => {
   if (c.req.method === "OPTIONS") return c.body(null, 204);
   await next();
 });
-app.onError((e) => {
+app.onError((e, c) => {
   if (!(e instanceof Failure || e instanceof AuthError))
-    console.warn("Workspace request failed", e.name);
-  return Response.json(
+    console.warn("Workspace request failed", e.name, e.message);
+  return c.json(
     {
       error:
         e instanceof Failure || e instanceof AuthError
           ? e.message
           : "The workspace service is unavailable.",
     },
-    {
-      status:
-        e instanceof Failure ? e.status : e instanceof AuthError ? 401 : 503,
-    },
+    (e instanceof Failure ? e.status : e instanceof AuthError ? 401 : 503) as ContentfulStatusCode,
   );
 });
 app.get("/.well-known/agent-card.json", (c) =>
@@ -699,7 +697,10 @@ app.post("/a2a", async (c) => {
   } catch (e) {
     const status =
       e instanceof Failure ? e.status : e instanceof AuthError ? 401 : 502;
-    return Response.json(
+    if (status === 502)
+      console.warn("A2A request failed", e instanceof Error ? e.name + ": " + e.message : e);
+    // c.json keeps the CORS headers the middleware set, so the page can read the error.
+    return c.json(
       {
         jsonrpc: "2.0",
         id,
@@ -711,7 +712,7 @@ app.post("/a2a", async (c) => {
               : "The workspace could not complete this question.",
         },
       },
-      { status },
+      status as ContentfulStatusCode,
     );
   }
 });
