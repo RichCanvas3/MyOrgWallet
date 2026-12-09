@@ -72,7 +72,7 @@ app.use("*", async (c, next) => {
   ) {
     c.header("access-control-allow-origin", origin);
     c.header("vary", "Origin");
-    c.header("access-control-allow-headers", "authorization,content-type");
+    c.header("access-control-allow-headers", "authorization,content-type,a2a-version");
     c.header("access-control-allow-methods", "GET,POST,OPTIONS");
   }
   c.header("cache-control", "no-store");
