@@ -32,6 +32,8 @@ import type { Address } from "viem";
 import type { SmartAccount } from "../context/faithnetSession";
 import type { StoredRef } from "../service/walletRecordIndex";
 import {
+  openRecordAtHome,
+  reserveRecordWindow,
   useEmailBadge,
   type BadgeAction,
   type useAccountBadge,
@@ -283,6 +285,19 @@ export function BadgePanel({
   const domain = orgRefs.find((r) => r.type === "DomainRegistrationCredential");
   const orgEmail = orgRefs.find((r) => r.type === "EmailCredential");
   const steward = organization?.relationship === "steward";
+  const [syncError, setSyncError] = useState("");
+  // The organization's vault at Home is the record; this browser only lists what it has seen. A sync lists it again.
+  function syncVault() {
+    if (!home || !organization) return;
+    const popup = reserveRecordWindow();
+    try {
+      setSyncError("");
+      openRecordAtHome(home, person.address, { action: "personal" }, organization.address, popup);
+    } catch (e) {
+      popup?.close();
+      setSyncError((e as Error).message);
+    }
+  }
   const errors = [linkedin.error, google.error].filter(Boolean);
   return (
     <Stack spacing={2}>
@@ -378,6 +393,17 @@ export function BadgePanel({
               </Button>
             </Stack>
           </Paper>
+          {organization && steward && (
+            <Stack direction="row" alignItems="center" gap={1}>
+              <Typography variant="body2" color="text.secondary" sx={{ flex: 1 }}>
+                Badges in {organization.name || "this organization"}'s vault
+              </Typography>
+              <Button size="small" disabled={!home} onClick={syncVault}>
+                Sync from vault
+              </Button>
+            </Stack>
+          )}
+          {syncError && <Alert severity="error">{syncError}</Alert>}
           {!organization ? (
             <Typography color="text.secondary">
               Choose an organization in the top bar to see its credentials.
