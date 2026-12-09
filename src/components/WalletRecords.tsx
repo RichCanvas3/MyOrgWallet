@@ -18,7 +18,6 @@ import {
   credentialTypes,
   publicAttestationLabel,
   openRecordAtHome,
-  useAccountBadge,
   badgeLabel,
   reserveRecordWindow,
   prepareRecord,
@@ -187,12 +186,6 @@ export function WalletRecords() {
       : type === "Email" && verifyEmail
       ? "email"
       : undefined;
-  const badge = useAccountBadge(
-    badgeAction ?? "linkedin",
-    person.issuer,
-    person.address,
-    badgeAction !== undefined
-  );
   const [claims, setClaims] = useState<Record<string, string>>({});
   const [statement, setStatement] = useState("");
   const [receipt, setReceipt] = useState<RecordReturn>();
@@ -669,16 +662,9 @@ export function WalletRecords() {
             )}
             {badgeAction ? (
               <>
-                <Button variant="contained" disabled={badge.pending} onClick={badge.start}>
-                  {badge.pending
-                    ? "Connecting to FaithNet Home…"
-                    : badgeAction === "email"
-                    ? "Verify my email and create my personal credential"
-                    : "Connect " +
-                      badgeLabel[badgeAction] +
-                      " and create my personal badge"}
+                <Button variant="contained" component={Link} to="/chat/">
+                  Add your {badgeLabel[badgeAction]} badge from your badges
                 </Button>
-                {badge.error && <Alert severity="error">{badge.error}</Alert>}
               </>
             ) : (
               <>

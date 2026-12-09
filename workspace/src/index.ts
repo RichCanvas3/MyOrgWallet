@@ -34,7 +34,12 @@ import {
 } from "./issuer";
 import { publishSkill, requestPublication, validTicket } from "./publication";
 import { listPublicAttestations } from "./public-attestations";
-import { listOrganizations, prepareBadge, readBalance } from "./wallet-skills";
+import {
+  confirmEmailBadge,
+  listOrganizations,
+  prepareBadge,
+  readBalance,
+} from "./wallet-skills";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
   GRANTS: Kv;
@@ -145,7 +150,13 @@ app.get("/.well-known/agent-card.json", (c) =>
       {
         id: "myorgwallet.badge.prepare",
         name: "Prepare a personal badge",
-        description: "Ask FaithNet Home to prepare a LinkedIn, Google or email verification for the person's vault.",
+        description: "Ask FaithNet Home to prepare a LinkedIn, Google or email verification for the person's vault. For email, Home sends a code to the address.",
+        tags: ["credentials"],
+      },
+      {
+        id: "myorgwallet.badge.confirm",
+        name: "Confirm an email badge",
+        description: "Relay the emailed 6-digit code to FaithNet Home, which signs the email badge.",
         tags: ["credentials"],
       },
       {
@@ -476,7 +487,9 @@ const walletSkills: Record<
     return { account, wei: await readBalance(env.CHAIN_RPC_TOKEN, account) };
   },
   "myorgwallet.badge.prepare": (env, who, input) =>
-    prepareBadge(who.token, who.address, input.provider),
+    prepareBadge(who.token, who.address, input.provider, input.email),
+  "myorgwallet.badge.confirm": (env, who, input) =>
+    confirmEmailBadge(who.token, input.state, input.code),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from "@mui/material";
+import { BadgePanel } from "./BadgePanel";
 import type { Address } from "viem";
 import { WalletRecordSubject } from "./WalletRecordSubject";
 import type { VerifiableCredential } from "@agenticprimitives/verifiable-credentials";
@@ -16,7 +17,6 @@ import {
   personalDraft,
   draftCredentialHash,
   openRecordAtHome,
-  useLinkedInBadge,
   useAccountBadge,
   type AccountRole,
   type RecordKind,
@@ -94,14 +94,9 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       : undefined;
   const saved = useCredentialRefs(person.address);
   const { account } = useFaithnetSession();
-  const badge = useLinkedInBadge(account?.issuer, person.address);
+  const badge = useAccountBadge("linkedin", account?.issuer, person.address);
   const googleBadge = useAccountBadge("google", account?.issuer, person.address);
-  const emailBadge = useAccountBadge("email", account?.issuer, person.address);
-  const badges = [
-    { action: "linkedin", hook: badge, label: "Connect LinkedIn and create my personal badge" },
-    { action: "google", hook: googleBadge, label: "Connect Google and create my personal badge" },
-    { action: "email", hook: emailBadge, label: "Verify my email and create my personal credential" },
-  ] as const;
+  const [emailOpen, setEmailOpen] = useState(false);
   const [error, setError] = useState("");
   const [askError, setAskError] = useState("");
   const [asking, setAsking] = useState(false);
@@ -120,21 +115,6 @@ export function FaithnetWalletChat({ person, organization }: Props) {
     if (element) element.scrollTop = element.scrollHeight;
   }, [key, thread]);
 
-  const personalRef = (match: (ref: { platform?: string; type?: string }) => boolean) =>
-    saved.index?.refs.find(
-      (ref) => ref.issuer === "myorgwallet" && ref.org === "personal" && match(ref)
-    );
-  const connected = [
-    {
-      label: "LinkedIn connected",
-      ref: personalRef((r) => r.platform === "LinkedIn" && r.type === "SocialAccountCredential"),
-    },
-    {
-      label: "Google connected",
-      ref: personalRef((r) => r.platform === "Google" && r.type === "SocialAccountCredential"),
-    },
-    { label: "Email verified", ref: personalRef((r) => r.type === "EmailCredential") },
-  ];
   function begin(kind: RecordKind) {
     setError("");
     setAskError("");
@@ -174,7 +154,8 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       content
     );
     if (verify) {
-      await ((verify[1] ?? verify[2]).toLowerCase() === "google" ? googleBadge : emailBadge).start();
+      if ((verify[1] ?? verify[2]).toLowerCase() === "google") await googleBadge.start();
+      else setEmailOpen(true);
       return;
     }
     const command =
@@ -268,116 +249,154 @@ export function FaithnetWalletChat({ person, organization }: Props) {
     }
   }
 
+  const drafts = thread.records.map((original) => {
+    const record = original.document.proof
+      ? original
+      : {
+          ...original,
+          document: personalDraft(
+            original.document,
+            original.holderOrg ?? person.address
+          ),
+        };
+    const ref = saved.index?.refs.find(
+      (r) =>
+        r.org === (record.holderOrg ?? "personal") &&
+        (r.draftHash ?? r.hash) === draftCredentialHash(record.document)
+    );
+    return (
+      <Paper key={record.id} variant="outlined" sx={{ p: 2, overflowWrap: "anywhere" }}>
+        <Typography fontWeight={600}>
+          {labelOf(record.kind)}{" "}
+          {ref
+            ? record.holderOrg
+              ? "· Saved in organization vault"
+              : "· Saved in personal vault"
+            : record.document.proof
+            ? "· Signed"
+            : "draft"}
+        </Typography>
+        <Typography sx={{ my: 1, whiteSpace: "pre-wrap" }}>
+          {String(record.document.credentialSubject.statement)}
+        </Typography>
+        <Typography variant="body2" color="text.secondary">
+          Subject ·{" "}
+          {record.document.proof
+            ? String(record.document.credentialSubject.id)
+            : record.holderOrg
+            ? organization?.name || record.holderOrg
+            : nameOf(person)}
+        </Typography>
+        <Stack direction="row" gap={1} flexWrap="wrap" mt={1}>
+          {ref ? (
+            <Button component={Link} to="/records">
+              View saved credential
+            </Button>
+          ) : (
+            !record.document.proof && (
+              <Button variant="contained" size="small" onClick={() => save(record)}>
+                Save to {record.holderOrg ? "organization" : "personal"} vault
+              </Button>
+            )
+          )}
+          <Button size="small" onClick={() => download(record)}>
+            Download
+          </Button>
+        </Stack>
+      </Paper>
+    );
+  });
+  const quick = [
+    { label: "Connect LinkedIn", run: () => void badge.start() },
+    { label: "Connect Google", run: () => void googleBadge.start() },
+    { label: "Verify email", run: () => setEmailOpen(true) },
+    { label: "Create credential", run: () => begin("credential") },
+  ];
   return (
     <Box
       component="main"
-      sx={{ maxWidth: 1200, mx: "auto", p: { xs: 2, md: 3 }, width: "100%" }}
+      sx={{
+        flex: 1,
+        minHeight: 0,
+        display: "grid",
+        gridTemplateColumns: { xs: "1fr", md: "minmax(0, 5fr) minmax(360px, 7fr)" },
+        height: { md: "calc(100vh - 64px)" },
+      }}
     >
-      <Stack
-        direction="row"
-        justifyContent="space-between"
-        alignItems="center"
-        mb={2}
-      >
-        <Box>
-          <Typography variant="h4">Wallet chat</Typography>
-          <Typography color="text.secondary">
-            {nameOf(organization ?? person)}
-          </Typography>
-        </Box>
-        <Button component={Link} to="/records">
-          Credentials and attestations
-        </Button>
-        <Button component={Link} to="/wallet">
-          Connected accounts
-        </Button>
-      </Stack>
       <Box
         sx={{
-          display: "grid",
-          gap: 2,
-          gridTemplateColumns: {
-            xs: "1fr",
-            md: "minmax(0, 3fr) minmax(280px, 2fr)",
-          },
+          bgcolor: "#181818",
+          color: "#fff",
+          display: "flex",
+          flexDirection: "column",
+          minHeight: { xs: "60vh", md: 0 },
         }}
       >
-        <Paper
-          variant="outlined"
-          sx={{ p: 2, minWidth: 0, display: "flex", flexDirection: "column" }}
+        <Box
+          ref={transcript}
+          role="log"
+          aria-label="Conversation"
+          aria-live="polite"
+          sx={{ flex: 1, overflowY: "auto", overflowWrap: "anywhere" }}
         >
-          <Box
-            ref={transcript}
-            role="log"
-            aria-label="Conversation"
-            aria-live="polite"
-            sx={{
-              flex: 1,
-              minHeight: 150,
-              maxHeight: "48vh",
-              overflowY: "auto",
-              overflowWrap: "anywhere",
-            }}
-          >
+          <ChatBlock
+            block={message(
+              Role.Assistant,
+              "Hello, " +
+                (person.name?.split(/[ .]/)[0] || "there") +
+                "! Ask me about " +
+                nameOf(organization ?? person) +
+                ", or add a badge to your wallet."
+            )}
+            loading={false}
+            isLastBlock={false}
+          />
+          {thread.messages.map((block, index) => (
             <ChatBlock
-              block={message(
-                Role.Assistant,
-                "Ask the MyOrgWallet workspace a question about " +
-                  nameOf(organization ?? person) +
-                  ", or start a credential or attestation."
-              )}
+              key={index}
+              block={{ ...block, id: index + 1 }}
               loading={false}
-              isLastBlock={false}
+              isLastBlock={index === thread.messages.length - 1}
             />
-            {thread.messages.map((block, index) => (
-              <ChatBlock
-                key={index}
-                block={{ ...block, id: index + 1 }}
-                loading={false}
-                isLastBlock={index === thread.messages.length - 1}
-              />
-            ))}
-          </Box>
-          <Stack direction="row" gap={1} flexWrap="wrap" sx={{ py: 1 }}>
-            <Button
-              variant="outlined"
-              disabled={asking}
-              onClick={() => begin("credential")}
-            >
-              Create credential
-            </Button>
-            <Button
-              variant="outlined"
-              disabled={asking}
-              component={Link}
-              to="/records#saved-credentials"
-            >
-              Publish an attestation
-            </Button>
-          </Stack>
-          {thread.kind && (
-            <Button
-              onClick={() =>
-                setThread((prev) => ({ ...prev, kind: undefined }))
-              }
-            >
-              Cancel draft
-            </Button>
-          )}
+          ))}
           {asking && (
-            <Typography role="status">
-              Asking the MyOrgWallet workspace…
+            <Typography role="status" sx={{ p: 2, color: "grey.400" }}>
+              Thinking…
             </Typography>
           )}
+        </Box>
+        <Box sx={{ p: 1.5 }}>
+          <Stack direction="row" gap={1} flexWrap="wrap" sx={{ mb: 1 }}>
+            {thread.kind ? (
+              <Chip
+                label="Cancel draft"
+                variant="outlined"
+                sx={{ color: "grey.300", borderColor: "grey.700" }}
+                onClick={() => setThread((prev) => ({ ...prev, kind: undefined }))}
+              />
+            ) : (
+              quick.map((q) => (
+                <Chip
+                  key={q.label}
+                  label={q.label}
+                  variant="outlined"
+                  disabled={asking}
+                  onClick={q.run}
+                  sx={{ color: "grey.300", borderColor: "grey.700" }}
+                />
+              ))
+            )}
+          </Stack>
           {askError && (
             <Alert
               severity="warning"
+              sx={{ mb: 1 }}
               action={
                 /custodian|permission|authorization|playbook|setup|configuration/i.test(
                   askError
                 ) ? (
                   <Button component={Link} to="/workspace" size="small">
-                    Open workspace setup
+                    Workspace setup
                   </Button>
                 ) : undefined
               }
@@ -385,11 +404,14 @@ export function FaithnetWalletChat({ person, organization }: Props) {
               {askError}
             </Alert>
           )}
+          {error && (
+            <Alert severity="error" sx={{ mb: 1 }}>
+              {error}
+            </Alert>
+          )}
           <MessageBox
             placeholder={
-              thread.kind
-                ? "Enter the statement for your draft"
-                : "Ask the MyOrgWallet workspace…"
+              thread.kind ? "Enter the statement for your credential" : "Ask MyOrgWallet…"
             }
             ref={input}
             callApp={send}
@@ -398,113 +420,35 @@ export function FaithnetWalletChat({ person, organization }: Props) {
             allowImageAttachment="no"
             isLangGraphTaskRunning={asking}
           />
-        </Paper>
-        <Stack spacing={2}>
-          <Typography>Credential issuer · {walletIssuer.name}</Typography>
-          <WalletRecordSubject
+        </Box>
+      </Box>
+      <Box sx={{ bgcolor: "grey.100", p: { xs: 2, md: 3 }, overflowY: "auto" }}>
+        <Stack spacing={3}>
+          <BadgePanel
+            home={account?.issuer}
             person={person}
             organization={organization}
-            useOrganization={useOrganization}
-            onChange={setUseOrganization}
+            refs={saved.index?.refs ?? []}
+            linkedin={badge}
+            google={googleBadge}
+            emailOpen={emailOpen}
+            onEmailOpen={setEmailOpen}
           />
-          {badges.map(({ action, hook, label }) => (
-            <Stack key={action} spacing={1}>
-              <Button variant="outlined" disabled={hook.pending} onClick={hook.start}>
-                {hook.pending ? "Connecting to FaithNet Home…" : label}
-              </Button>
-              {hook.error && <Alert severity="error">{hook.error}</Alert>}
+          {(thread.kind || drafts.length > 0) && (
+            <Stack spacing={1.5}>
+              <Typography variant="h6">Credential drafts</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Issued by {walletIssuer.name}
+              </Typography>
+              <WalletRecordSubject
+                person={person}
+                organization={organization}
+                useOrganization={useOrganization}
+                onChange={setUseOrganization}
+              />
+              {drafts}
             </Stack>
-          ))}
-          <Stack direction="row" flexWrap="wrap" gap={1}>
-            {connected.map(
-              ({ label, ref }) =>
-                ref && (
-                  <Chip
-                    key={label}
-                    component={Link}
-                    clickable
-                    variant="outlined"
-                    label={label}
-                    aria-label={"View saved credential: " + label}
-                    to={
-                      "/records#credential-" +
-                      person.address.toLowerCase() +
-                      "-" +
-                      ref.hash
-                    }
-                  />
-                )
-            )}
-          </Stack>
-          {error && <Alert severity="error">{error}</Alert>}
-          {thread.records.map((original) => {
-            const record = original.document.proof
-              ? original
-              : {
-                  ...original,
-                  document: personalDraft(
-                    original.document,
-                    original.holderOrg ?? person.address
-                  ),
-                };
-            const ref = saved.index?.refs.find(
-              (r) =>
-                r.org === (record.holderOrg ?? "personal") &&
-                (r.draftHash ?? r.hash) === draftCredentialHash(record.document)
-            );
-            return (
-              <Paper
-                key={record.id}
-                variant="outlined"
-                sx={{ p: 2, overflowWrap: "anywhere" }}
-              >
-                <Typography variant="h6">
-                  {labelOf(record.kind)}{" "}
-                  {ref
-                    ? record.holderOrg
-                      ? "· Saved in organization vault"
-                      : "· Saved in personal vault"
-                    : record.document.proof
-                    ? "· Signed"
-                    : "draft"}
-                </Typography>
-                <Typography sx={{ my: 1, whiteSpace: "pre-wrap" }}>
-                  {String(record.document.credentialSubject.statement)}
-                </Typography>
-                <Typography variant="body2">
-                  Issuer ·{" "}
-                  {record.document.proof
-                    ? record.document.issuer
-                    : walletIssuer.name}
-                </Typography>
-                <Typography variant="body2">
-                  Subject ·{" "}
-                  {record.document.proof
-                    ? String(record.document.credentialSubject.id)
-                    : record.holderOrg
-                    ? organization?.name || record.holderOrg
-                    : nameOf(person)}
-                </Typography>
-                <Stack direction="row" gap={1} flexWrap="wrap" mt={1}>
-                  {ref ? (
-                    <Button component={Link} to="/records">
-                      View saved credential
-                    </Button>
-                  ) : (
-                    !record.document.proof && (
-                      <Button onClick={() => save(record)}>
-                        Create credential in{" "}
-                        {record.holderOrg ? "organization" : "personal"} vault
-                      </Button>
-                    )
-                  )}
-                  <Button onClick={() => download(record)}>
-                    Download {record.document.proof ? "signed record" : "draft"}
-                  </Button>
-                </Stack>
-              </Paper>
-            );
-          })}
+          )}
         </Stack>
       </Box>
     </Box>

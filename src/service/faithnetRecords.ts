@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState } from "react";
-import { walletRequest } from "../context/faithnetSession";
+import { useEffect, useState } from "react";
+import { callSkill } from "./workspaceAgent";
 import { CREDENTIAL_TYPE } from "@agenticprimitives/attestations";
 import {
   VC_CONTEXT_V2,
@@ -140,7 +140,7 @@ export function readChatDrafts(person: string, org: string): ChatDraft[] {
 export type RecordRequest =
   | { action: "browse"; org: Address }
   | { action: "personal" }
-  | { action: BadgeAction; state: string }
+  | { action: BadgeAction; state: string; outcome?: "ready" }
   | {
       action: "import";
       document: VerifiableCredential;
@@ -177,55 +177,93 @@ const badgeType: Record<BadgeAction, string> = {
   email: "EmailCredential",
 };
 const isBadge = (action: string): action is BadgeAction => action in badgeType;
-export function useLinkedInBadge(home: string | undefined, person: Address, enabled = true) {
-  return useAccountBadge("linkedin", home, person, enabled);
-}
+type Prepared = { provider: BadgeAction; state: string; person: string; delivery?: string; devCode?: string };
+const validState = (state: unknown): state is string =>
+  typeof state === "string" && /^badge-[0-9a-f-]{36}$/.test(state);
+
+/** LinkedIn or Google: the agent prepares the badge, then Home opens in a popup, verifies, and asks to approve. */
 export function useAccountBadge(
-  action: BadgeAction,
+  action: "linkedin" | "google",
   home: string | undefined,
   person: Address,
   enabled = true
 ) {
-  const request = useRef<AbortController | null>(null);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
     setPending(false);
     setError("");
-    return () => {
-      request.current?.abort();
-      request.current = null;
-    };
   }, [action, home, person, enabled]);
 
   async function start() {
-    if (!enabled || !home || request.current) return;
-    const controller = new AbortController();
-    request.current = controller;
+    if (!enabled || !home || pending) return;
+    // Opened during the click, before any request, so browsers allow it. Without it, the page goes to Home.
+    const popup = reserveRecordWindow();
     setPending(true);
     setError("");
     try {
-      const result = await walletRequest(
-        action === "linkedin" ? "records/linkedin" : "records/badge",
-        action === "linkedin" ? {} : { provider: action },
-        controller.signal
-      );
-      if (controller.signal.aborted) return;
-      if (result.person !== person.toLowerCase() || !/^badge-[0-9a-f-]{36}$/.test(result.state))
-        throw Error(
-          "The " + badgeLabel[action] + " badge request did not match your individual account."
-        );
-      openRecordAtHome(home, person, { action, state: result.state });
+      const result = await callSkill<Prepared>("myorgwallet.badge.prepare", { provider: action });
+      if (!validState(result.state))
+        throw Error("The " + badgeLabel[action] + " badge request did not match your individual account.");
+      openRecordAtHome(home, person, { action, state: result.state }, undefined, popup);
     } catch (err) {
-      if (!controller.signal.aborted) setError((err as Error).message);
+      popup?.close();
+      setError((err as Error).message);
     } finally {
-      if (request.current === controller) {
-        request.current = null;
-        setPending(false);
-      }
+      setPending(false);
     }
   }
   return { start, pending, error };
+}
+
+/** Email: the person enters the address and code here; Home only asks to approve the verified badge. */
+export function useEmailBadge(home: string | undefined, person: Address) {
+  const [state, setState] = useState<string>();
+  const [devCode, setDevCode] = useState<string>();
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  function reset() {
+    setState(undefined);
+    setDevCode(undefined);
+    setError("");
+  }
+  async function sendCode(email: string) {
+    if (pending) return;
+    setPending(true);
+    setError("");
+    try {
+      const result = await callSkill<Prepared>("myorgwallet.badge.prepare", {
+        provider: "email",
+        email: email.trim(),
+      });
+      if (!validState(result.state)) throw Error("The email badge request did not match your account.");
+      setState(result.state);
+      setDevCode(result.devCode);
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setPending(false);
+    }
+  }
+  /** Returns true when Home's approval has opened. */
+  async function verify(code: string) {
+    if (pending || !state || !home) return false;
+    const popup = reserveRecordWindow();
+    setPending(true);
+    setError("");
+    try {
+      await callSkill("myorgwallet.badge.confirm", { state, code: code.trim() });
+      openRecordAtHome(home, person, { action: "email", state, outcome: "ready" }, undefined, popup);
+      return true;
+    } catch (err) {
+      popup?.close();
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  return { state, devCode, pending, error, sendCode, verify, reset };
 }
 export function openRecordAtHome(
   home: string,
@@ -314,6 +352,7 @@ export function openRecordAtHome(
       ...(holderOrg && { holderOrg }),
       ...(request.action === "browse" && { org: request.org }),
       action: request.action,
+      ...("outcome" in request && request.outcome && { outcome: request.outcome }),
       ...fields,
     }),
     // Home returns here only when this origin is registered for client myorgwallet.

@@ -8,6 +8,8 @@ export type CredentialRef = {
   issuer: AccountRole;
   type?: string;
   platform?: "LinkedIn" | "Google";
+  /** What a badge shows: the connected account's name or the verified email address. */
+  display?: string;
   uid?: string;
 };
 export type StoredRef = CredentialRef & {
@@ -67,6 +69,8 @@ function reference(value: Partial<CredentialRef>): CredentialRef {
       (value.platform === "LinkedIn" || value.platform === "Google") && {
         platform: value.platform,
       }),
+    ...(typeof value.display === "string" &&
+      value.display.trim() && { display: value.display.trim().slice(0, 200) }),
     ...(value.uid && { uid: value.uid.toLowerCase() }),
   };
 }
@@ -118,6 +122,9 @@ export function parseRecordReturn(
     ...(pending.action === "linkedin" && { platform: "LinkedIn" }),
     ...(pending.action === "google" && { platform: "Google" }),
     ...(pending.action === "issue" && { draftHash: pending.draftHash }),
+    ...(["linkedin", "google", "email"].includes(pending.action ?? "") && {
+      display: result.display,
+    }),
     issuer: result.issuer ?? pending.issuer,
   });
   if (

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { listOrganizations, prepareBadge, readBalance } from "../src/wallet-skills";
+import { confirmEmailBadge, listOrganizations, prepareBadge, readBalance } from "../src/wallet-skills";
 
 const person = "0x" + "1".repeat(40);
 function mockFetch(t: test.TestContext, reply: (url: string, init?: RequestInit) => Response) {
@@ -42,7 +42,7 @@ test("badge preparation asks Home's endpoint for that provider and checks the pe
   assert.deepEqual(JSON.parse(String(calls[0].init?.body)), { provider: "google", action: "prepare" });
   assert.equal(calls[1].url, "https://www.faithnet.me/connect/linkedin");
   await assert.rejects(prepareBadge("home-token", person, "github"), /Choose LinkedIn, Google or email/);
-  await assert.rejects(prepareBadge("home-token", "0x" + "9".repeat(40), "email"), /did not match/);
+  await assert.rejects(prepareBadge("home-token", "0x" + "9".repeat(40), "google"), /did not match/);
 });
 
 test("badge preparation passes Home's refusal through", async (t) => {
@@ -56,4 +56,25 @@ test("balance is read with the endpoint's chain token", async (t) => {
   assert.equal(await readBalance("chain-token", person), "1000000000000000000");
   assert.equal((calls[0].init?.headers as Record<string, string>).authorization, "Bearer chain-token");
   await assert.rejects(readBalance("", person), /cannot read/);
+});
+
+test("email badges carry the address to Home and relay the code", async (t) => {
+  const state = "badge-" + crypto.randomUUID();
+  const calls = mockFetch(t, (url, init) =>
+    JSON.parse(String(init?.body)).action === "prepare"
+      ? Response.json({ state, person, delivery: "sent" })
+      : Response.json({ ok: true }),
+  );
+  assert.deepEqual(await prepareBadge("home-token", person, "email", "me@example.test"), {
+    provider: "email", state, person, delivery: "sent",
+  });
+  assert.deepEqual(JSON.parse(String(calls[0].init?.body)), {
+    provider: "email", action: "prepare", email: "me@example.test",
+  });
+  assert.deepEqual(await confirmEmailBadge("home-token", state, " 123456 "), { state, verified: true });
+  assert.deepEqual(JSON.parse(String(calls[1].init?.body)), {
+    provider: "email", action: "confirm", state, code: "123456",
+  });
+  await assert.rejects(confirmEmailBadge("home-token", state, "12"), /6-digit/);
+  await assert.rejects(prepareBadge("home-token", person, "email"), /valid email/);
 });

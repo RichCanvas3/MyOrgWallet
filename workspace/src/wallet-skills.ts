@@ -95,14 +95,7 @@ const badgeEndpoint = {
 const badgeName = { linkedin: "LinkedIn", google: "Google", email: "email" };
 
 /** Asks Home to prepare a personal badge. Home verifies the account; the wallet then opens the request at Home. */
-export async function prepareBadge(
-  token: string,
-  person: string,
-  provider: unknown,
-) {
-  if (provider !== "linkedin" && provider !== "google" && provider !== "email")
-    throw new Failure(400, "Choose LinkedIn, Google or email.");
-  const { path, body } = badgeEndpoint[provider];
+async function callHome(token: string, path: string, body: object, failure: string) {
   const res = await fetch(home + path, {
     method: "POST",
     headers: {
@@ -111,18 +104,37 @@ export async function prepareBadge(
     },
     body: JSON.stringify(body),
     redirect: "manual", // a redirect is not a success response, so it is refused below
-    signal: AbortSignal.timeout(10000),
+    signal: AbortSignal.timeout(15000),
   });
-  const result = (await res.json().catch(() => ({}))) as {
-    state?: unknown;
-    person?: unknown;
+  const result = (await res.json().catch(() => ({}))) as Record<string, unknown> & {
     error?: string;
   };
   if (!res.ok)
     throw new Failure(
       [400, 401, 403, 409, 410, 429, 503].includes(res.status) ? res.status : 502,
-      result.error || `Home could not start the ${badgeName[provider]} badge.`,
+      result.error || failure,
     );
+  return result;
+}
+
+/** Asks Home to prepare a personal badge. For email, Home also sends a code to the address the person entered. */
+export async function prepareBadge(
+  token: string,
+  person: string,
+  provider: unknown,
+  email?: unknown,
+) {
+  if (provider !== "linkedin" && provider !== "google" && provider !== "email")
+    throw new Failure(400, "Choose LinkedIn, Google or email.");
+  if (provider === "email" && (typeof email !== "string" || email.length > 254))
+    throw new Failure(400, "Enter a valid email address.");
+  const { path, body } = badgeEndpoint[provider];
+  const result = await callHome(
+    token,
+    path,
+    provider === "email" ? { ...body, email } : body,
+    `Home could not start the ${badgeName[provider]} badge.`,
+  );
   if (
     typeof result.state !== "string" ||
     !/^badge-[0-9a-f-]{36}$/.test(result.state) ||
@@ -132,5 +144,28 @@ export async function prepareBadge(
       409,
       `The ${badgeName[provider]} badge request did not match your individual account.`,
     );
-  return { provider, state: result.state, person: result.person };
+  return {
+    provider,
+    state: result.state,
+    person: result.person,
+    ...(provider === "email" && {
+      delivery: result.delivery === "logged" ? "logged" : "sent",
+      ...(typeof result.devCode === "string" && { devCode: result.devCode }),
+    }),
+  };
+}
+
+/** Relays the emailed code to Home, which signs the email badge once the code matches. */
+export async function confirmEmailBadge(token: string, state: unknown, code: unknown) {
+  if (typeof state !== "string" || !/^badge-[0-9a-f-]{36}$/.test(state))
+    throw new Failure(400, "Start a new email badge.");
+  if (typeof code !== "string" || !/^\d{6}$/.test(code.trim()))
+    throw new Failure(400, "Enter the 6-digit code.");
+  await callHome(
+    token,
+    "/connect/account-badge",
+    { provider: "email", action: "confirm", state, code: code.trim() },
+    "Home could not check the code.",
+  );
+  return { state, verified: true };
 }

@@ -30,22 +30,23 @@ function Navigation() {
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = () => setAnchor(null);
   return (
-    <AppBar position="static" color="default">
+    <AppBar position="static" color="primary" elevation={0}>
       <Toolbar sx={{
         display: "grid",
         gridTemplateColumns: { xs: "auto minmax(0, 1fr)", sm: "minmax(max-content, 1fr) minmax(190px, 320px) minmax(0, auto)" },
         alignItems: "center", gap: 1.5, py: 1,
       }}>
-        <Button component={Link} to="/" color="inherit" sx={{ justifySelf: "start" }}>
+        <Button component={Link} to="/" color="inherit" sx={{ justifySelf: "start", fontWeight: 700, fontSize: 18, textTransform: "none" }}>
           MyOrgWallet
         </Button>
         {account && (
           <>
-            <Box sx={{ gridRow: { xs: 2, sm: 1 }, gridColumn: { xs: "1 / -1", sm: 2 }, minWidth: 0 }}>
+            <Box sx={{ gridRow: { xs: 2, sm: 1 }, gridColumn: { xs: "1 / -1", sm: 2 }, minWidth: 0, bgcolor: "background.paper", borderRadius: 1 }}>
               <OrganizationWalletSelect />
             </Box>
             <Button
               id="connected-user"
+              color="inherit"
               aria-haspopup="menu"
               aria-expanded={!!anchor}
               sx={{ gridRow: 1, gridColumn: { xs: 2, sm: 3 }, justifySelf: "end", maxWidth: "100%", minWidth: 0, gap: 0.5 }}
