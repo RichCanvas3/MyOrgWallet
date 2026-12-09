@@ -1,5 +1,5 @@
 // SOS MCP: organization identity. Secretary of State registrations (Colorado synced into D1), the IRS exempt
-// organizations list and GLEIF's registration authority directory are synced on a cron; Colorado charity, trade
+// organizations list and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
 import { importAuthorities } from "./authorities";
