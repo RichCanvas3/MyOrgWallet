@@ -72,7 +72,7 @@ export async function readBalance(chainToken: string, person: string) {
       method: "eth_getBalance",
       params: [person, "latest"],
     }),
-    redirect: "error",
+    redirect: "manual", // a redirect is not a success response, so it is refused below
     signal: AbortSignal.timeout(15000),
   });
   const body = (await res.json().catch(() => null)) as { result?: unknown } | null;
@@ -110,7 +110,7 @@ export async function prepareBadge(
       "content-type": "application/json",
     },
     body: JSON.stringify(body),
-    redirect: "error",
+    redirect: "manual", // a redirect is not a success response, so it is refused below
     signal: AbortSignal.timeout(10000),
   });
   const result = (await res.json().catch(() => ({}))) as {
