@@ -517,14 +517,15 @@ export function useWebsiteBadge(
       setPending(false);
     }
   }
-  /** Returns true when Home's approval has opened. */
-  async function checkAndAdd() {
-    if (!home || !organization || !proof || pending) return false;
+  /** Returns true when Home's approval has opened. A site on a proven domain needs no proof step: pass its host. */
+  async function checkAndAdd(host = proof?.host) {
+    if (!home || !organization || !host || pending) return false;
     const popup = reserveRecordWindow();
     setPending(true);
     setError("");
+    setNotYet(undefined);
     try {
-      const r = await callSkill<WebsiteCheck>("myorgwallet.website.check", { url: proof.host, organization: organization.address });
+      const r = await callSkill<WebsiteCheck>("myorgwallet.website.check", { url: host, organization: organization.address });
       if (!r.verified) {
         popup?.close();
         setNotYet(r.reason);

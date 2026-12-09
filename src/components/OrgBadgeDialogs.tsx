@@ -44,14 +44,24 @@ export function WebsiteDialog({
   initialUrl,
   organizationName,
   badge,
+  verifiedDomains = [],
 }: {
   open: boolean;
   onClose: () => void;
   initialUrl?: string;
   organizationName?: string;
   badge: ReturnType<typeof useWebsiteBadge>;
+  /** Domains the organization's Domain badges prove: a site on one of them needs no other proof. */
+  verifiedDomains?: string[];
 }) {
   const [url, setUrl] = useState(initialUrl ?? "");
+  const host = url
+    .trim()
+    .toLowerCase()
+    .replace(/^https?:\/\//, "")
+    .replace(/^www\./, "")
+    .split(/[/?#]/)[0];
+  const proven = !badge.proof && verifiedDomains.includes(host);
   const [how, setHow] = useState<"dns" | "meta">("dns");
   useEffect(() => {
     if (open && !badge.proof) setUrl(initialUrl ?? "");
@@ -74,6 +84,13 @@ export function WebsiteDialog({
             }}
           >
             <TextField autoFocus label="Website" placeholder="example.org" value={url} onChange={(e) => setUrl(e.target.value)} />
+            {proven && (
+              <Alert severity="success">
+                Your Domain badge already proves {host}. Adding the website loads https://{host}/ and records the
+                name the site gives itself.
+              </Alert>
+            )}
+            {badge.notYet && <Alert severity="warning">{badge.notYet}</Alert>}
           </Stack>
         ) : (
           <Stack spacing={2}>
@@ -117,6 +134,10 @@ export function WebsiteDialog({
           (proof ? (
             <Button variant="contained" disabled={badge.pending} onClick={() => void badge.checkAndAdd().then((ok) => ok && onClose())}>
               {badge.pending ? "Checking…" : "Check and add badge"}
+            </Button>
+          ) : proven ? (
+            <Button variant="contained" disabled={badge.pending} onClick={() => void badge.checkAndAdd(host).then((ok) => ok && onClose())}>
+              {badge.pending ? "Checking…" : "Add website badge"}
             </Button>
           ) : (
             <Button variant="contained" disabled={badge.pending || url.trim().length < 3} onClick={() => void badge.getProof(url)}>

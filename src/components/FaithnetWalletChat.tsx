@@ -545,6 +545,10 @@ export function FaithnetWalletChat({ person, organization }: Props) {
             onAddOrgEmail={() => setOrgEmailOpen(guide.step?.facts.domain ? "info@" + guide.step.facts.domain : "")}
           />
           <WebsiteDialog
+            verifiedDomains={refs
+              .filter((r) => organization && r.org === organization.address.toLowerCase() && r.type === "DomainRegistrationCredential")
+              .map((r) => (r.display ?? "").split(" · ")[0])
+              .filter(Boolean)}
             open={websiteOpen !== null}
             initialUrl={websiteOpen ?? ""}
             onClose={() => setWebsiteOpen(null)}
