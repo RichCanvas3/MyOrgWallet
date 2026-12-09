@@ -1,0 +1,31 @@
+name = "myorgwallet-a2a-faithnet"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+[[kv_namespaces]]
+binding = "GRANTS"
+id = "2e8935e1b55340bc8f3eb9dc57ba1513"
+[[services]]
+binding = "MCP"
+service = "myorgwallet-mcp-faithnet"
+[[services]]
+binding = "SKILLS"
+service = "skills-a2a-production"
+[[services]]
+binding = "ISSUANCE"
+service = "demo-a2a-faithnet"
+entrypoint = "MyOrgWalletIssuance"
+[ai]
+binding = "AI"
+
+# The MyOrgWallet web app (myorgwallet.faithnet.ai) calls this agent's /a2a here.
+[[routes]]
+pattern = "myorgwallet-a2a.faithnet.ai"
+custom_domain = true
+
+# faithnet.ai has a wildcard route (*.faithnet.ai/* -> demo-a2a-faithnet); this more specific route takes precedence.
+[[routes]]
+pattern = "myorgwallet-a2a.faithnet.ai/*"
+zone_name = "faithnet.ai"

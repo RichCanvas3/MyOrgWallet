@@ -21,10 +21,8 @@ import { getResolver as webDidResolver } from 'web-did-resolver';
 
 import { CredentialStatusPlugin } from '@veramo/credential-status';
 import { DIDResolverPlugin } from '@veramo/did-resolver';
-import { enableMasca} from '@blockchain-lab-um/masca-connector';
 
 import { createInjectedProviderSignatoryFactory } from "../signers/injectedProviderSignatoryFactory";
-import { createWeb3AuthSignatoryFactory } from "../signers/web3AuthSignatoryFactory";
 
 
 import {
@@ -73,7 +71,7 @@ import {
 import type { IKey, TKeyType, IDIDManager, ICredentialIssuer, ICredentialVerifier, IResolver, IDataStore, IKeyManager, VerifiableCredential, IVerifyResult } from '@veramo/core';
 
 import { privateKeyToAccount, PrivateKeyAccount, generatePrivateKey } from "viem/accounts";
-import {ISSUER_PRIVATE_KEY, WEB3_AUTH_NETWORK, WEB3_AUTH_CLIENT_ID, RPC_URL, ETHERSCAN_URL, BUNDLER_URL, PAYMASTER_URL, CHAIN_NAME} from "../config";
+import {ISSUER_PRIVATE_KEY, RPC_URL, ETHERSCAN_URL, BUNDLER_URL, PAYMASTER_URL, CHAIN_NAME} from "../config";
 
 import type {
   SignatoryFactory,
@@ -120,7 +118,9 @@ import {
 
 import { createPimlicoClient } from "permissionless/clients/pimlico";
 
-import { optimism, linea, sepolia } from "viem/chains";
+import { faithnet, hasWalletDeployment } from "../config/faithnet";
+import { useFaithnetSession } from "./faithnetSession";
+import type { Address } from "viem";
 
 import DelegationService from "../service/DelegationService"
 
@@ -132,7 +132,7 @@ import VerifiableCredentialsService from "../service/VerifiableCredentialsServic
 import { CredentialManagerFactory, type CredentialManagerType } from "../service/CredentialManagerFactory";
 import { Navigate } from "react-router-dom";
 
-const defaultChain = CHAIN_NAME == "optimism" ? optimism : CHAIN_NAME == "sepolia" ? sepolia : CHAIN_NAME == "linea" ? linea : optimism
+const defaultChain = faithnet;
 
 // Define missing types
 export type CredentialJwtOrJSON = { proof: { jwt: string } } | Record<string, unknown>;
@@ -153,7 +153,7 @@ export type WalletConnectContextState = {
     connect: (owner: string, signatory: any, organizationName: string, fullName: string, email: string) => Promise<void>;
     disconnect: () => Promise<void>;
 
-    setSelectedSignatoryFactoryName: (signatoryFactoryName: "burnerSignatoryFactory" | "web3AuthSignatoryFactory" | "injectedProviderSignatoryFactory" | undefined) => void,
+    setSelectedSignatoryFactoryName: (signatoryFactoryName: "burnerSignatoryFactory" | "injectedProviderSignatoryFactory" | undefined) => void,
 
     setIndivAndOrgInfo: (indivName: string, orgName: string, indivEmail: string) => Promise<void>;
     buildSmartWallet: (owner: string, signatory: any, ) => Promise<void>;
@@ -161,6 +161,8 @@ export type WalletConnectContextState = {
 
     chain?: Chain;
 
+    orgAddress?: Address;
+    indivAddress?: Address;
     orgDid?: string;
     indivDid?: string;
 
@@ -177,7 +179,7 @@ export type WalletConnectContextState = {
     indivBurnerDelegation?: Delegation,
 
     selectedSignatoryFactory?: SignatoryFactory,
-    selectedSignatoryFactoryName?: "burnerSignatoryFactory" | "web3AuthSignatoryFactory" | "injectedProviderSignatoryFactory" | undefined,
+    selectedSignatoryFactoryName?: "burnerSignatoryFactory" | "injectedProviderSignatoryFactory" | undefined,
     signatory?: any,
     owner?: string,
 
@@ -200,7 +202,7 @@ export type WalletConnectContextState = {
 
 
 
-export const WalletConnectContext = createContext<WalletConnectContextState>({
+const emptyWallet: WalletConnectContextState = {
 
   chain: defaultChain,
 
@@ -261,7 +263,9 @@ export const WalletConnectContext = createContext<WalletConnectContextState>({
   setOrgNameValue: async (orgNameValue: string) => {},
   setOrgDidValue: async (orgDidValue: string) => {},
   checkIfDIDBlacklisted: async (did: string) : Promise<boolean> => { return false},
-})
+};
+
+export const WalletConnectContext = createContext<WalletConnectContextState>(emptyWallet);
 
 
 
@@ -271,12 +275,7 @@ export const useWalletConnect = () => {
     const { disconnect: wagmiDisconnect } = useDisconnect();
 
     const { setSelectedSignatoryFactoryName, selectedSignatoryFactoryName } =
-      useSelectedSignatory({
-        chain: chain,
-        web3AuthClientId: WEB3_AUTH_CLIENT_ID,
-        web3AuthNetwork: WEB3_AUTH_NETWORK,
-        rpcUrl: RPC_URL,
-      });
+      useSelectedSignatory();
 
     // Create the selected signatory factory based on the name
     const selectedSignatoryFactory = useMemo(() => {
@@ -288,11 +287,11 @@ export const useWalletConnect = () => {
 
 
     const [orgDid, setOrgDid] = useState<string>(() => {
-      const stored = localStorage.getItem('myorgwallet_orgDid');
+      const stored = localStorage.getItem(`myorgwallet_${faithnet.id}_orgDid`);
       return stored || undefined;
     });
     const [indivDid, setIndivDid] = useState<string>(() => {
-      const stored = localStorage.getItem('myorgwallet_indivDid');
+      const stored = localStorage.getItem(`myorgwallet_${faithnet.id}_indivDid`);
       return stored || undefined;
     });
     const [privateIssuerDid, setPrivateIssuerDid] = useState<string>();
@@ -319,18 +318,18 @@ export const useWalletConnect = () => {
     const setOrgAccountClientWithPersistence = useCallback((client: MetaMaskSmartAccount | undefined) => {
       setOrgAccountClient(client);
       if (client) {
-        localStorage.setItem('myorgwallet_orgAccountAddress', client.address);
+        localStorage.setItem(`myorgwallet_${faithnet.id}_orgAccountAddress`, client.address);
       } else {
-        localStorage.removeItem('myorgwallet_orgAccountAddress');
+        localStorage.removeItem(`myorgwallet_${faithnet.id}_orgAccountAddress`);
       }
     }, []);
 
     const setIndivAccountClientWithPersistence = useCallback((client: MetaMaskSmartAccount | undefined) => {
       setIndivAccountClient(client);
       if (client) {
-        localStorage.setItem('myorgwallet_indivAccountAddress', client.address);
+        localStorage.setItem(`myorgwallet_${faithnet.id}_indivAccountAddress`, client.address);
       } else {
-        localStorage.removeItem('myorgwallet_indivAccountAddress');
+        localStorage.removeItem(`myorgwallet_${faithnet.id}_indivAccountAddress`);
       }
     }, []);
 
@@ -381,7 +380,7 @@ export const useWalletConnect = () => {
     const setOrgDidValue = useCallback(async (orgDidValue: string) => {
       try {
         setOrgDid(orgDidValue);
-        localStorage.setItem('myorgwallet_orgDid', orgDidValue);
+        localStorage.setItem(`myorgwallet_${faithnet.id}_orgDid`, orgDidValue);
       } catch (error) {
         console.error('Failed to set org did:', error);
       }
@@ -398,46 +397,22 @@ export const useWalletConnect = () => {
             if (!privateKey) {
               throw new Error('Private key not found in environment variables');
             }
-      const networks: Array<{ name: string; chainId: string; rpcUrl: string; registry: string }> = [
-          {
-            name: 'optimism',
-            chainId: '0xa',
-            rpcUrl: `${import.meta.env.OPTIMISM_RPC_URL}`,
-            registry: '0x1234567890abcdef1234567890abcdef12345678',
-          },
-          {
-            name: 'sepolia',
-            chainId: '0xaa36a7',
-            rpcUrl: `${import.meta.env.SEPOLIA_RPC_URL}`,
-            registry: '0xdCa7EF03e98e0DC2B855bE647C39ABe984fcF21B',
-          },
-          {
-            name: 'mainnet',
-            chainId: '0x1',
-            rpcUrl: `${import.meta.env.ETHERUM_RPC_URL}`,
-            registry: '0xdCa7EF03e98e0DC2B855bE647C39ABe984fcF21B',
-          },
-          {
-            name: 'linea',
-            chainId: '0xe708',
-            rpcUrl: `${import.meta.env.LINEA_RPC_URL}`,
-            registry: '0xdCa7EF03e98e0DC2B855bE647C39ABe984fcF21B',
-          },
-        ];
+      const registry = import.meta.env.VITE_FAITHNET_DID_REGISTRY;
+      const networks = [{ name: 'faithnet', chainId: toHex(faithnet.id), rpcUrl: RPC_URL, registry }];
 
       const didProviders: Record<string, AbstractIdentifierProvider> = {
         'did:pkh': new PkhDIDProvider({
           defaultKms: 'local',
-          chainId: '0xa'
+          chainId: toHex(faithnet.id)
         }),
         'did:aa': new PkhDIDProvider({
           defaultKms: 'local',
-          chainId: '0xa'
+          chainId: toHex(faithnet.id)
         }),
-        'did:ethr': new EthrDIDProvider({
+        ...(registry && { 'did:ethr': new EthrDIDProvider({
           defaultKms: 'local',
           networks,
-        }),
+        }) }),
         'did:web': new WebDIDProvider({
           defaultKms: 'local'
         }),
@@ -472,7 +447,7 @@ export const useWalletConnect = () => {
           //new DataManager({ store: vcStorePlugins }),
           new DIDResolverPlugin({
             resolver: new Resolver({
-              ...ethrDidResolver({ networks }),
+              ...(registry && ethrDidResolver({ networks })),
               ...keyDidResolver(),
               ...pkhDidResolver(),
               ...webDidResolver(),
@@ -520,16 +495,9 @@ export const useWalletConnect = () => {
 
 
 
-    const snapId = process.env.USE_LOCAL === 'true'
-        ? 'local:http://localhost:8081'
-        : 'npm:@blockchain-lab-um/masca';
-    const snapVersion = '1.3.0'
-
-
     useEffect(() => {
 
-      // For Web3Auth, we don't rely on wagmi's isConnected
-      // For MetaMask, we use wagmi's isConnected
+        // For MetaMask, we use wagmi's isConnected
       const shouldResetConnection = selectedSignatoryFactoryName === 'injectedProviderSignatoryFactory'
         ? (!chain || !signatory || connectedAddress)
         : (!chain || connectedAddress);
@@ -552,82 +520,11 @@ export const useWalletConnect = () => {
 
     }, [chain, signatory, connectedAddress, selectedSignatoryFactoryName]);
 
-    const initializeCredentialManager = async (ownerAddress: string, did?: string) => {
-      try {
-        const credentialManagerType = CredentialManagerFactory.getDefaultCredentialManagerType();
-
-        if (credentialManagerType === 'masca') {
-          // Setup MetaMask snaps for masca
-          const provider = window.ethereum;
-          if (provider) {
-            await provider.request({
-              method: 'wallet_requestSnaps',
-              params: {
-                [snapId]: { version: snapVersion },
-              },
-            });
-          }
-
-          const mascaRslt = await enableMasca(ownerAddress, {
-            snapId: snapId,
-            supportedMethods: ['did:ethr', 'did:key', 'did:pkh'],
-          });
-
-          const mascaApi = await (mascaRslt as any).data.getMascaApi();
-
-          // Use the factory to create the Masca credential manager
-          const credentialManager = await CredentialManagerFactory.createDefaultCredentialManager(
-            credentialManagerType,
-            did,
-            mascaApi
-          );
-          setCredentialManager(credentialManager);
-
-          if (provider) {
-            const res = await mascaApi.getSnapSettings();
-            const disablePopups = res.data?.dApp?.disablePopups;
-            if (!disablePopups || disablePopups == false) {
-              await provider.request({
-                method: 'wallet_invokeSnap',
-                params: {
-                  snapId: snapId,
-                  request: {
-                    method: 'togglePopups',
-                  },
-                },
-              });
-            }
-          }
-
-          return credentialManager;
-        } else {
-          // Use the factory to create the appropriate credential manager
-          const credentialManager = await CredentialManagerFactory.createDefaultCredentialManager(
-            credentialManagerType,
-            did
-          );
-          setCredentialManager(credentialManager);
-          return credentialManager;
-        }
-      } catch (error) {
-        console.error('Error initializing credential manager:', error);
-        // Fallback to localStorage if any manager fails
-        const localStorageManager = await CredentialManagerFactory.createDefaultCredentialManager(
-          'localStorage',
-          did
-        );
-        setCredentialManager(localStorageManager);
-        return localStorageManager;
-      }
+    const openOrganizationVault = async () => {
+      const manager = await CredentialManagerFactory.createDefaultCredentialManager('orgVault');
+      setCredentialManager(manager);
+      return manager;
     };
-
-
-
-    const setupSnap = async (ownerAddress: string) : Promise<any|undefined> => {
-      return await initializeCredentialManager(ownerAddress);
-
-    }
-
 
     useEffect(() => {
 
@@ -642,8 +539,8 @@ export const useWalletConnect = () => {
 
         const getConnected = async () => {
           // Try to recover account clients from stored addresses
-          const storedOrgAddress = localStorage.getItem('myorgwallet_orgAccountAddress');
-          const storedIndivAddress = localStorage.getItem('myorgwallet_indivAccountAddress');
+          const storedOrgAddress = localStorage.getItem(`myorgwallet_${faithnet.id}_orgAccountAddress`);
+          const storedIndivAddress = localStorage.getItem(`myorgwallet_${faithnet.id}_indivAccountAddress`);
 
           if (storedIndivAddress && publicClient && signatory) {
             try {
@@ -688,7 +585,7 @@ export const useWalletConnect = () => {
             const veramoAgent = await setupVeramoAgent(privateIssuerDid)
             setVeramoAgent(veramoAgent)
 
-            const credentialManager = await setupSnap(ownerEOAAddress)
+            const credentialManager = await openOrganizationVault()
             setCredentialManager(credentialManager)
 
             // connect to issuer account abstraction
@@ -741,7 +638,7 @@ export const useWalletConnect = () => {
             // can have three states coming into this section
             setIndivDid(localIndivDid)
             if (localIndivDid) {
-              localStorage.setItem('myorgwallet_indivDid', localIndivDid);
+              localStorage.setItem(`myorgwallet_${faithnet.id}_indivDid`, localIndivDid);
             }
             setIndivAccountClientWithPersistence(indivAccountClient)
 
@@ -1009,14 +906,14 @@ export const useWalletConnect = () => {
 
     const privateKey = ISSUER_PRIVATE_KEY as `0x${string}`;
     useEffect(() => {
-      if (chain) {
+      if (chain && privateKey) {
         const issAccount = privateKeyToAccount(privateKey);
         setPrivateIssuerAccount(issAccount)
 
         const issDid = `did:pkh:eip155:${chain?.id}:${issAccount.address}`
         setPrivateIssuerDid(issDid)
       }
-    }, [chain]);
+    }, [chain, privateKey]);
 
 
     const setIndivAndOrgInfo = async (indivName: string, orgName: string, indivEmail: string ) => {
@@ -1129,14 +1026,13 @@ export const useWalletConnect = () => {
 
     const getSmartAccountOwnerInfo = async (
       accountAddress: string,
-      expectedOwner?: string,
-      rpcUrl = import.meta.env.VITE_SEPOLIA_RPC_URL // force Sepolia
+      expectedOwner?: string
     ) => {
-      const provider = new ethers.JsonRpcProvider(rpcUrl);
+      const provider = new ethers.JsonRpcProvider(RPC_URL);
     
       // 1) Ensure it's a contract on this chain
       const code = await provider.getCode(accountAddress);
-      if (code === '0x') throw new Error(`No contract at ${accountAddress} on Sepolia`);
+      if (code === '0x') throw new Error(`No contract at ${accountAddress} on ${faithnet.name}`);
     
       // 2) Try Ownable.owner()
       try {
@@ -1197,7 +1093,7 @@ export const useWalletConnect = () => {
           let indivDid = 'did:pkh:eip155:' + chain.id + ':' + indivAccountClient.address
                           setIndivDid(indivDid)
                 if (indivDid) {
-                  localStorage.setItem('myorgwallet_indivDid', indivDid);
+                  localStorage.setItem(`myorgwallet_${faithnet.id}_indivDid`, indivDid);
                 }
           setIndivAccountClientWithPersistence(indivAccountClient)
 
@@ -1326,7 +1222,7 @@ export const useWalletConnect = () => {
             if (isDeployed) {
 
               const expectedOwner = owner
-              const ownerInfo = await getSmartAccountOwnerInfo(orgAddressValue, expectedOwner, publicClient)
+              const ownerInfo = await getSmartAccountOwnerInfo(orgAddressValue, expectedOwner)
               isOwner = ownerInfo.isOwner ?? false
               const onChainOwner = ownerInfo.owner
 
@@ -1607,7 +1503,7 @@ export const useWalletConnect = () => {
         setVeramoAgent(veramoAgent)
 
         console.info("setup snap for owner: ", owner)
-        const credentialManager = await setupSnap(owner)
+        const credentialManager = await openOrganizationVault()
 
         console.info("credentialManager 2: ", credentialManager)
         console.info("orgIndivDelegation 2: ", orgIndivDelegation)
@@ -2100,53 +1996,17 @@ export const useWalletConnect = () => {
       console.info("*********** disconnect")
 
       try {
-        // Get the signatory factory and call its logout method if available
-        if (selectedSignatoryFactoryName) {
-          let signatoryFactory;
-
-          if (selectedSignatoryFactoryName === 'web3AuthSignatoryFactory') {
-            signatoryFactory = createWeb3AuthSignatoryFactory({
-              chain: chain as any,
-              web3AuthClientId: WEB3_AUTH_CLIENT_ID,
-              web3AuthNetwork: WEB3_AUTH_NETWORK,
-              rpcUrl: RPC_URL,
-            });
-          } else if (selectedSignatoryFactoryName === 'injectedProviderSignatoryFactory') {
-            signatoryFactory = createInjectedProviderSignatoryFactory({
-              chain: chain as any,
-              web3AuthClientId: WEB3_AUTH_CLIENT_ID,
-              web3AuthNetwork: WEB3_AUTH_NETWORK,
-              rpcUrl: RPC_URL,
-            });
-          }
-
-          if (signatoryFactory && signatoryFactory.canLogout() && signatoryFactory.logout) {
-            console.info(`Calling logout for ${selectedSignatoryFactoryName}`);
-            await signatoryFactory.logout();
-          }
-        }
-
-        // Disconnect based on the selected signatory factory
-        if (selectedSignatoryFactoryName === 'web3AuthSignatoryFactory') {
-          // Disconnect from Web3Auth service
-          const { default: Web3AuthService } = await import('../service/Web3AuthService');
-          await Web3AuthService.disconnect();
-          console.info("Web3Auth service disconnected");
-        } else if (selectedSignatoryFactoryName === 'injectedProviderSignatoryFactory') {
-          // Use wagmi's disconnect for MetaMask
-          console.info("MetaMask logout - using wagmi disconnect");
-          wagmiDisconnect();
-        }
+        if (selectedSignatoryFactoryName === 'injectedProviderSignatoryFactory') wagmiDisconnect();
 
         // Clear all state
         setSignatory(undefined);
         setOwner(undefined);
         setOrgDid(undefined);
         setIndivDid(undefined);
-        localStorage.removeItem('myorgwallet_indivDid');
-        localStorage.removeItem('myorgwallet_orgDid');
-        localStorage.removeItem('myorgwallet_orgAccountAddress');
-        localStorage.removeItem('myorgwallet_indivAccountAddress');
+        localStorage.removeItem(`myorgwallet_${faithnet.id}_indivDid`);
+        localStorage.removeItem(`myorgwallet_${faithnet.id}_orgDid`);
+        localStorage.removeItem(`myorgwallet_${faithnet.id}_orgAccountAddress`);
+        localStorage.removeItem(`myorgwallet_${faithnet.id}_indivAccountAddress`);
         setOrgName(undefined);
         setIndivName(undefined);
         setIndivEmail(undefined);
@@ -2228,7 +2088,31 @@ export const useWalletConnect = () => {
 
 }
 
-export const WalletConnectContextProvider = ({ children }: { children: any }) => {
+function requireWalletAuthority(): never {
+  throw new Error('This action requires a signing authorization for the connected FaithNet smart account.');
+}
+
+export function WalletConnectContextProvider({ children }: { children: ReactNode }) {
+  const { account, busy, logout } = useFaithnetSession();
+  if (!account && !busy && hasWalletDeployment)
+    return <SigningWalletContextProvider>{children}</SigningWalletContextProvider>;
+  const organization = account?.organization;
+  const wallet: WalletConnectContextState = {
+    ...emptyWallet,
+    indivAddress: account?.address, orgAddress: organization?.address,
+    indivDid: account ? `did:pkh:eip155:${faithnet.id}:${account.address}` : undefined,
+    orgDid: organization ? `did:pkh:eip155:${faithnet.id}:${organization.address}` : undefined,
+    indivName: account?.name, orgName: organization?.name,
+    isIndividualConnected: Boolean(account), isConnectionComplete: Boolean(account),
+    disconnect: logout,
+    buildSmartWallet: requireWalletAuthority, setupSmartWallet: requireWalletAuthority,
+    connect: requireWalletAuthority, setIndivAndOrgInfo: requireWalletAuthority,
+    setOrgDidValue: requireWalletAuthority, setOrgNameValue: requireWalletAuthority,
+  };
+  return <WalletConnectContext.Provider value={wallet}>{children}</WalletConnectContext.Provider>;
+}
+
+const SigningWalletContextProvider = ({ children }: { children: ReactNode }) => {
     const {
       chain,
 
@@ -2282,6 +2166,8 @@ export const WalletConnectContextProvider = ({ children }: { children: any }) =>
       () => ({
 
         chain,
+        indivAddress: indivAccountClient?.address,
+        orgAddress: orgAccountClient?.address,
 
         orgDid,
         indivDid,

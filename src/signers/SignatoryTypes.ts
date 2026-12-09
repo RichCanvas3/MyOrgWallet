@@ -1,11 +1,8 @@
 import { HybridSignatoryConfig } from "@metamask/delegation-toolkit";
-import { WEB3AUTH_NETWORK } from "@web3auth/base";
 import { Address, Chain } from "viem";
 import { JsonRpcSigner, BrowserProvider } from "ethers";
 
 export type SignatoryFactoryConfig = {
-  web3AuthClientId: string;
-  web3AuthNetwork: any;
   chain?: Chain;
   rpcUrl: string;
 };
@@ -40,7 +37,7 @@ export const getSignerFromSignatory = async (signatory: any): Promise<JsonRpcSig
     return signatory.signer;
   }
 
-  // For Web3Auth: create signer from walletClient transport
+  // Create a signer from walletClient transport
   if (signatory.walletClient?.transport?.value) {
     const provider = signatory.walletClient.transport.value;
     const ethersProvider = new BrowserProvider(provider);

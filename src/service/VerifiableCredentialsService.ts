@@ -1,19 +1,7 @@
-import { VerifiableCredential } from "../models/VerifiableCredential"
-
-import { hashMessage } from 'ethers'
-
-import { PrivateKeyAccount } from "viem/accounts";
-
-
-import { Buffer } from 'buffer';
-
-
-import type {
-  W3CVerifiableCredential,
-} from '@veramo/core';
-
-// @ts-ignore
-window.Buffer = Buffer;
+import type { VerifiableCredential } from "../models/VerifiableCredential";
+import type { PrivateKeyAccount } from "viem/accounts";
+import { walletIssuer } from "./faithnetRecords";
+import { reviewCredential } from "./legacyCredentialReview";
 
 class VerifiableCredentialsService {
 
@@ -29,8 +17,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "WebsiteOwnershipCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "WebsiteCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: orgDid,
@@ -54,7 +42,7 @@ class VerifiableCredentialsService {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
         type: ["VerifiableCredential", "InsuranceCredential"],
-        issuer: issuerDid,
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: orgDid,
@@ -77,8 +65,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "SocialCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "SocialAccountCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: did,
@@ -103,8 +91,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "SocialCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "AgentCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: did,
@@ -128,8 +116,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "RegisteredDomainCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "DomainRegistrationCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: orgDid,
@@ -153,8 +141,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "IndividualIdentityCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: indivDid,
@@ -177,8 +165,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "OrganizationIdentityCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: orgDid,
@@ -201,8 +189,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "IndividualAccountCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: accountDid,
@@ -229,8 +217,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "AccountDelegationCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           accountDid: accountDid,
@@ -261,8 +249,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "AccountDelegationCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           accountDid: accountDid,
@@ -293,8 +281,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "OrganizationAccountCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           accountDid: accountDid,
@@ -323,8 +311,8 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "OrgStateRegistrationCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "StateRegistrationCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: orgDid,
@@ -352,7 +340,7 @@ class VerifiableCredentialsService {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
         type: ["VerifiableCredential", "EmailCredential"],
-        issuer: issuerDid,
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: orgDid,
@@ -378,7 +366,7 @@ class VerifiableCredentialsService {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
         type: ["VerifiableCredential", "EmailCredential"],
-        issuer: issuerDid,
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           id: indivDid,
@@ -405,15 +393,15 @@ class VerifiableCredentialsService {
     ): Promise<VerifiableCredential> {
       let vc : VerifiableCredential = {
         "@context": ["https://www.w3.org/2018/credentials/v1"],
-        type: ["VerifiableCredential", "EmailCredential"],
-        issuer: issuerDid,
+        type: ["VerifiableCredential", "OrganizationMembershipCredential"],
+        issuer: "eip155:34348:" + walletIssuer.address.toLowerCase(),
         issuanceDate: new Date().toISOString(),
         credentialSubject: {
           orgId: orgDid,
           indivId: indivDid,
           indivName: indName,
           delegation: delegation,
-          issuerDid: issuerDid,
+
           verifiedMethod: "oAuth",
           platform: "richcanvas",
           provider: entityId
@@ -423,32 +411,12 @@ class VerifiableCredentialsService {
       return vc;
     }
 
-    static async saveCredential(credentialManager: any, credential: VerifiableCredential, entityId: string, displayName: string) : Promise<string>  {
-
-         const cred : W3CVerifiableCredential = {
-          ...credential,
-          proof: {
-            ...credential.proof,
-            //jwt: credential.proof.jwt,
-          },
-        };
-
-
-        // using credential manager (masca or localStorage or web3storage)
-        const vcId = await credentialManager?.saveCredential(cred)
-
-        const did = await credentialManager.getDID()
-        const key = entityId + "-" + displayName + "-" + did.data
-
-        const credentialJSON = JSON.stringify(cred);
-        localStorage.setItem(vcId, credentialJSON)
-        localStorage.setItem(key, credentialJSON)
-
-        return vcId;
-
-
+    static async saveCredential(_manager: unknown, vc: VerifiableCredential, entityId: string, displayName: string): Promise<never> {
+      // A signed historical credential keeps its original proof. Reissuance is an explicit Home review.
+      return reviewCredential(vc.type.at(-1)?.replace(/Credential$/, "") || "Evidence", {
+        ...vc.credentialSubject, entityId, displayName,
+      });
     }
-
 
     static async getCredentialByVcid(credentialManager: any, vcId: string): Promise<VerifiableCredential | undefined> {
 
@@ -540,170 +508,13 @@ class VerifiableCredentialsService {
       vc: VerifiableCredential,
       entityId: string,
       displayName: string,
-      did: string,
+      _did: string,
       credentialManager: any,
-      privateIssuerAccount: PrivateKeyAccount,
-      burnerAccountClient: any,
-      veramoAgent: any): Promise<any | undefined> {
+      _privateIssuerAccount: PrivateKeyAccount,
+      _burnerAccountClient: any,
+      _veramoAgent: any): Promise<any | undefined> {
 
-      let veramoVC : any | undefined
-
-      const BASE_URL_PROVER = import.meta.env.VITE_PROVER_API_URL  || 'http://localhost:3051';
-      const encoder = new TextEncoder();
-
-      let proof = ""
-      let vcId = ""
-
-
-      // Hash the subject DID
-      function hashDID(did: string) {
-        const encodedDID = Buffer.from(encoder.encode(did)).toString('hex');
-        const didBigInt = BigInt('0x' + encodedDID);
-        return didBigInt
-      }
-
-
-
-
-      const issuerDid = vc.issuer
-
-
-      const addr = privateIssuerAccount.address
-      if (addr && issuerDid && did && vc.credentialSubject) {
-
-        // this section is going to be replaced with veramo create verifiable credential and then stored in masca metamask snap
-        // the code is working in proof of concept
-
-        const credentialSubject = vc.credentialSubject
-        if (credentialSubject) {
-          credentialSubject.entityId = entityId
-          credentialSubject.displayName = displayName
-        }
-
-        const credentialSubjectJSON = JSON.stringify(credentialSubject);
-        const credentialSubjectHash = hashMessage(credentialSubjectJSON)
-
-        console.info(">>>>>>>>>>>>> did: ", did)
-        const issuerDidHash = hashDID(issuerDid)
-        const didHash = hashDID(did)
-
-        console.info("Creating commitment...")
-        const commitmentController = new AbortController();
-        const commitmentTimeoutId = setTimeout(() => commitmentController.abort(), 15000); // 15 second timeout
-
-        let commitment: any;
-        try {
-          const commitmentResponse = await fetch(`${BASE_URL_PROVER}/api/proof/commitment`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              issuerDidHash: issuerDidHash.toString(),
-              didHash: didHash.toString(),
-              vcHash: credentialSubjectHash.toString()
-            }),
-            signal: commitmentController.signal
-          });
-
-          clearTimeout(commitmentTimeoutId);
-
-          if (!commitmentResponse.ok) {
-            throw new Error(`Commitment service responded with status: ${commitmentResponse.status}`);
-          }
-
-          commitment = await commitmentResponse.json();
-          console.info("Commitment response:", commitment);
-
-          if (commitment.error) {
-            throw new Error(`Commitment service error: ${commitment.error}`);
-          }
-        } catch (error) {
-          console.error("Error creating commitment:", error);
-          // Use a mock commitment for testing
-          commitment = "mock-commitment-for-testing";
-        }
-
-        // construct zkProof associated with credential subject, issuerDid and subjectDid
-        console.info("-----------> create zk proof")
-        console.info("Prover URL:", `${BASE_URL_PROVER}/api/proof/create`)
-
-        // Add timeout to prevent hanging
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 30000); // 30 second timeout
-
-        try {
-          const proofResp = await fetch(`${BASE_URL_PROVER}/api/proof/create`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              inputs: {
-                didHash: didHash.toString(),
-                issuerDidHash: issuerDidHash.toString(),
-                vcHash: credentialSubjectHash.toString(),
-                commitment: commitment.toString()
-              }, // Example inputs
-              did: did,
-              commitment: commitment.toString()
-            }),
-            signal: controller.signal
-          });
-
-          clearTimeout(timeoutId);
-
-          if (!proofResp.ok) {
-            throw new Error(`Prover service responded with status: ${proofResp.status}`);
-          }
-
-          const proofResults = await proofResp.json();
-          console.info("Proof results:", proofResults);
-
-          if (proofResults.error) {
-            throw new Error(`Prover service error: ${proofResults.error}`);
-          }
-
-          proof = proofResults.proofJson;
-        } catch (error) {
-          console.error("Error creating ZK proof:", error);
-          // Continue without ZK proof for now
-          proof = "mock-proof-for-testing";
-        }
-
-
-        // lets add the commitment and commitment signature to credential and then sign it
-        const commitmenthHex = '0x' + BigInt(commitment as any).toString(16)
-        const commitmenthHexHash = hashMessage(commitmenthHex)
-        const commitmentSignature = await privateIssuerAccount.signMessage({message: commitment.toString()})
-
-        if (commitmentSignature) {
-
-          console.info("^^^^^^^^^^^^^^^^^^ signature: ", commitmentSignature)
-          vc.credentialSubject.commitment = commitment.toString()
-          vc.credentialSubject.commitmentSignature = commitmentSignature
-
-          console.info("create veramoAgent: ", veramoAgent);
-          veramoVC = await veramoAgent.createVerifiableCredential({
-              //proofFormat: 'jwt',
-              proofFormat: 'EthereumEip712Signature2021',
-              credential: {
-                issuer: issuerDid,
-                credentialSubject: vc.credentialSubject,
-              },
-            });
-
-
-          // save vc to credential manager (masca or localStorage)
-          if (credentialManager) {
-            console.info("save credential: ", veramoVC)
-            vcId = await VerifiableCredentialsService.saveCredential(credentialManager, veramoVC, entityId, displayName)
-          }
-
-        }
-
-
-
-      }
-
-      console.info("done creating vc and return")
-      return { vc: veramoVC, proof: proof, vcId: vcId }
+      return this.saveCredential(credentialManager, vc, entityId, displayName);
     }
 
 }

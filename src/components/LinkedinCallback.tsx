@@ -1,43 +1,8 @@
 import { useEffect } from 'react';
-import axios from 'axios';
 
-
-const Callback: React.FC = () => {
+export default function LinkedinCallback() {
   useEffect(() => {
-
-    console.info("...... callback was called ..........")
-    const urlParams = new URLSearchParams(window.location.search);
-    const code = urlParams.get('code');
-
-    const exchangeCodeForToken = async (c: string) => {
-        
-        const params = new URLSearchParams();
-        params.append('code', c);
-      
-        try {
-          window.opener?.postMessage(
-            { type: 'linkedin_auth', code: c },
-            '*'
-            );
-    
-            window.close();
-
-        } catch (error) {
-          console.error('Error exchanging code for token:', error);
-        }
-      };
-
-    var c = code ? code : ''
-    exchangeCodeForToken(c)
-
-
-      
-
-
-    
+    window.location.replace('/linkedin-callback.html' + window.location.search);
   }, []);
-
-  return <div>Loading...</div>;
-};
-
-export default Callback;
+  return <p role="status">Returning from LinkedIn…</p>;
+}

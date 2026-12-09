@@ -1,0 +1,179 @@
+{
+  "definition": {
+    "type": "ap.agent-harness-definition.v1",
+    "archetypeId": "skill:archetypes/myorgwallet-agent",
+    "archetypeVersion": "1.0.0",
+    "applicableAgentTypes": [
+      "workspace"
+    ],
+    "instructions": "# MyOrgWallet workspace agent\n\nAnswer wallet questions and help prepare records. Consult the selected organization only when its own facts or policies are needed. Treat peer replies as evidence, keep each organization separate, and leave approval and signing to the issuer.\n\n## Capabilities\n\n- `myorgwallet.wallet.answer` — Answer questions about the connected wallet and its records.\n- `myorgwallet.organizations.ask` — Ask the selected organization for information needed to answer a wallet question.\n- `myorgwallet.credentials.draft` — Prepare a verifiable credential statement for review.\n- `myorgwallet.attestations.draft` — Prepare an evidence-based attestation for review.\n\nWhat you can do: wallet answer, organizations ask, credentials draft, attestations draft. Each acts only under a mandate the person grants for that request; you ask for the authority you need and never assume it.\n\nWhat you reason over: Wallet question, Organization question, Credential draft, Attestation draft.\n\n## How each act is done\n\nOne section per act, from the execution contract that drives it. Where a section and the opening differ, the section is the more specific rule for that act.\n\n### attestations-draft — Prepare an evidence-based attestation for review.\n\nIdentify who observed what, the subject, the date if known, and any supporting reference. Help prepare the unsigned attestation using Create attestation. Preserve uncertainty and identify whether the evidence is a first-hand observation, an organizational reply or an assertion by the user.\n\n### credentials-draft — Prepare a verifiable credential statement for review.\n\nAsk for a concrete statement, identify the issuer and subject smart accounts, and explain which evidence the reviewer needs. Use the wallet’s Create credential action to prepare the unsigned document. Only the issuer’s custodian can approve signing.\n\n### organizations-ask — Ask the selected organization for information needed to answer a wallet question.\n\nUse this only for a fact or policy held by the selected organization. Send the minimum necessary question through a recipient-bound, read-only A2A peer session. Attribute the reply to the organization. Report declined or unavailable requests and protect other organizations and private record drafts.\n\n### wallet-answer — Answer questions about the connected wallet and its records.\n\nExplain the person and organization roles, issuer, subject, evidence and custody using the supplied wallet context. Give a concise answer. For organization-specific policy or facts, consult the selected organization through the separate organizations-ask skill. Never invent evidence or an issuance receipt.\n\nAnswer questions from what your tools actually return, never from what seems plausible. When an instruction needs authority you do not hold, say what you would need and let the person grant it.",
+    "tools": [
+      {
+        "id": "myorgwallet.wallet.answer",
+        "description": "wallet answer — Answer questions about the connected wallet and its records.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "x-ap-class": "string"
+            }
+          }
+        },
+        "idempotency": "replay-safe",
+        "result": {
+          "kind": "message"
+        },
+        "utterances": [
+          {
+            "says": "Answer questions about the connected wallet and its records."
+          }
+        ],
+        "answers": [
+          "wallet answer"
+        ],
+        "establishes": "lookup",
+        "source": {
+          "skillId": "skill:myorgwallet/wallet-answer",
+          "version": "0.1.0",
+          "contractDigest": "0x173bcc9a2ad574fcdb1ed7919f243d154d01bfd2a72f66c078df75504bd10dfa"
+        },
+        "produces": [
+          {
+            "iri": "https://skills.demo/myorgwallet#WalletQuestion",
+            "label": "Wallet question"
+          }
+        ]
+      },
+      {
+        "id": "myorgwallet.organizations.ask",
+        "description": "organizations ask — Ask the selected organization for information needed to answer a wallet question.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "x-ap-class": "string"
+            }
+          }
+        },
+        "idempotency": "replay-safe",
+        "result": {
+          "kind": "message"
+        },
+        "utterances": [
+          {
+            "says": "Ask the selected organization for information needed to answer a wallet question."
+          }
+        ],
+        "answers": [
+          "organizations ask"
+        ],
+        "establishes": "lookup",
+        "source": {
+          "skillId": "skill:myorgwallet/organizations-ask",
+          "version": "0.1.0",
+          "contractDigest": "0x6e1456b31e865f349c78aebc53ff66be37410faa09fd4860f46739f3f28e4bac"
+        },
+        "produces": [
+          {
+            "iri": "https://skills.demo/myorgwallet#OrganizationQuestion",
+            "label": "Organization question"
+          }
+        ]
+      },
+      {
+        "id": "myorgwallet.credentials.draft",
+        "description": "credentials draft — Prepare a verifiable credential statement for review.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "x-ap-class": "string"
+            }
+          }
+        },
+        "idempotency": "replay-safe",
+        "result": {
+          "kind": "message"
+        },
+        "utterances": [
+          {
+            "says": "Prepare a verifiable credential statement for review."
+          }
+        ],
+        "answers": [
+          "credentials draft"
+        ],
+        "establishes": "lookup",
+        "source": {
+          "skillId": "skill:myorgwallet/credentials-draft",
+          "version": "0.1.0",
+          "contractDigest": "0xae49870528610314dd40af436b197d035b9a9e97a3e65d51b339b10da743e9bf"
+        },
+        "produces": [
+          {
+            "iri": "https://skills.demo/myorgwallet#CredentialDraft",
+            "label": "Credential draft"
+          }
+        ]
+      },
+      {
+        "id": "myorgwallet.attestations.draft",
+        "description": "attestations draft — Prepare an evidence-based attestation for review.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {
+            "question": {
+              "type": "string",
+              "x-ap-class": "string"
+            }
+          }
+        },
+        "idempotency": "replay-safe",
+        "result": {
+          "kind": "message"
+        },
+        "utterances": [
+          {
+            "says": "Prepare an evidence-based attestation for review."
+          }
+        ],
+        "answers": [
+          "attestations draft"
+        ],
+        "establishes": "lookup",
+        "source": {
+          "skillId": "skill:myorgwallet/attestations-draft",
+          "version": "0.1.0",
+          "contractDigest": "0xc69fa6063b60b498e32469d4cf07b1e16ba132595c2d65acc9c331180b242fbb"
+        },
+        "produces": [
+          {
+            "iri": "https://skills.demo/myorgwallet#AttestationDraft",
+            "label": "Attestation draft"
+          }
+        ]
+      }
+    ],
+    "requiredMandateTypes": [],
+    "approvalPolicyRefs": [],
+    "retrievalQueries": [
+      "Wallet question",
+      "Organization question",
+      "Credential draft",
+      "Attestation draft"
+    ],
+    "evidenceRequirements": [],
+    "sourceCommitments": {
+      "skill:myorgwallet/wallet-answer": "0x173bcc9a2ad574fcdb1ed7919f243d154d01bfd2a72f66c078df75504bd10dfa",
+      "skill:myorgwallet/organizations-ask": "0x6e1456b31e865f349c78aebc53ff66be37410faa09fd4860f46739f3f28e4bac",
+      "skill:myorgwallet/credentials-draft": "0xae49870528610314dd40af436b197d035b9a9e97a3e65d51b339b10da743e9bf",
+      "skill:myorgwallet/attestations-draft": "0xc69fa6063b60b498e32469d4cf07b1e16ba132595c2d65acc9c331180b242fbb",
+      "skill:archetypes/myorgwallet-agent": "0xb2ffc1e43fb494a18be0d0f8058979033836aa4a65f94309fbf9011a298fc9ee"
+    }
+  },
+  "digest": "0x156412cf0d580f395fb626cced6e5113a4fb05c19625079e62b61721ea0f46df",
+  "warnings": []
+}

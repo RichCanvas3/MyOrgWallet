@@ -1,0 +1,15 @@
+{
+  "domain": "myorgwallet",
+  "charterLabel": "myorgwallet-app",
+  "archetype": "myorgwallet-agent",
+  "owner": "eip155:34348:0x3a7bc77ef3d65f2c520cd56cd76c2e1423f20753",
+  "revision": "bae241442f156bb6e6669e839bc03b5ed1a1a7f4",
+  "sourceCommitments": {
+    "skill:archetypes/myorgwallet-agent": "0xb2ffc1e43fb494a18be0d0f8058979033836aa4a65f94309fbf9011a298fc9ee",
+    "skill:myorgwallet/wallet-answer": "0x173bcc9a2ad574fcdb1ed7919f243d154d01bfd2a72f66c078df75504bd10dfa",
+    "skill:myorgwallet/organizations-ask": "0x6e1456b31e865f349c78aebc53ff66be37410faa09fd4860f46739f3f28e4bac",
+    "skill:myorgwallet/credentials-draft": "0xae49870528610314dd40af436b197d035b9a9e97a3e65d51b339b10da743e9bf",
+    "skill:myorgwallet/attestations-draft": "0xc69fa6063b60b498e32469d4cf07b1e16ba132595c2d65acc9c331180b242fbb"
+  },
+  "releaseDigest": "0x156412cf0d580f395fb626cced6e5113a4fb05c19625079e62b61721ea0f46df"
+}
