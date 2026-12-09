@@ -41,6 +41,8 @@ import {
   readBalance,
 } from "./wallet-skills";
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
+import { registrationDraft } from "./registration";
+import { nextStep, onboardingInput } from "./onboarding";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
   GRANTS: Kv;
@@ -178,6 +180,18 @@ app.get("/.well-known/agent-card.json", (c) =>
         name: "Organization people and filings",
         description: "The registered agent, charity officers and recent Secretary of State filings and trade names.",
         tags: ["organizations"],
+      },
+      {
+        id: "myorgwallet.org.registration-draft",
+        name: "State registration badge draft",
+        description: "The claims and statement for an organization's State registration badge, from its Secretary of State record. The issuer checks them again before signing.",
+        tags: ["organizations", "credentials"],
+      },
+      {
+        id: "myorgwallet.onboard.next",
+        name: "Next badge",
+        description: "From the badges a person and their organization hold, the next step: a work email gives the domain, the website gives the name, the name finds the state registration.",
+        tags: ["onboarding"],
       },
       {
         id: "myorgwallet.workspace.status",
@@ -513,6 +527,8 @@ const walletSkills: Record<
   "myorgwallet.org.search": (env, who, input) => searchOrganizations(env.SOS, input),
   "myorgwallet.org.resolve": (env, who, input) => resolveOrganization(env.SOS, input),
   "myorgwallet.org.details": (env, who, input) => organizationDetails(env.SOS, input),
+  "myorgwallet.org.registration-draft": (env, who, input) => registrationDraft(env.SOS, input),
+  "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS, onboardingInput(input)),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),

@@ -43,9 +43,14 @@ export const credentialFields: Record<string, string[]> = {
   StateRegistration: [
     "name",
     "registrationNumber",
+    "registrationAuthority",
+    "jurisdiction",
     "status",
+    "entityType",
     "formationDate",
     "address",
+    "ein",
+    "asOf",
   ],
   Email: ["email", "purpose"],
   Website: ["url", "websiteType"],
@@ -146,7 +151,7 @@ export type RecordRequest =
       document: VerifiableCredential;
       issuerSignature: string;
     }
-  | { action: "issue"; document: VerifiableCredential }
+  | { action: "issue"; document: VerifiableCredential; display?: string }
   | {
       action: "publish";
       hash: string;
@@ -325,6 +330,7 @@ export function openRecordAtHome(
     started: Date.now(),
     ...(request.action === "issue" && {
       draftHash: draftCredentialHash(request.document),
+      ...(request.display && { display: request.display.slice(0, 200) }),
     }),
     hash: request.action === "publish" ? request.hash : undefined,
     type:
@@ -360,4 +366,45 @@ export function openRecordAtHome(
   }).toString();
   if (popup) popup.location.replace(homeUrl.href);
   else window.location.assign(homeUrl);
+}
+
+type RegistrationDraft = { type: "StateRegistration"; claims: Record<string, string>; statement: string; display: string };
+/**
+ * An organization's State registration badge: the agent builds the claims from the Secretary of State record, the
+ * steward approves at Home in a popup, and the workspace checks the record again before signing it into the
+ * organization's vault.
+ */
+export function useRegistrationBadge(
+  home: string | undefined,
+  person: Address,
+  organization?: { address: Address; relationship: string } | null
+) {
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState("");
+  const steward = organization?.relationship === "steward";
+  async function start(ref: string) {
+    if (!home || pending) return false;
+    if (!organization || !steward) {
+      setError("Choose an organization you steward in the top bar.");
+      return false;
+    }
+    const popup = reserveRecordWindow();
+    setPending(true);
+    setError("");
+    try {
+      const draft = await callSkill<RegistrationDraft>("myorgwallet.org.registration-draft", { ref });
+      if (draft.type !== "StateRegistration" || !draft.claims?.registrationNumber)
+        throw Error("The registration draft did not match the record you chose.");
+      const document = prepareRecord(draft.statement, organization.address, "StateRegistration", draft.claims);
+      openRecordAtHome(home, person, { action: "issue", document, display: draft.display }, organization.address, popup);
+      return true;
+    } catch (err) {
+      popup?.close();
+      setError((err as Error).message);
+      return false;
+    } finally {
+      setPending(false);
+    }
+  }
+  return { start, pending, error, ready: !!home && steward };
 }

@@ -22,6 +22,8 @@ import {
 import { Failure, type Kv } from "./authority";
 
 import { verifySocialAccount } from "./linkedin";
+import { verifyStateRegistration } from "./registration";
+import type { Fetcher } from "./sos";
 
 export const issuer = "0xdb2f1e360f7cd39eaf8031c9f7bd18a517d07fdb";
 export const workspaceAgent = "0xe2113f74181583c6bf13379c2dc201ecb9770c84";
@@ -39,6 +41,8 @@ export interface IssuerEnv {
   CHAIN_RPC_TOKEN: string;
   ISSUER_KEY_ID?: string;
   ISSUER_AKCS_TOKEN?: string;
+  /** The organization identity MCP: State registration badges are re-checked against it before signing. */
+  SOS?: Fetcher;
   ISSUANCE: {
     prepare(
       approval: unknown,
@@ -210,6 +214,7 @@ export async function issueStatement(env: IssuerEnv, request: any) {
   )
     throw new Failure(400, "Invalid statement fields.");
   await verifySocialAccount(approval.person, approval.draft);
+  await verifyStateRegistration(env.SOS, approval.draft);
   const { kty, crv, x, y } = approval.holderKey ?? {};
   if (
     kty !== "EC" ||

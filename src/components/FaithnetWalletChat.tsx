@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Alert, Box, Button, Chip, Paper, Stack, Typography } from "@mui/material";
 import { BadgePanel } from "./BadgePanel";
 import OrgLookup from "./OrgLookup";
+import { OnboardingGuide } from "./OnboardingGuide";
+import { useOnboarding, type OnboardingAction } from "../service/onboarding";
 import type { Address } from "viem";
 import { WalletRecordSubject } from "./WalletRecordSubject";
 import type { VerifiableCredential } from "@agenticprimitives/verifiable-credentials";
@@ -19,6 +21,7 @@ import {
   draftCredentialHash,
   openRecordAtHome,
   useAccountBadge,
+  useRegistrationBadge,
   type AccountRole,
   type RecordKind,
 } from "../service/faithnetRecords";
@@ -100,6 +103,10 @@ export function FaithnetWalletChat({ person, organization }: Props) {
   const [emailOpen, setEmailOpen] = useState(false);
   // The organization lookup dialog, opened with a name to search (or "" to type one).
   const [lookup, setLookup] = useState<string | null>(null);
+  const guide = useOnboarding(saved.index?.refs, organization);
+  const registration = useRegistrationBadge(account?.issuer, person.address, organization);
+  // The guide asked for a website or name: the next typed message answers it.
+  const [answering, setAnswering] = useState<"website" | "name" | null>(null);
   const [error, setError] = useState("");
   const [askError, setAskError] = useState("");
   const [asking, setAsking] = useState(false);
@@ -145,6 +152,16 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       return;
     }
     input.current?.reset();
+    // An answer to the guide: when it was asked for, or a website while the guide is waiting for one.
+    const field =
+      answering ??
+      (guide.awaiting === "website" && !thread.kind && /^\S+\.[a-z]{2,24}(?:\/\S*)?$/i.test(content) ? "website" : null);
+    if (field && !thread.kind) {
+      setAnswering(null);
+      setThread((prev) => ({ ...prev, messages: [...prev.messages, message(Role.User, content)] }));
+      await guide.ask({ [field]: content });
+      return;
+    }
     if (
       /^(?:please\s+)?(?:(?:connect|verify|link|add|get) (?:my |a )?linkedin(?: account)?|(?:create|issue|request|add|get) (?:a |my )?(?:linkedin (?:social account )?(?:vc|credential)|social account (?:vc|credential) for linkedin))[.!]?$/i.test(
         content
@@ -316,6 +333,33 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       </Paper>
     );
   });
+  function act(a: OnboardingAction) {
+    setError("");
+    if (a.kind === "badge") {
+      if (a.badge === "email") setEmailOpen(true);
+      else void (a.badge === "linkedin" ? badge : googleBadge).start();
+    } else if (a.kind === "ask") {
+      setAnswering(a.field);
+      setThread((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          message(Role.Assistant, a.field === "website" ? "What is your organization's website?" : "What is the organization's legal name?"),
+        ],
+      }));
+      input.current?.focusTextarea();
+    } else if (a.kind === "registration") void registration.start(a.ref);
+    else if (a.kind === "lookup") setLookup(a.name);
+    else
+      setThread((prev) => ({
+        ...prev,
+        messages: [
+          ...prev.messages,
+          message(Role.Assistant, "Choose the organization you steward from the organization menu in the top bar, then pick its registration here."),
+        ],
+      }));
+  }
+
   const quick = [
     { label: "Add LinkedIn badge", run: () => void badge.start() },
     { label: "Add Google badge", run: () => void googleBadge.start() },
@@ -370,6 +414,14 @@ export function FaithnetWalletChat({ person, organization }: Props) {
               isLastBlock={index === thread.messages.length - 1}
             />
           ))}
+          <OnboardingGuide
+            step={guide.step}
+            loading={guide.loading}
+            error={guide.error || registration.error}
+            busy={registration.pending}
+            onAction={act}
+            onRetry={() => void guide.ask()}
+          />
           {asking && (
             <Typography role="status" sx={{ p: 2, color: "grey.400" }}>
               Thinking…
@@ -422,7 +474,13 @@ export function FaithnetWalletChat({ person, organization }: Props) {
           )}
           <MessageBox
             placeholder={
-              thread.kind ? "Enter the statement for your credential" : "Ask MyOrgWallet…"
+              thread.kind
+                ? "Enter the statement for your credential"
+                : answering === "website"
+                ? "Your organization's website, e.g. example.org"
+                : answering === "name"
+                ? "The organization's legal name"
+                : "Ask MyOrgWallet…"
             }
             ref={input}
             callApp={send}
@@ -446,7 +504,14 @@ export function FaithnetWalletChat({ person, organization }: Props) {
             onEmailOpen={setEmailOpen}
             onFindOrganization={(name) => setLookup(name)}
           />
-          <OrgLookup open={lookup !== null} initialName={lookup ?? ""} onClose={() => setLookup(null)} />
+          <OrgLookup
+            open={lookup !== null}
+            initialName={lookup ?? ""}
+            onClose={() => setLookup(null)}
+            badgeFor={registration.ready ? organization?.name || "this organization" : undefined}
+            onAddBadge={(ref) => void registration.start(ref).then((opened) => opened && setLookup(null))}
+            badgeBusy={registration.pending}
+          />
           {(thread.kind || drafts.length > 0) && (
             <Stack spacing={1.5}>
               <Typography variant="h6">Credential drafts</Typography>

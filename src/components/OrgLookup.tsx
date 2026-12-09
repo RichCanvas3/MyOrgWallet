@@ -89,10 +89,17 @@ export default function OrgLookup({
   open,
   onClose,
   initialName,
+  badgeFor,
+  onAddBadge,
+  badgeBusy,
 }: {
   open: boolean;
   onClose: () => void;
   initialName?: string;
+  /** The stewarded organization a registration can be added to as a badge. */
+  badgeFor?: string;
+  onAddBadge?: (ref: string) => void;
+  badgeBusy?: boolean;
 }) {
   const [name, setName] = useState(initialName ?? "");
   const [results, setResults] = useState<SearchResult | null>(null);
@@ -323,6 +330,11 @@ export default function OrgLookup({
         )}
       </DialogContent>
       <DialogActions>
+        {org && badgeFor && onAddBadge && org.registrations.some((r) => r.kind === "business") && (
+          <Button variant="contained" disabled={badgeBusy} onClick={() => onAddBadge(org.ref)}>
+            {badgeBusy ? "Opening FaithNet…" : "Add as " + badgeFor + "'s State registration badge"}
+          </Button>
+        )}
         <Typography variant="caption" color="text.secondary" sx={{ flex: 1, pl: 1 }}>
           Colorado Secretary of State, IRS and GLEIF public records
         </Typography>

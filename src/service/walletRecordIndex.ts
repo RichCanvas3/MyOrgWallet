@@ -28,6 +28,7 @@ type Pending = {
   type?: string;
   hash?: string;
   draftHash?: string;
+  display?: string;
   started?: number;
 };
 export type RecordReturn =
@@ -125,6 +126,8 @@ export function parseRecordReturn(
     ...(["linkedin", "google", "email"].includes(pending.action ?? "") && {
       display: result.display,
     }),
+    // An issued record keeps the summary this window wrote when it made the request.
+    ...(pending.action === "issue" && typeof pending.display === "string" && { display: pending.display }),
     issuer: result.issuer ?? pending.issuer,
   });
   if (

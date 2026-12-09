@@ -273,6 +273,7 @@ export function BadgePanel({
   const orgRefs = organization
     ? refs.filter((r) => r.org === organization.address.toLowerCase())
     : [];
+  const registration = orgRefs.find((r) => r.type === "StateRegistrationCredential");
   const errors = [linkedin.error, google.error].filter(Boolean);
   return (
     <Stack spacing={2}>
@@ -372,9 +373,24 @@ export function BadgePanel({
             <Typography color="text.secondary">
               Choose an organization in the top bar to see its credentials.
             </Typography>
-          ) : orgRefs.length ? (
+          ) : (
             <Box sx={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
-              {orgRefs.map((r) => (
+              <BadgeCard
+                title="State registration"
+                color="#7c3aed"
+                icon={AccountBalanceIcon}
+                complete={!!registration}
+                value={registration ? registration.display || "Saved in the organization vault" : undefined}
+                action={
+                  !registration &&
+                  organization.relationship === "steward" && (
+                    <Button size="small" variant="outlined" fullWidth onClick={() => onFindOrganization(organization.name ?? "")}>
+                      Add badge
+                    </Button>
+                  )
+                }
+              />
+              {orgRefs.filter((r) => r !== registration).map((r) => (
                 <BadgeCard
                   key={r.hash}
                   title={typeLabel(r.type)}
@@ -385,10 +401,6 @@ export function BadgePanel({
                 />
               ))}
             </Box>
-          ) : (
-            <Typography color="text.secondary">
-              {organization.name || organization.address} has no saved credentials yet. Ask in chat to create one.
-            </Typography>
           )}
         </>
       )}

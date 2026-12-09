@@ -50,3 +50,4 @@ export async function organizationDetails(sos: Fetcher, input: Record<string, un
   ]);
   return { people, history };
 }
+
