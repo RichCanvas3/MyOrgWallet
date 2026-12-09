@@ -177,7 +177,7 @@ function EmailDialog({
           else if (await email.verify(codeValue)) close();
         }}
       >
-        <DialogTitle>Verify your email</DialogTitle>
+        <DialogTitle>Add your email badge</DialogTitle>
         <DialogContent>
           <Stack spacing={2} sx={{ pt: 1 }}>
             {!email.state ? (
@@ -231,7 +231,7 @@ function EmailDialog({
             Cancel
           </Button>
           <Button type="submit" variant="contained" disabled={email.pending}>
-            {email.pending ? <CircularProgress size={20} /> : email.state ? "Verify" : "Send code"}
+            {email.pending ? <CircularProgress size={20} /> : email.state ? "Continue" : "Send code"}
           </Button>
         </DialogActions>
       </form>
@@ -328,7 +328,7 @@ export function BadgePanel({
                         disabled={hook?.pending || !home}
                         onClick={() => (hook ? void hook.start() : setEmailOpen(true))}
                       >
-                        {hook?.pending ? "Opening FaithNet…" : b.action === "email" ? "Verify" : "Connect"}
+                        {hook?.pending ? "Opening FaithNet…" : "Add badge"}
                       </Button>
                     )
                   }

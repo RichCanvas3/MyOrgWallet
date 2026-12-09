@@ -143,14 +143,14 @@ export function FaithnetWalletChat({ person, organization }: Props) {
     }
     input.current?.reset();
     if (
-      /^(?:please\s+)?(?:(?:connect|verify|link) (?:my )?linkedin(?: account)?|(?:create|issue|request) (?:a |my )?(?:linkedin (?:social account )?(?:vc|credential)|social account (?:vc|credential) for linkedin))[.!]?$/i.test(
+      /^(?:please\s+)?(?:(?:connect|verify|link|add|get) (?:my |a )?linkedin(?: account)?|(?:create|issue|request|add|get) (?:a |my )?(?:linkedin (?:social account )?(?:vc|credential)|social account (?:vc|credential) for linkedin))[.!]?$/i.test(
         content
       )
     ) {
       await badge.start();
       return;
     }
-    const verify = /^(?:please\s+)?(?:(?:connect|verify|link) (?:my )?(google|email)(?: account| address)?|(?:create|issue|request) (?:a |my )?(google|email) (?:social account )?(?:vc|credential|badge))[.!]?$/i.exec(
+    const verify = /^(?:please\s+)?(?:(?:connect|verify|link|add|get) (?:my |a )?(google|email)(?: account| address| badge)?|(?:create|issue|request|add|get) (?:a |my )?(google|email) (?:social account )?(?:vc|credential|badge))[.!]?$/i.exec(
       content
     );
     if (verify) {
@@ -307,9 +307,9 @@ export function FaithnetWalletChat({ person, organization }: Props) {
     );
   });
   const quick = [
-    { label: "Connect LinkedIn", run: () => void badge.start() },
-    { label: "Connect Google", run: () => void googleBadge.start() },
-    { label: "Verify email", run: () => setEmailOpen(true) },
+    { label: "Add LinkedIn badge", run: () => void badge.start() },
+    { label: "Add Google badge", run: () => void googleBadge.start() },
+    { label: "Add email badge", run: () => setEmailOpen(true) },
     { label: "Create credential", run: () => begin("credential") },
   ];
   return (
