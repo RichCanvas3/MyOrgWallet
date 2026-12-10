@@ -21,6 +21,7 @@ const verifiedAccounts = {
   Google: { typ: "google-account+jws", method: "OpenIDConnect" },
 } as const;
 const emailProof = { typ: "email-address+jws", method: "EmailOneTimeCode" };
+const phoneProof = { typ: "phone-number+jws", method: "SmsOneTimeCode" };
 /** An organization's contact address: Home signs it for the organization, naming the steward who verified it. */
 const orgEmailProof = { typ: "org-email-address+jws", method: "EmailOneTimeCode" };
 const orgContact = "organization contact";
@@ -64,6 +65,11 @@ export async function verifySocialAccount(
       claims.purpose === orgContact
         ? { ...orgEmailProof, name: "organization email address" }
         : { ...emailProof, name: "email address" };
+  } else if (draft.type === "PhoneCredential") {
+    // A phone number is a badge only on Home's word: Home verified it by a texted code when the person signed in.
+    if (!claims.phone)
+      throw new Failure(403, "Verify the number through FaithNet Home to issue this Phone credential.");
+    expected = { ...phoneProof, name: "phone number" };
   } else return;
   const age = Date.now() - Date.parse(draft.validFrom);
   if (
@@ -79,7 +85,9 @@ export async function verifySocialAccount(
   )
     throw new Failure(
       403,
-      draft.type === "EmailCredential"
+      draft.type === "PhoneCredential"
+        ? "Verify the number through FaithNet Home to issue this Phone credential."
+        : draft.type === "EmailCredential"
         ? "Verify the address through FaithNet Home to issue this Email credential."
         : `Connect ${expected.name} through FaithNet Home to issue this Social Account credential.`
     );

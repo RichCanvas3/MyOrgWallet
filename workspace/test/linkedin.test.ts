@@ -180,3 +180,25 @@ test("an organization's contact email needs Home's organization proof, for that 
   const own = await sign("email-address+jws", person, { ...draft, claims: mine });
   await assert.rejects(verifySocialAccount(person, { ...own, claims: { ...own.claims, purpose } }, keys));
 });
+
+test("a Phone credential needs Home's phone evidence", async () => {
+  const key = await generateKeyPair("ES256");
+  const keys = createLocalJWKSet({ keys: [{ ...(await exportJWK(key.publicKey)), kid: "test-home", alg: "ES256" }] });
+  const holder = "0x" + "1".repeat(40);
+  const draft = {
+    type: "PhoneCredential",
+    statement: "I verified my phone number.",
+    validFrom: new Date().toISOString(),
+    claims: { phone: "+13035550123", verificationMethod: "SmsOneTimeCode", connectedBy: holder, requestId: crypto.randomUUID() },
+  };
+  const proof = async (typ: string) =>
+    new CompactSign(toBytes(keccak256(toBytes(canonicalize({ audience: "myorgwallet-app.workspace", holder, draft })))))
+      .setProtectedHeader({ kid: "test-home", alg: "ES256", typ }).sign(key.privateKey);
+  const withProof = async (typ: string) => ({ ...draft, claims: { ...draft.claims, homeProof: await proof(typ) } });
+  await verifySocialAccount(holder, await withProof("phone-number+jws"), keys);
+  // No proof, another kind of proof, or a proof for a different number is refused.
+  await assert.rejects(verifySocialAccount(holder, draft, keys));
+  await assert.rejects(verifySocialAccount(holder, await withProof("email-address+jws"), keys));
+  const other = await withProof("phone-number+jws");
+  await assert.rejects(verifySocialAccount(holder, { ...other, claims: { ...other.claims, phone: "+13035550999" } }, keys));
+});
