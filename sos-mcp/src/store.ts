@@ -165,3 +165,24 @@ export async function nonprofitsNamed(db: D1Database, state: string, names: stri
 export async function nonprofitByEin(db: D1Database, ein: string) {
   return db.prepare("SELECT * FROM nonprofits WHERE ein = ?").bind(ein).first<StoredNonprofit>();
 }
+
+/**
+ * IRS-listed nonprofits in a state, narrowed by city, by NTEE code (a letter such as "P", or a longer prefix) and by
+ * words in the name. Every filter is optional but the state. `total` is how many match, so a caller can page.
+ */
+export async function findNonprofits(db: D1Database, q: { state: string; city?: string; ntee?: string; keyword?: string; limit: number; offset: number }) {
+  const where = ["state = ?"], args: (string | number)[] = [q.state];
+  if (q.city) { where.push("upper(city) = ?"); args.push(q.city.toUpperCase()); }
+  if (q.ntee) { where.push("ntee LIKE ?"); args.push(q.ntee.toUpperCase().replace(/[^A-Z0-9]/g, "") + "%"); }
+  for (const word of (q.keyword ?? "").toUpperCase().split(/\s+/).map((w) => w.replace(/[^A-Z0-9&'-]/g, "")).filter((w) => w.length >= 2).slice(0, 5)) {
+    where.push("(upper(name) LIKE ? OR upper(coalesce(dba, '')) LIKE ?)");
+    args.push("%" + word + "%", "%" + word + "%");
+  }
+  const sql = " FROM nonprofits WHERE " + where.join(" AND ");
+  const [rows, count] = await Promise.all([
+    db.prepare("SELECT ein, name, dba, city, state, subsection, ntee, ruling" + sql + " ORDER BY name, ein LIMIT ? OFFSET ?").bind(...args, q.limit, q.offset)
+      .all<Pick<StoredNonprofit, "ein" | "name" | "dba" | "city" | "state" | "subsection" | "ntee" | "ruling">>(),
+    db.prepare("SELECT count(*) AS n" + sql).bind(...args).first<{ n: number }>(),
+  ]);
+  return { rows: rows.results, total: count?.n ?? rows.results.length };
+}

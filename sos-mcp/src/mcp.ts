@@ -1,6 +1,7 @@
 // MCP over Streamable HTTP (JSON responses): organization identity tools over Secretary of State, IRS, GLEIF and
 // federal registries. Every tool is read-only; syncing runs only on the Worker's schedule.
 import { searchAuthorities } from "./authorities";
+import { findNonprofits } from "./store";
 import {
   RefError,
   filingHistory,
@@ -30,7 +31,7 @@ const tools = [
     {
       name: { type: "string", minLength: 2, maxLength: 200 },
       jurisdiction: { type: "string", default: "US-CO", description: "US-<state>. Colorado is synced today." },
-      limit: { type: "integer", minimum: 1, maximum: 25, default: 10 },
+      limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
     },
     ["name"],
   ),
@@ -63,6 +64,18 @@ const tools = [
     { query: { type: "string", minLength: 2, maxLength: 100 } },
     ["query"],
   ),
+  tool(
+    "organization.findNonprofits",
+    "List IRS tax-exempt organizations in a state by city, by NTEE code (what the organization does, e.g. P for human services, I21 for youth violence prevention) and by words in the name. Returns a name, city, state, EIN and NTEE code for each, and the total that match. Use it to find organizations of a kind in a place; use organization.search to find one by name.",
+    {
+      state: { type: "string", default: "CO", description: "Two-letter state. Colorado is synced today." },
+      city: { type: "string", maxLength: 80 },
+      ntee: { type: "string", maxLength: 4, description: "An NTEE major group letter or a longer code prefix." },
+      keyword: { type: "string", maxLength: 100, description: "Words that must appear in the name." },
+      limit: { type: "integer", minimum: 1, maximum: 100, default: 25 },
+      offset: { type: "integer", minimum: 0, default: 0 },
+    },
+  ),
   tool("organization.syncStatus", "How current each synced registry is, and which live sources are configured."),
 ];
 
@@ -79,7 +92,22 @@ export async function callTool(ctx: Context, name: string, args: Record<string, 
       const query = str(args.name, "a name");
       if (query.length < 2) throw new RefError("Enter at least two characters.");
       const jurisdiction = typeof args.jurisdiction === "string" && args.jurisdiction.trim() ? args.jurisdiction : "US-CO";
-      return searchOrganizations(ctx, query, jurisdiction, Math.min(Math.max(Number(args.limit) || 10, 1), 25));
+      return searchOrganizations(ctx, query, jurisdiction, Math.min(Math.max(Number(args.limit) || 10, 1), 50));
+    }
+    case "organization.findNonprofits": {
+      const state = typeof args.state === "string" && /^[A-Za-z]{2}$/.test(args.state.trim()) ? args.state.trim().toUpperCase() : "CO";
+      const opt = (v: unknown, max: number) => (typeof v === "string" && v.trim() ? v.trim().slice(0, max) : undefined);
+      const city = opt(args.city, 80), ntee = opt(args.ntee, 4), keyword = opt(args.keyword, 100);
+      if (!city && !ntee && !keyword) throw new RefError("Give a city, an NTEE code or a keyword.");
+      const limit = Math.min(Math.max(Number(args.limit) || 25, 1), 100), offset = Math.max(Number(args.offset) || 0, 0);
+      const found = await findNonprofits(ctx.db, { state, city, ntee, keyword, limit, offset });
+      const ein = (v: string) => v.slice(0, 2) + "-" + v.slice(2);
+      return {
+        total: found.total, offset, source: "IRS Exempt Organizations Business Master File",
+        // A place is the city and state. The street the IRS lists is left out: a caller listing organizations has no use for it.
+        organizations: found.rows.map((r) => ({ ref: "ein:" + ein(r.ein), name: r.name, dba: r.dba, city: r.city, state: r.state,
+          ein: ein(r.ein), ntee: r.ntee, subsection: r.subsection, ruling: r.ruling })),
+      };
     }
     case "organization.resolve":
       return resolveOrganization(ctx, str(args.ref, "a ref"));

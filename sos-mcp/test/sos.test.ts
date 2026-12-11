@@ -234,7 +234,7 @@ test("speaks MCP: initialize, tools/list, notifications and unknown methods", as
     "organization.search", "organization.resolve", "organization.getRegistrations", "organization.getIdentifiers",
     "organization.verifyLegalStatus", "organization.getFilingHistory", "organization.getOfficers",
     "organization.getEvidence", "organization.verifyRepresentative", "organization.listRegistrationAuthorities",
-    "organization.syncStatus",
+    "organization.findNonprofits", "organization.syncStatus",
   ]);
   assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   const bad = (await (await post({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json()) as any;
@@ -262,4 +262,22 @@ test("until the copy is complete, lookups also query the source live", async () 
   src.live.named = async () => { throw Error("should not be called"); };
   const after = (await call(db, src, "organization.search", { name: "nexus ml" })).structuredContent;
   assert.deepEqual(after.candidates.map((c: any) => c.ref), ["RA000599:20251780950"]);
+});
+
+test("lists nonprofits by city, NTEE code and keyword, without a street", async () => {
+  const db = testDb();
+  const src = fakeSource([]);
+  await syncNonprofits(db, "CO", irsFetch);
+  const denver = (await call(db, src, "organization.findNonprofits", { city: "denver", limit: 5 })).structuredContent as any;
+  assert.equal(denver.total, 121);
+  assert.equal(denver.organizations.length, 5);
+  const human = (await call(db, src, "organization.findNonprofits", { ntee: "p" })).structuredContent as any;
+  assert.deepEqual(human.organizations.map((o: any) => [o.name, o.city, o.ein, o.ntee]), [["DENVER RESCUE MISSION", "DENVER", "84-6038762", "P85"]]);
+  assert.ok(!JSON.stringify(human).includes("SMITH RD"));
+  const church = (await call(db, src, "organization.findNonprofits", { keyword: "bible church", city: "Boulder" })).structuredContent as any;
+  assert.equal(church.organizations[0].ref, "ein:84-0000001");
+  const page = (await call(db, src, "organization.findNonprofits", { keyword: "filler", limit: 100, offset: 100 })).structuredContent as any;
+  assert.equal(page.total, 120);
+  assert.equal(page.organizations.length, 20);
+  assert.equal((await call(db, src, "organization.findNonprofits", {})).isError, true);
 });
