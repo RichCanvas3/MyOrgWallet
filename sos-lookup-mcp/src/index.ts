@@ -1,4 +1,4 @@
-// SOS MCP: organization identity. Secretary of State registrations (Colorado synced into D1), the IRS exempt
+// SOS Lookup MCP: organization identity. Secretary of State registrations (Colorado synced into D1), the IRS exempt
 // organizations list and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
@@ -53,7 +53,7 @@ export default {
           return { source: s, phase: sync?.phase ?? "not started", lastRun: sync?.last_run ?? null };
         }),
       );
-      return Response.json({ ok: true, server: "sos-mcp", mcp: "/mcp", states }, { headers: { "cache-control": "no-store" } });
+      return Response.json({ ok: true, server: "sos-lookup-mcp", title: "SOS Lookup MCP", mcp: "/mcp", states }, { headers: { "cache-control": "no-store" } });
     }
     return new Response("Not found", { status: 404 });
   },

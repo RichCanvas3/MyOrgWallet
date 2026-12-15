@@ -89,7 +89,7 @@ const ctxFor = (db: D1Database, src: Source): Context => ({ db, sources: [src], 
 
 async function call(db: D1Database, src: Source, name: string, args: object) {
   const res = await mcpResponse(
-    new Request("https://sos.test/mcp", {
+    new Request("https://sos-lookup.test/mcp", {
       method: "POST",
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
     }),
@@ -226,9 +226,9 @@ test("speaks MCP: initialize, tools/list, notifications and unknown methods", as
   const db = testDb();
   const src = fakeSource([]);
   const post = (body: object) =>
-    mcpResponse(new Request("https://sos.test/mcp", { method: "POST", body: JSON.stringify(body) }), ctxFor(db, src));
+    mcpResponse(new Request("https://sos-lookup.test/mcp", { method: "POST", body: JSON.stringify(body) }), ctxFor(db, src));
   const init = (await (await post({ jsonrpc: "2.0", id: 1, method: "initialize", params: {} })).json()) as any;
-  assert.equal(init.result.serverInfo.name, "sos-mcp");
+  assert.equal(init.result.serverInfo.name, "sos-lookup-mcp");
   const list = (await (await post({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json()) as any;
   assert.deepEqual(list.result.tools.map((t: any) => t.name), [
     "organization.search", "organization.resolve", "organization.getRegistrations", "organization.getIdentifiers",
@@ -239,7 +239,7 @@ test("speaks MCP: initialize, tools/list, notifications and unknown methods", as
   assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   const bad = (await (await post({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json()) as any;
   assert.equal(bad.error.code, -32601);
-  assert.equal((await mcpResponse(new Request("https://sos.test/mcp"), ctxFor(db, src))).status, 405);
+  assert.equal((await mcpResponse(new Request("https://sos-lookup.test/mcp"), ctxFor(db, src))).status, 405);
 });
 
 test("until the copy is complete, lookups also query the source live", async () => {

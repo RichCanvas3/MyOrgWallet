@@ -18,8 +18,8 @@ binding = "ISSUANCE"
 service = "demo-a2a-faithnet"
 entrypoint = "MyOrgWalletIssuance"
 [[services]]
-binding = "SOS"
-service = "sos-mcp-faithnet"
+binding = "SOS_LOOKUP"
+service = "sos-lookup-mcp-faithnet"
 [ai]
 binding = "AI"
 

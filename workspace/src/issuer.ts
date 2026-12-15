@@ -24,7 +24,7 @@ import { Failure, type Kv } from "./authority";
 import { verifySocialAccount } from "./linkedin";
 import { validatedType, verifyStateRegistration, verifyValidatedRegistration } from "./registration";
 import { verifyDomainRegistration } from "./domain";
-import type { Fetcher } from "./sos";
+import type { Fetcher } from "./sos-lookup";
 
 export const issuer = "0xdb2f1e360f7cd39eaf8031c9f7bd18a517d07fdb";
 export const workspaceAgent = "0xe2113f74181583c6bf13379c2dc201ecb9770c84";
@@ -43,7 +43,7 @@ export interface IssuerEnv {
   ISSUER_KEY_ID?: string;
   ISSUER_AKCS_TOKEN?: string;
   /** The organization identity MCP: State registration badges are re-checked against it before signing. */
-  SOS?: Fetcher;
+  SOS_LOOKUP?: Fetcher;
   ISSUANCE: {
     prepare(
       approval: unknown,
@@ -231,13 +231,13 @@ async function issue(env: IssuerEnv, request: any, validation: boolean) {
   if (validation) {
     if (claims.validator !== approval.validator)
       throw new Failure(400, "The validator named in the claims is not the one who approved.");
-    await verifyValidatedRegistration(env.SOS, approval.draft);
+    await verifyValidatedRegistration(env.SOS_LOOKUP, approval.draft);
   } else {
     // Only a validator's approval makes a validated registration: a holder cannot issue one about itself.
     if (type === validatedType)
       throw new Failure(400, "A validated registration is issued on its validator's approval.");
     await verifySocialAccount(approval.person, approval.draft);
-    await verifyStateRegistration(env.SOS, approval.draft);
+    await verifyStateRegistration(env.SOS_LOOKUP, approval.draft);
     await verifyDomainRegistration(approval.person, approval.draft);
   }
   const { kty, crv, x, y } = approval.holderKey ?? {};

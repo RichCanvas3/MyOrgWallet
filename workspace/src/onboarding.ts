@@ -3,7 +3,7 @@
 // registration becomes the organization's State registration badge. The skill is stateless: the wallet sends the
 // badges it holds and any answer, and gets back the next step to show.
 import { Failure } from "./authority";
-import { organizationTool, type Fetcher } from "./sos";
+import { organizationTool, type Fetcher } from "./sos-lookup";
 
 export type HeldBadge = { type: string; platform?: string; display?: string };
 export type Step = {

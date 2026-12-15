@@ -1,4 +1,4 @@
-// MCP over Streamable HTTP (JSON responses): organization identity tools over Secretary of State, IRS, GLEIF and
+// SOS Lookup MCP over Streamable HTTP (JSON responses): organization identity tools over Secretary of State, IRS, GLEIF and
 // federal registries. Every tool is read-only; syncing runs only on the Worker's schedule.
 import { searchAuthorities } from "./authorities";
 import { findNonprofits } from "./store";
@@ -161,9 +161,9 @@ export async function mcpResponse(request: Request, ctx: Context) {
         result: {
           protocolVersion: "2025-06-18",
           capabilities: { tools: {} },
-          serverInfo: { name: "sos-mcp", title: "Organization identity (Secretary of State, IRS, GLEIF)", version: "2.0.0" },
+          serverInfo: { name: "sos-lookup-mcp", title: "SOS Lookup MCP", version: "2.0.0" },
           instructions:
-            "Start with organization.search to get a ref, then organization.resolve. Registry data establishes that an organization exists and who is listed for it; it never establishes that a person may act for it.",
+            "SOS Lookup MCP: organization identity from Secretary of State, IRS and GLEIF records. Start with organization.search to get a ref, then organization.resolve. Registry data establishes that an organization exists and who is listed for it; it never establishes that a person may act for it.",
         },
       });
     case "ping":

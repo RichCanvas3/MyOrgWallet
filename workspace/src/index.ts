@@ -43,7 +43,7 @@ import {
   confirmOrgEmail,
   readBalance,
 } from "./wallet-skills";
-import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos";
+import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos-lookup";
 import { vetOrganization } from "./vet";
 import { registrationDraft } from "./registration";
 import { challenge, checkDomain, normalizeDomain } from "./domain";
@@ -53,7 +53,7 @@ interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
   GRANTS: Kv;
   MCP: { fetch(req: Request): Promise<Response> };
   SKILLS: { fetch(req: Request): Promise<Response> };
-  SOS: Fetcher;
+  SOS_LOOKUP: Fetcher;
   AI: Ai;
 }
 // The MyOrgWallet web app calls /a2a from these origins with the person's Home ID token.
@@ -581,13 +581,13 @@ const walletSkills: Record<
     prepareBadge(who.token, who.address, input.provider, input.email),
   "myorgwallet.badge.confirm": (env, who, input) =>
     confirmEmailBadge(who.token, input.state, input.code),
-  "myorgwallet.org.search": (env, who, input) => searchOrganizations(env.SOS, input),
-  "myorgwallet.org.resolve": (env, who, input) => resolveOrganization(env.SOS, input),
-  "myorgwallet.org.details": (env, who, input) => organizationDetails(env.SOS, input),
-  "myorgwallet.org.registration-draft": (env, who, input) => registrationDraft(env.SOS, input),
+  "myorgwallet.org.search": (env, who, input) => searchOrganizations(env.SOS_LOOKUP, input),
+  "myorgwallet.org.resolve": (env, who, input) => resolveOrganization(env.SOS_LOOKUP, input),
+  "myorgwallet.org.details": (env, who, input) => organizationDetails(env.SOS_LOOKUP, input),
+  "myorgwallet.org.registration-draft": (env, who, input) => registrationDraft(env.SOS_LOOKUP, input),
   // Automated vetting: registry, listed people and published attestations compared, nothing issued.
   "myorgwallet.org.vet": (env, who, input) =>
-    vetOrganization(env.SOS, input, {
+    vetOrganization(env.SOS_LOOKUP, input, {
       attestations: (accounts) => listPublicAttestations(env.CHAIN_RPC_TOKEN, accounts),
     }),
   // Domain badges belong to an organization the person stewards.
@@ -599,7 +599,7 @@ const walletSkills: Record<
     prepareOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.email),
   "myorgwallet.org-email.confirm": async (env, who, input) =>
     confirmOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.state, input.code),
-  "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS, onboardingInput(input)),
+  "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS_LOOKUP, onboardingInput(input)),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),

@@ -1,4 +1,4 @@
-// Organization lookups for the MyOrgWallet web app, through the organization identity MCP (sos-mcp-faithnet) over
+// Organization lookups for the MyOrgWallet web app, through the SOS Lookup MCP (sos-lookup-mcp-faithnet) over
 // a service binding. Read-only: search, resolve, and the people and filings the registries list.
 import { Failure } from "./authority";
 
@@ -8,19 +8,19 @@ export async function organizationTool(sos: Fetcher, name: string, args: Record<
   let res: Response;
   try {
     res = await sos.fetch(
-      new Request("https://sos-mcp.faithnet.ai/mcp", {
+      new Request("https://sos-lookup-mcp.faithnet.ai/mcp", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: args } }),
       }),
     );
   } catch {
-    throw new Failure(503, "The organization registry is unavailable. Try again.");
+    throw new Failure(503, "The SOS Lookup MCP is unavailable. Try again.");
   }
   const body = (await res.json().catch(() => null)) as {
     result?: { isError?: boolean; structuredContent?: object; content?: { text?: string }[] };
   } | null;
-  if (!res.ok || !body?.result) throw new Failure(503, "The organization registry is unavailable. Try again.");
+  if (!res.ok || !body?.result) throw new Failure(503, "The SOS Lookup MCP is unavailable. Try again.");
   if (body.result.isError) throw new Failure(400, body.result.content?.[0]?.text ?? "The lookup failed.");
   return body.result.structuredContent ?? {};
 }

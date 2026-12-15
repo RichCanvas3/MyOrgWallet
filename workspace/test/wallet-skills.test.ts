@@ -1,4 +1,4 @@
-import { organizationDetails, resolveOrganization, searchOrganizations } from "../src/sos";
+import { organizationDetails, resolveOrganization, searchOrganizations } from "../src/sos-lookup";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { confirmEmailBadge, listOrganizations, prepareBadge, readBalance } from "../src/wallet-skills";

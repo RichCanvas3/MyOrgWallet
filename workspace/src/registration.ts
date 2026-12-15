@@ -3,7 +3,7 @@
 // lists today. The badge records that a steward linked the organization to this registration; the registry itself
 // cannot show that the steward's organization is that business.
 import { Failure } from "./authority";
-import { organizationTool, type Fetcher } from "./sos";
+import { organizationTool, type Fetcher } from "./sos-lookup";
 
 export const registrationMethod = "SecretaryOfStateRecord";
 type Draft = { type?: string; statement?: string; claims?: Record<string, string> };
@@ -51,7 +51,7 @@ export async function verifyStateRegistration(sos: Fetcher | undefined, draft: D
   const claims = draft.claims ?? {};
   // A holder's own statement about a registration stays a statement; a verified badge is checked here.
   if (claims.verificationMethod !== registrationMethod) return;
-  if (!sos) throw new Failure(503, "The organization registry is unavailable. Try again.");
+  if (!sos) throw new Failure(503, "The SOS Lookup MCP is unavailable. Try again.");
   if (!/^RA\d{6}$/.test(claims.registrationAuthority ?? "") || !/^\d{1,20}$/.test(claims.registrationNumber ?? ""))
     throw new Failure(400, "Choose the registration again.");
   const org = (await organizationTool(sos, "organization.resolve", {
@@ -81,7 +81,7 @@ export async function verifyValidatedRegistration(sos: Fetcher | undefined, draf
   // The organization's own claim credential, when the asking app saw it. A claim made in MyOrgWallet has no hash there.
   if (claims.claimCredential !== undefined && !/^0x[0-9a-f]{64}$/.test(claims.claimCredential))
     throw new Failure(400, "The claim credential hash is malformed.");
-  if (!sos) throw new Failure(503, "The organization registry is unavailable. Try again.");
+  if (!sos) throw new Failure(503, "The SOS Lookup MCP is unavailable. Try again.");
   if (!/^RA\d{6}$/.test(claims.registrationAuthority ?? "") || !/^\d{1,20}$/.test(claims.registrationNumber ?? ""))
     throw new Failure(400, "Choose the registration again.");
   const org = (await organizationTool(sos, "organization.resolve", {

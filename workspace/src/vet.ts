@@ -7,7 +7,7 @@
 // never authority to act, and a published attestation shows its type and hash, never what the private credential says.
 import { Failure } from "./authority";
 import { keccak256, toBytes } from "viem";
-import { organizationTool, type Fetcher } from "./sos";
+import { organizationTool, type Fetcher } from "./sos-lookup";
 import { registrationClaims, type Resolved } from "./registration";
 
 type Outcome = "pass" | "issue" | "unknown";
@@ -68,7 +68,7 @@ export type VetDeps = {
 export async function vetOrganization(sos: Fetcher | undefined, input: Record<string, unknown>, deps: VetDeps = {}) {
   const ref = typeof input.ref === "string" ? input.ref.trim() : "";
   if (!/^RA\d{6}:\d{1,20}$/.test(ref)) throw new Failure(400, "Choose a Secretary of State registration.");
-  if (!sos) throw new Failure(503, "The organization registry is unavailable. Try again.");
+  if (!sos) throw new Failure(503, "The SOS Lookup MCP is unavailable. Try again.");
   const organization = (input.organization ?? {}) as Record<string, unknown>;
   const person = (input.person ?? {}) as Record<string, unknown>;
   const orgName = str(organization.name, 200), orgEin = str(organization.ein, 20), orgAddress = address(organization.address);

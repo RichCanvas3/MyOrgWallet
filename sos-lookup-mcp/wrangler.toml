@@ -1,6 +1,6 @@
-# SOS MCP: Secretary of State business registrations synced from state open data (Colorado today) into D1 by a
-# cron, and served as read-only MCP tools at https://sos-mcp.faithnet.ai/mcp. Requests cannot start a sync.
-name = "sos-mcp-faithnet"
+# SOS Lookup MCP: Secretary of State business registrations synced from state open data (Colorado today) into D1 by a
+# cron, and served as read-only MCP tools at https://sos-lookup-mcp.faithnet.ai/mcp. Requests cannot start a sync.
+name = "sos-lookup-mcp-faithnet"
 main = "src/index.ts"
 compatibility_date = "2026-06-01"
 workers_dev = false
@@ -8,6 +8,7 @@ preview_urls = false
 
 [[d1_databases]]
 binding = "DB"
+# The database keeps the name it was created with; D1 databases cannot be renamed.
 database_name = "sos-mcp"
 database_id = "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a"
 
@@ -23,10 +24,10 @@ cpu_ms = 300000
 enabled = true
 
 [[routes]]
-pattern = "sos-mcp.faithnet.ai"
+pattern = "sos-lookup-mcp.faithnet.ai"
 custom_domain = true
 
 # faithnet.ai has a wildcard route (*.faithnet.ai/* -> demo-a2a-faithnet); this more specific route takes precedence.
 [[routes]]
-pattern = "sos-mcp.faithnet.ai/*"
+pattern = "sos-lookup-mcp.faithnet.ai/*"
 zone_name = "faithnet.ai"
