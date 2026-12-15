@@ -58,6 +58,7 @@ interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
 }
 // The MyOrgWallet web app calls /a2a from these origins with the person's Home ID token.
 const walletOrigins = new Set([
+  "https://myorgwallet.com",
   "https://myorgwallet.faithnet.ai",
   "http://localhost:4173",
   "http://127.0.0.1:4173",

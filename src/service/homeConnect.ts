@@ -1,5 +1,5 @@
 // CONNECT WITH FAITHNET HOME from the browser, on @agenticprimitives/connect-client. Client `myorgwallet` is a public
-// PKCE client: the page starts the request, Home returns to https://myorgwallet.faithnet.ai/ (or the registered local
+// PKCE client: the page starts the request, Home returns to https://myorgwallet.com/ (or the registered local
 // origin) with a code, and the page exchanges and verifies it. There is no wallet backend. The workspace ceremonies
 // (workspace-create, service-agent-wire, peer-session, org-create) are full-page trips to Home in the same way.
 import { createConnectClient } from "@agenticprimitives/connect-client";

@@ -23,7 +23,7 @@ service = "sos-lookup-mcp-faithnet"
 [ai]
 binding = "AI"
 
-# The MyOrgWallet web app (myorgwallet.faithnet.ai) calls this agent's /a2a here.
+# The MyOrgWallet web app (myorgwallet.com) calls this agent's /a2a here.
 [[routes]]
 pattern = "myorgwallet-a2a.faithnet.ai"
 custom_domain = true

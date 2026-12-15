@@ -5,9 +5,18 @@ export interface Env {
   readonly ASSETS: { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
 }
 
+const canonicalHost = "myorgwallet.com";
+const redirectedHosts = new Set(["www.myorgwallet.com", "myorgwallet.faithnet.ai"]);
+
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {
     const url = new URL(request.url);
+    const insecure = url.hostname === canonicalHost && url.protocol === "http:"; // sign-in needs a secure origin
+    if (redirectedHosts.has(url.hostname) || insecure) {
+      url.protocol = "https:";
+      url.hostname = canonicalHost;
+      return new Response(null, { status: 302, headers: { location: url.href, "cache-control": "no-store" } });
+    }
     if (url.pathname === "/health")
       return Response.json(
         { ok: true, server: "myorgwallet", backend: "none: the page calls the MyOrgWallet workspace agent" },

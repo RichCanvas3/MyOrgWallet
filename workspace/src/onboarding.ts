@@ -145,7 +145,7 @@ export async function fetchSite(host: string, fetcher: typeof fetch = fetch): Pr
   for (const url of ["https://" + host + "/", "https://www." + host + "/"]) {
     try {
       const res = await fetcher(url, {
-        headers: { accept: "text/html", "user-agent": "MyOrgWallet-Onboarding/1.0 (+https://myorgwallet.faithnet.ai)" },
+        headers: { accept: "text/html", "user-agent": "MyOrgWallet-Onboarding/1.0 (+https://myorgwallet.com)" },
         signal: AbortSignal.timeout(8000),
       });
       if (!res.ok || !(res.headers.get("content-type") ?? "").includes("html")) continue;

@@ -1,7 +1,7 @@
 # MyOrgWallet web: STATIC. The worker serves the built assets and a health check; it has no backend and no binding.
 # The page signs in at FaithNet Home (client `myorgwallet`) and calls the MyOrgWallet workspace agent
 # (https://myorgwallet-a2a.faithnet.ai; VITE_MYORGWALLET_A2A_URL at build overrides it) with the person's ID token.
-# Production sits on myorgwallet.faithnet.ai. Deploy: `npm run deploy:faithnet` (builds first).
+# Production sits on myorgwallet.com; www and the former myorgwallet.faithnet.ai redirect there (cloudflare/worker.ts). Deploy: `npm run deploy:faithnet` (builds first).
 name = "myorgwallet"
 main = "cloudflare/worker.ts"
 compatibility_date = "2026-06-01"
@@ -16,6 +16,14 @@ not_found_handling = "single-page-application"
 [env.faithnet]
 name = "myorgwallet-faithnet"
 workers_dev = false
+
+[[env.faithnet.routes]]
+pattern = "myorgwallet.com/*"
+zone_name = "myorgwallet.com"
+
+[[env.faithnet.routes]]
+pattern = "www.myorgwallet.com/*"
+zone_name = "myorgwallet.com"
 
 [[env.faithnet.routes]]
 pattern = "myorgwallet.faithnet.ai"

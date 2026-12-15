@@ -66,7 +66,7 @@ async function homePage(host: string, fetcher: typeof fetch) {
   for (const start of ["https://" + host + "/", "https://www." + host + "/"]) {
     try {
       const res = await fetcher(start, {
-        headers: { accept: "text/html", "user-agent": "MyOrgWallet-Verification/1.0 (+https://myorgwallet.faithnet.ai)" },
+        headers: { accept: "text/html", "user-agent": "MyOrgWallet-Verification/1.0 (+https://myorgwallet.com)" },
         signal: AbortSignal.timeout(8000),
       });
       const final = hostOf(res.url || start);
