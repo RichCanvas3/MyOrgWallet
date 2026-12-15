@@ -18,6 +18,9 @@ export type Context = {
   samKey?: string;
   secUserAgent?: string;
   now?: () => Date;
+  /** For organization.readPublicSource: the transport, and the optional Colorado open-data app token. */
+  fetch?: typeof fetch;
+  socrataToken?: string;
 };
 
 /** Registration authority codes from GLEIF's list; registries GLEIF does not list get a local code. */

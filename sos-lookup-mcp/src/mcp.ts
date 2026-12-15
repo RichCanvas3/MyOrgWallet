@@ -2,6 +2,7 @@
 // federal registries. Every tool is read-only; syncing runs only on the Worker's schedule.
 import { searchAuthorities } from "./authorities";
 import { findNonprofits } from "./store";
+import { readPublicSource } from "./public-source";
 import {
   RefError,
   filingHistory,
@@ -76,6 +77,23 @@ const tools = [
       offset: { type: "integer", minimum: 0, default: 0 },
     },
   ),
+  tool(
+    "organization.readPublicSource",
+    "One exact read of a named public record source by a key the caller already holds. colorado-open-data: rows of a Colorado Secretary of State dataset (business register 4ykn-tg5h, charity disclosures 37wu-kn3g, charitable purpose 7jm9-f28m, reported officers mr4v-jz8u, transaction history casm-dbbj, trade names u7sb-g482) by select, where, order and limit. irs-exempt-organizations: the IRS Business Master File row for an EIN, or for a legal name and mailing city. propublica-nonprofit-explorer: the filing summary for an EIN. Returns the source's URL, when it was read and an outcome (ok, not_found_in_source, ambiguous_match, rate_limited, access_required, source_unavailable, parse_failed).",
+    {
+      source: { type: "string", enum: ["colorado-open-data", "irs-exempt-organizations", "propublica-nonprofit-explorer"] },
+      dataset: { type: "string", description: "colorado-open-data: the dataset ID." },
+      select: { type: "string", description: "colorado-open-data: comma-separated columns." },
+      where: { type: "string", description: "colorado-open-data: the SoQL filter." },
+      order: { type: "string" },
+      limit: { type: "integer", minimum: 1, maximum: 2000, default: 2 },
+      maxBytes: { type: "integer", minimum: 1000, maximum: 4000000, default: 250000 },
+      ein: { type: "string", description: "Nine digits, with or without the hyphen." },
+      name: { type: "string", description: "irs-exempt-organizations: a legal name, with city, when no EIN is known." },
+      city: { type: "string" },
+    },
+    ["source"],
+  ),
   tool("organization.syncStatus", "How current each synced registry is, and which live sources are configured."),
 ];
 
@@ -142,6 +160,8 @@ export async function callTool(ctx: Context, name: string, args: Record<string, 
       return verifyRepresentative(ctx, str(args.ref, "a ref"), str(args.personName, "the person's name", 120));
     case "organization.listRegistrationAuthorities":
       return { authorities: await searchAuthorities(ctx.db, str(args.query, "a code, country or name", 100)) };
+    case "organization.readPublicSource":
+      return readPublicSource({ fetch: ctx.fetch, socrataToken: ctx.socrataToken, now: ctx.now }, args);
     case "organization.syncStatus":
       return syncStatus(ctx);
   }

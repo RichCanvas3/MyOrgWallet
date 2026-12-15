@@ -234,7 +234,7 @@ test("speaks MCP: initialize, tools/list, notifications and unknown methods", as
     "organization.search", "organization.resolve", "organization.getRegistrations", "organization.getIdentifiers",
     "organization.verifyLegalStatus", "organization.getFilingHistory", "organization.getOfficers",
     "organization.getEvidence", "organization.verifyRepresentative", "organization.listRegistrationAuthorities",
-    "organization.findNonprofits", "organization.syncStatus",
+    "organization.findNonprofits", "organization.readPublicSource", "organization.syncStatus",
   ]);
   assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   const bad = (await (await post({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json()) as any;
@@ -280,4 +280,44 @@ test("lists nonprofits by city, NTEE code and keyword, without a street", async 
   assert.equal(page.total, 120);
   assert.equal(page.organizations.length, 20);
   assert.equal((await call(db, src, "organization.findNonprofits", {})).isError, true);
+});
+
+test("organization.readPublicSource reads only named sources and reports how each read went", async () => {
+  const { readPublicSource } = await import("../src/public-source");
+  const seen: string[] = [];
+  const csv = "EIN,NAME,STATE,SUBSECTION,STATUS,RULING,DEDUCTIBILITY,TAX_PERIOD,FILING_REQ_CD,NTEE_CD,CITY,STREET\n" +
+    '840000999,"EXAMPLE HOUSING, INC.",CO,03,01,200110,1,202512,01,L99,DENVER,SECRET\n' +
+    "840000111,TWICE LISTED,CO,03,01,200110,1,202512,01,L99,DENVER,X\n840000111,TWICE LISTED,CO,03,01,200110,1,202512,01,L99,DENVER,X\n";
+  const ctx = {
+    fetch: (async (url: string | URL) => {
+      const u = String(url);
+      seen.push(u);
+      if (u.includes("eo_co.csv")) return new Response(csv, { headers: { "last-modified": "Mon, 07 Dec 2026 00:00:00 GMT" } });
+      if (u.includes("propublica")) return u.includes("840000999")
+        ? Response.json({ organization: { ein: 840000999 }, filings_with_data: [], filings_without_data: [] }) : new Response("", { status: 404 });
+      if (u.includes("7jm9-f28m")) return Response.json([{ documentid: "1", statementofpurpose: "Housing." }]);
+      if (u.includes("casm-dbbj")) return new Response("", { status: 429 });
+      return Response.json([]);
+    }) as typeof fetch,
+  };
+  const co = (dataset: string) => readPublicSource(ctx, { source: "colorado-open-data", dataset, select: "documentid,statementofpurpose", where: "documentid='1'" });
+  const purpose = await co("7jm9-f28m");
+  assert.equal(purpose.outcome, "ok");
+  assert.equal(purpose.url, "https://data.colorado.gov/resource/7jm9-f28m.json?%24select=documentid,statementofpurpose&%24where=documentid%3D%271%27&%24limit=2");
+  assert.equal((await co("casm-dbbj")).outcome, "rate_limited");
+  assert.equal((await co("4ykn-tg5h")).outcome, "not_found_in_source");
+  await assert.rejects(co("aaaa-bbbb"), /does not read/);
+  await assert.rejects(readPublicSource(ctx, { source: "https://elsewhere.example" }), /Name a source/);
+
+  const irs = (args: object) => readPublicSource(ctx, { source: "irs-exempt-organizations", ...args }) as Promise<any>;
+  const one = await irs({ ein: "84-0000999" });
+  assert.deepEqual([one.outcome, one.date, one.rows[0].NAME, "STREET" in one.rows[0]], ["ok", "2026-12-07", "EXAMPLE HOUSING, INC.", false]);
+  assert.equal((await irs({ ein: "840000111" })).outcome, "ambiguous_match");
+  assert.equal((await irs({ ein: "840000222" })).outcome, "not_found_in_source");
+  assert.equal((await irs({ name: "The Example Housing Inc", city: "Denver" })).rows[0].EIN, "840000999");
+  assert.equal(seen.filter((u) => u.includes("eo_co.csv")).length, 1); // one download serves every read
+
+  const pp = (ein: string) => readPublicSource(ctx, { source: "propublica-nonprofit-explorer", ein });
+  assert.equal((await pp("84-0000999")).outcome, "ok");
+  assert.equal((await pp("84-0000222")).outcome, "not_found_in_source");
 });

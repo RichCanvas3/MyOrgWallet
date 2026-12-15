@@ -30,6 +30,7 @@ const context = (env: Env): Context => ({
   openCorporatesToken: env.OPENCORPORATES_API_TOKEN,
   samKey: env.SAM_API_KEY,
   secUserAgent: env.SEC_USER_AGENT,
+  socrataToken: env.SOCRATA_APP_TOKEN,
 });
 
 async function logged(name: string, db: D1Database, key: string, run: () => Promise<unknown>) {
