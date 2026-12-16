@@ -98,7 +98,7 @@ export async function gather(env: FindEnv, start: ResearchStart, { client, read 
   const add = (list: Said[], value: string | null, from: string) => { if (!value) return; const had = list.find((x) => x.value.toLowerCase() === value.toLowerCase()); if (!had) list.push({ value, from: [from] }); else if (!had.from.includes(from)) had.from.push(from); };
   const person = (name: string, role: string | null, from: string) => {
     let p = people.find((x) => samePerson(x.name, name));
-    if (!p) people.push(p = { name: cased(name), role: role ? cased(role) : null, from: [] });
+    if (!p) people.push(p = { name: name.trim().split(/\s+/).map((w) => /^\p{Lu}{4,}$/u.test(w) ? cased(w) : w).join(" ").replace(/^[^a-z]+$/, cased), role: role ? cased(role) : null, from: [] });
     if (!p.from.includes(from)) p.from.push(from);
     return p;
   };

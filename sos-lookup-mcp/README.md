@@ -23,15 +23,28 @@ Out-of-state registrants name the state they were formed in. `entities.home` hol
 ## Lists that cover every state
 
 - **IRS tax-exempt organizations**, all 50 states, D.C., the territories and abroad, monthly (`src/irs.ts`).
-- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA and CT from their files; MD, MN, OH and SC live; KS, KY, MS, ND, NH and OR from files a person downloads. Their status is standing to ask for donations, not whether the organization exists.
+- **State nonprofits** (`state_nonprofits`, `src/states/nonprofits.ts`): every nonprofit a state's own register prints, open or closed, for AK, CO, CT, FL, IA, NY, OR, PA, TX and VA.
+- **Places of worship and religious schools** (`faith_places`, `scripts/places.ts`): Overture Maps and the federal survey of private schools.
+- **Websites** (`websites`): from the IRS's 990-N list, charity registries, Overture Maps and what stewards' visits found. Searching by website puts its organizations first and hides nothing.
+- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA, CO and CT from their files; MN and SC live; KS, KY, LA, MD, MS, ND, NH, OH, OR and WV from files. Their status is standing to ask for donations, not whether the organization exists.
+
+## Kind, cause and faith
+
+Each nonprofit is sorted by kind (religious, public benefit, mutual benefit), cause and faith tradition (`src/classify.ts`). What the state prints comes first, then the IRS listing with its EIN, then the IRS listing with its name in that state, then its name alone. `nature_from` and `cause_from` say which, and the page says "read from the name". `src/classify-terms.ts` is learned from the names of organizations the IRS has coded; `npx tsx scripts/learn-terms.ts` rewrites it. On names held back from it, it names a kind for 96% (right for 90% of those) and a cause for 53% (right for 81%).
 
 ## Keeping it current
 
-The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC one register file that is due (Alaska, Iowa, and the out-of-state rows of New York, Oregon and Connecticut, each weekly), California's and Connecticut's charities (weekly) and the IRS files (when one changes). `/health` and `organization.syncStatus` say when each last ran.
+The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC one register file that is due (Alaska, Iowa, and the out-of-state rows of New York, Oregon and Connecticut, each weekly), one state's nonprofit list that is due (weekly; Florida and Virginia only by hand), California's, Colorado's and Connecticut's charities (weekly) and the IRS files (when one changes). `/health` and `organization.syncStatus` say when each last ran.
 
 **By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach. It is 1.8 GB and takes about two hours to download and load.
 
-**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|KY|MS|ND|NH|OR <path>` (`--check` only reads it). These states' sites refuse automated requests, so nothing here fetches them. `scripts/charity-files.ts` has one reader for each state's file. KS, KY, MS, ND and NH print no EIN; OR does. ND is only the 300 or so nonprofits licensed for charitable gaming. MS prints no number either, so a charity's name and city stand in for one. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
+**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|KY|LA|MD|MS|ND|NH|OH|OR|WV <path>` (`--check` only reads it). The sites of KS, KY, MS, NH and OR refuse automated requests, so nothing here fetches them. Maryland and West Virginia have a search and no file: `npx tsx scripts/crawl-charities.ts MD|WV <out>` reads them slowly. Louisiana's is its registry page saved as HTML. `scripts/charity-files.ts` has one reader for each state's file. KS, KY, MS, ND and NH print no EIN; OR does. ND is only the 300 or so nonprofits licensed for charitable gaming. MS prints no number either, so a charity's name and city stand in for one. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
+
+**Now and then:** `npm run load -- nonprofits FL VA`, `faith <places.csv> <pss.csv>` (make the first with `scripts/overture-places.sql`), `websites postcards <990-N file>`, `filings` (monthly, when the IRS adds an archive) and `audits`.
+
+## What opening an organization's details collects
+
+`researchStart` (`src/research.ts`) gives the workspace agent the listing, its newest Form 990 and the contact in its newest federal audit. `filings` says where each organization's newest return sits in the IRS's monthly archives, so one return is read by itself. The agent (`workspace/src/gather.ts`) adds what the organization's own website says, and `saveResearch` keeps the result in `research` for 90 days, or for a day when a source did not answer. Nothing is collected for an organization nobody has opened. These tables are reached only through the private `OrganizationDirectory` entry point.
 
 ## Organizations added by a steward
 
@@ -51,4 +64,4 @@ The filters are concept schemes (legal form, standing, tax exemption, cause, ask
 
 `npm test`, `npx tsc --noEmit`, then `npm run deploy`. Schema changes are the `migrations-*.sql` files, run once with `npx wrangler d1 execute sos-mcp --remote --file <file>`.
 
-No street, email or home address from a state register or registry is stored or returned, except Colorado's principal address.
+No street, email or home address from a state register or registry is stored or returned, except Colorado's principal address. `audits` and `research` hold work contacts that an organization published in a federal filing or on its website.

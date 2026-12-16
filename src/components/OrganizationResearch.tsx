@@ -39,7 +39,8 @@ export function OrganizationResearch({ data, loading, error, again }: { data?: R
       ))}
     </Typography>
   );
-  const mail = (m: Said) => <Typography key={m.value} variant="body2"><Link href={"mailto:" + m.value} underline="hover">{m.value}</Link>{cite(m.from)}</Typography>;
+  const whose = (m: Said) => [...(data.leader ? [data.leader] : []), ...data.people].find((p) => p.email?.value === m.value);
+  const mail = (m: Said, named = false) => <Typography key={m.value} variant="body2"><Link href={"mailto:" + m.value} underline="hover">{m.value}</Link>{named && whose(m) && " · " + whose(m)!.name}{cite(m.from)}</Typography>;
   const call = (p: Said) => <Typography key={p.value} variant="body2"><Link href={"tel:" + p.value.replace(/ ext\. /, ",").replace(/[^\d,]/g, "")} underline="hover">{p.value}</Link>{cite(p.from)}</Typography>;
   const pay = (p: ResearchPerson) => p.pay ? `Paid ${dollars(p.pay)}${p.otherPay ? ` and ${dollars(p.otherPay)} in other compensation` : ""}` : "";
   const { leader, money } = data;
@@ -64,7 +65,7 @@ export function OrganizationResearch({ data, loading, error, again }: { data?: R
           <Typography variant="subtitle2" component="h3" gutterBottom>Contact information</Typography>
           <Stack component="dl" spacing={0.5} sx={{ m: 0 }}>
             {data.website && <Field label="Website"><Typography variant="body2"><RegistryLink url={data.website.value}>{bare(data.website.value)}</RegistryLink>{cite(data.website.from)}</Typography></Field>}
-            {data.emails.length > 0 && <Field label="Email">{data.emails.map(mail)}</Field>}
+            {data.emails.length > 0 && <Field label="Email">{data.emails.map((m) => mail(m, true))}</Field>}
             {data.phones.length > 0 && <Field label="Phone">{data.phones.map(call)}</Field>}
             {data.links.map((l) => <Field key={l.value} label={l.label}><Typography variant="body2"><RegistryLink url={l.value}>{bare(l.value)}</RegistryLink>{cite(l.from)}</Typography></Field>)}
           </Stack>

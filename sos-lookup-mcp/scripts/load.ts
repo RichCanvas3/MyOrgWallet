@@ -146,10 +146,27 @@ async function coloradoRest() {
     if (last) return;
   }
 }
+/** The connection to the live database drops now and then. Every write here can be sent twice, so a dropped one is. */
+function steady(db: D1Database): D1Database {
+  const inner = new WeakMap<object, D1PreparedStatement>();
+  const again = async <T>(send: () => Promise<T>): Promise<T> => {
+    for (let tries = 1; ; tries++) try { return await send(); } catch (e) {
+      if (tries === 8 || !/internal error|parse body|network|timed? ?out|reset|overloaded|fetch failed|connection/i.test(String(e))) throw e;
+      await new Promise((done) => setTimeout(done, tries * 4000));
+    }
+  };
+  const wrap = (s: D1PreparedStatement): D1PreparedStatement => {
+    const w = { bind: (...v: unknown[]) => wrap(s.bind(...v)), run: () => again(() => s.run()), all: () => again(() => s.all()), first: () => again(() => s.first()) } as unknown as D1PreparedStatement;
+    inner.set(w, s);
+    return w;
+  };
+  return { prepare: (sql: string) => wrap(db.prepare(sql)), batch: (list: D1PreparedStatement[]) => again(() => db.batch(list.map((s) => inner.get(s) ?? s))) } as unknown as D1Database;
+}
 async function connect() {
   const config = join(dir, "wrangler.json"), db = { binding: "DB", database_name: "sos-mcp", database_id: "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a", remote: true };
   writeFileSync(config, JSON.stringify({ name: "sos-lookup-load", compatibility_date: "2026-06-01", d1_databases: [db] }));
-  return getPlatformProxy<{ DB: D1Database }>({ configPath: config, persist: false, remoteBindings: true });
+  const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: config, persist: false, remoteBindings: true });
+  return { env: { DB: steady(proxy.env.DB) }, dispose: () => proxy.dispose() };
 }
 async function counts() {
   const proxy = await connect();

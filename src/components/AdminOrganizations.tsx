@@ -127,7 +127,7 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
             </Box>
           )}
           {row.why && <Typography variant="body2">{row.why}</Typography>}
-          {row.website && (
+          {row.website && !collected?.website && (
             <Box>
               <Typography variant="subtitle2">Website</Typography>
               <Typography variant="body2"><RegistryLink url={row.website}>{shortAddress(row.website)}</RegistryLink></Typography>
