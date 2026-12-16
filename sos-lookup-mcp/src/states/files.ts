@@ -60,7 +60,7 @@ export function floridaRole(code: string) {
 }
 /** The state's filing types. A type not listed here is kept as the state codes it. */
 const floridaKinds: Record<string, string> = { DOMP: "Profit corporation", DOMNP: "Nonprofit corporation", FORP: "Foreign profit corporation", FORNP: "Foreign nonprofit corporation", FLAL: "Limited liability company", FORL: "Foreign limited liability company",
-  DOMLP: "Limited partnership", FORLP: "Foreign limited partnership", NPREG: "Nonprofit registration", TRUST: "Declaration of trust", AGENT: "Agent designation" };
+  DOMLP: "Limited partnership", FORLP: "Foreign limited partnership", NPREG: "Nonprofit registration", TRUST: "Declaration of trust", COOP: "Cooperative" };
 const nonprofitKinds = new Set(["DOMNP", "FORNP", "NPREG"]);
 /** One 1,440-character record of cordata or npcordata, laid out as the state's corporate file definition says. */
 export function florida(line: string, at: string): Entity | null {

@@ -9,12 +9,16 @@ Organization identity from public records, at https://sos-lookup-mcp.faithnet.ai
 | How | States |
 | --- | --- |
 | Read from the state, live | CO, CT, ID, KY, NJ, NY, OR, PA, TX, VA |
-| Read from a file the state publishes, kept in D1 | AK, IA, FL (active nonprofits only). Colorado's copy is used by `organization.search` |
+| Read from a file the state publishes, kept in D1 | AK, IA, FL (13 million entries, active and closed). Colorado's copy is used by `organization.search` |
 | By hand | The other 37. The search is behind a CAPTCHA or bot check, or its terms or robots.txt refuse automation |
 
 A by-hand state is never worked around. The answer comes from the state's charity registry, GLEIF or OpenCorporates (`via` says which), or is `access_required` with the page where a person can look and the reason. Setting the `OPENCORPORATES_API_TOKEN` secret turns on OpenCorporates.
 
-Limits: IA, FL, NY, OR and TX list active organizations only. VA is a late-2024 extract and gives no standing. NJ gives no standing and cannot be searched by number alone.
+Limits: IA, NY, OR and TX list active organizations only. Officer names are kept for Florida nonprofits, not for its companies. VA is a late-2024 extract and gives no standing. NJ gives no standing and cannot be searched by number alone.
+
+## Formed in one state, registered in another
+
+Out-of-state registrants name the state they were formed in. `entities.home` holds it (set by `homeOf` as rows are written), so a lookup in Delaware also returns `registeredElsewhere`: that name, formed in Delaware, as Colorado, Florida, Alaska, New York, Oregon or Connecticut has it. The number and status are the other state's, and it never counts as Delaware's own answer. For New York, Oregon and Connecticut only these out-of-state rows are copied; the state itself is still read live.
 
 ## Lists that cover every state
 
@@ -23,11 +27,11 @@ Limits: IA, FL, NY, OR and TX list active organizations only. VA is a late-2024 
 
 ## Keeping it current
 
-The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; Alaska, Iowa, California's charities (weekly) and the IRS files (when one changes) at 10:00 UTC. `/health` and `organization.syncStatus` say when each last ran.
+The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC one register file that is due (Alaska, Iowa, and the out-of-state rows of New York, Oregon and Connecticut, each weekly), California's charities (weekly) and the IRS files (when one changes). `/health` and `organization.syncStatus` say when each last ran.
 
-**By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach.
+**By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach. It is 1.8 GB and takes about two hours to download and load.
 
-`npm run load -- alaska | iowa | colorado | charities | irs` does a first, large load from this machine. D1 pauses for a few seconds during each batch.
+`npm run load -- alaska | iowa | outside | colorado | charities | irs` does a first, large load from this machine. D1 pauses for a few seconds during each batch.
 
 ## Change it
 

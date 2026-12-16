@@ -7,12 +7,12 @@
 //
 // Florida publishes its file, and this login, for public use:
 // https://dos.fl.gov/sunbiz/other-services/data-downloads/quarterly-data
-import { execFileSync } from "node:child_process";
-import { closeSync, createReadStream, mkdtempSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
-import { createInflateRaw } from "node:zlib";
+import sevenZip from "7zip-bin";
 import { colorado } from "../src/colorado";
 import { IRS_STATES, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
 import { columns as charityColumns, readRegistry, registries, values as charityValues } from "../src/states/charities";
@@ -107,6 +107,7 @@ async function coloradoRest() {
 }
 async function floridaFile(given?: string) {
   let file = given;
+  chmodSync(sevenZip.path7za, 0o755);
   if (!file) {
     const pass = join(dir, "ask.sh");
     writeFileSync(pass, "#!/bin/sh\necho 'PubAccess1845!'\n", { mode: 0o700 });
@@ -115,22 +116,19 @@ async function floridaFile(given?: string) {
     file = join(dir, "cordata.zip");
   }
   // -p keeps the state's own date on the file: that is how old the answer is.
-  const at = statSync(file).mtime.toISOString(), size = statSync(file).size, fd = openSync(file, "r");
-  const read = (from: number, length: number) => { const b = Buffer.alloc(length); readSync(fd, b, 0, length, from); return b; };
-  const tail = read(size - 65_557, 65_557), end = tail.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
-  if (end < 0) throw Error("The file is not a complete zip.");
-  const parts = tail.readUInt16LE(end + 10), central = read(tail.readUInt32LE(end + 16), tail.readUInt32LE(end + 12)), w = writer("entities", entityColumns, "FL");
-  for (let i = 0, p = 0; i < parts; i++) {
-    const method = central.readUInt16LE(p + 10), length = central.readUInt32LE(p + 20), local = central.readUInt32LE(p + 42);
-    if (length === 0xffffffff || local === 0xffffffff) throw Error("The zip has grown past 4 GB, which this reader does not handle.");
-    const head = read(local, 30), start = local + 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
-    const raw = createReadStream(file, { start, end: start + length - 1 }), lines = createInterface({ input: (method === 8 ? raw.pipe(createInflateRaw()) : raw).setEncoding("latin1"), crlfDelay: Infinity });
-    for await (const line of lines) { const e = florida(line, at); if (e) w.add(entityValues(e)); }
-    p += 46 + central.readUInt16LE(p + 28) + central.readUInt16LE(p + 30) + central.readUInt16LE(p + 32);
+  const at = statSync(file).mtime.toISOString(), w = writer("entities", entityColumns, "FL");
+  // The state compresses with Deflate64, which Node cannot read, so 7-Zip unpacks it as it is read. Two passes: active
+  // entries and nonprofits first, then closed companies, so what is looked up most arrives first.
+  for (const first of [true, false]) {
+    const unpack = spawn(sevenZip.path7za, ["x", "-so", file], { stdio: ["ignore", "pipe", "inherit"] }), ended = new Promise<number | null>((done, fail) => { unpack.on("close", done); unpack.on("error", fail); });
+    for await (const line of createInterface({ input: unpack.stdout.setEncoding("latin1"), crlfDelay: Infinity })) {
+      const e = florida(line, at);
+      if (e && first === (e.status === "Active" || /nonprofit/i.test(e.type ?? ""))) w.add(entityValues(e));
+    }
+    if (await ended) throw Error("The file could not be unpacked in full. The older rows were kept.");
   }
-  closeSync(fd);
   // Rows replace what is held as they load. Only a complete file may remove what it no longer lists.
-  if (w.written < 2_000_000) throw Error(`Only ${w.written} records were read. The older rows were kept.`);
+  if (w.written < 10_000_000) throw Error(`Only ${w.written} records were read. The older rows were kept.`);
   w.flush();
   run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';\n` + state("FL", at, w.written));
 }

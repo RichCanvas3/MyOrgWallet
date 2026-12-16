@@ -31,7 +31,7 @@ const list: RegisterInfo[] = [
   row("CO", "Colorado", 599, SOS, "live", "https://www.coloradosos.gov/biz/BusinessEntityCriteriaExt.do"),
   row("CT", "Connecticut", 600, "Secretary of the State", "live", "https://service.ct.gov/business/s/onlinebusinesssearch"),
   row("DE", "Delaware", 602, "Division of Corporations", "by hand", "https://icis.corp.delaware.gov/ecorp/entitysearch/NameSearch.aspx", "The state prohibits automated tools on its search."),
-  row("FL", "Florida", 603, "Division of Corporations", "copy", "https://search.sunbiz.org/Inquiry/CorporationSearch/ByName", "Active nonprofit corporations, from the state's quarterly file."),
+  row("FL", "Florida", 603, "Division of Corporations", "copy", "https://search.sunbiz.org/Inquiry/CorporationSearch/ByName", "Every corporation, LLC and partnership, active or closed, from the state's quarterly file."),
   row("GA", "Georgia", 604, SOS, "by hand", "https://ecorp.sos.ga.gov/BusinessSearch", wall),
   row("HI", "Hawaii", 605, "Business Registration Division", "by hand", "https://hbe.dcca.hawaii.gov/", robots),
   row("ID", "Idaho", 607, SOS, "live", "https://sosbiz.idaho.gov/search/business"),
