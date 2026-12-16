@@ -309,6 +309,8 @@ export function AdminOrganizations() {
   const valid = (name.trim().length >= min || (browse && !name.trim())) && (!browse || siteValid);
   const submit = (action: Query["action"], where: string, filter: DirectorySource | "", term: string, chosen: DirectoryFilters = filters, site = website) => {
     setPrevious([]); setNotice("");
+    // An address pasted into the name box is a website search.
+    if (action === "browse" && !site.trim() && /^(https?:\/\/\S+|(www\.)?[a-z0-9-]+(\.[a-z0-9-]+)*\.(org|com|net|church|edu|gov|us|info|foundation|ngo|io|co))(\/\S*)?$/i.test(term.trim())) { site = term.trim(); term = ""; setWebsite(site); setName(""); }
     const trimmed = term.trim(), region = inPlace(where);
     setQuery((action === "search" || trimmed) && trimmed.length < minimumLength(action, region.state ?? "") ? null : {
       action, ...region, name: trimmed || undefined, source: filter || undefined,
@@ -425,7 +427,7 @@ export function AdminOrganizations() {
               )}
             </Stack>
             {query?.website && !query.cursor && <Typography variant="body2" color="text.secondary" sx={{ px: { xs: 2, md: 3 }, pb: 1.25 }}>
-              {data.candidates.some((c) => c.websiteMatch) ? "Organizations that match the website come first. The rest of the list follows." : "No organization here has this website. The list is as it would be without it."}
+              {data.candidates.some((c) => c.websiteMatch) ? "Organizations that match the website come first, then names that fit it. The rest of the list follows." : "No organization here has this website. The list is as it would be without it."}
             </Typography>}
             <ResultsList results={data} choose={setSelected} add={setAdding}
               empty={wider ? "Not in the registries searched." : "No matching records. Try a shorter name, another place or fewer filters."} />

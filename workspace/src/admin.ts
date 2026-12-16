@@ -159,9 +159,10 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
     if (input.action === "browse" && query.website && !query.cursor) {
       const page = await env.SOS_DIRECTORY.browse(query).catch(() => { throw new Failure(503, "The SOS directory is unavailable. Try again."); });
       if ("error" in page) throw new Failure(400, page.error);
-      if (page.candidates.some((c) => c.websiteMatch === "same")) return page;
-      // No record has this website. Names that fit it go above the list, under any website that starts the same way.
-      const likely = await likelyOwners(env, query.website, query.state && usAreas[query.state], async (name) => { const found = await env.SOS_DIRECTORY.browse({ ...query, name }); return "error" in found ? [] : found.candidates; });
+      // Records with this very website come first, then names that fit it, then the rest of what the search returned.
+      const owner = page.candidates.find((c) => c.websiteMatch === "same");
+      const likely = await likelyOwners(env, query.website, query.state && usAreas[query.state], async (name) => { const found = await env.SOS_DIRECTORY.browse({ ...query, name }); return "error" in found ? [] : found.candidates; },
+        undefined, { listed: query.name ? page.candidates : [], owner, named: !!query.name });
       const keys = new Set(likely.map(entryKey)), rest = page.candidates.filter((c) => !keys.has(entryKey(c)));
       return { ...page, candidates: [...rest.filter((c) => c.websiteMatch), ...likely, ...rest.filter((c) => !c.websiteMatch)] };
     }

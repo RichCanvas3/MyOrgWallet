@@ -30,3 +30,12 @@ test("a steward's website search passes the website on and hides nothing", async
   assert.deepEqual(page.candidates.map((c: any) => c.name), ["Near", "Other"]);
   await assert.rejects(adminOrganizations(env, { address: "0x1", token: "t" }, { action: "browse", website: "z" }), { status: 400 });
 });
+
+test("with the owner known, what the search returned is ordered too and no names are guessed", async () => {
+  asked = [];
+  const owner = row("WIN", { website: "https://winnyc.org", websiteMatch: "same" }) as any, found = await likelyOwners({}, "winnyc.org", undefined, async (name) => name === "WIN" ? [owner, row("WIN of NY")] as any : [],
+    says({ ids: ["R2", "R1"] }), { listed: [owner, row("WIN CA")] as any, owner, named: true });
+  assert.equal(asked.length, 1);
+  assert.deepEqual([asked[0].owner, asked[0].records.map((r: any) => r.name)], [{ name: "WIN", place: "Dallas, TX" }, ["WIN CA", "WIN of NY"]]);
+  assert.deepEqual(found.map((e) => e.name), ["WIN of NY", "WIN CA"]);
+});
