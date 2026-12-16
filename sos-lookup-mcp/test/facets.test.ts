@@ -19,8 +19,10 @@ async function filled() {
     .bind(["CO", "NY", "TX"][i % 3]!, "N" + i, "Harbor Aid " + i % 30, matchKey("Harbor Aid " + i % 30), ["religious", "public-benefit", null][i % 4 % 3]!, ["Active", "Forfeited"][i % 2]!, ["X", "P", "B"][i % 5 % 3]!, i % 7 ? null : "catholic", i % 3 === 0 || i % 9 === 1 ? 1 : 0).run();
   for (let i = 0; i < 60; i++) await db.prepare("INSERT INTO faith_places (id, state, name, match_key, faith, place, as_of, loaded) VALUES (?, ?, ?, ?, ?, ?, 'x', 'x')")
     .bind("overture:" + i, ["CO", "TX"][i % 2]!, "Harbor Church " + i % 20, matchKey("Harbor Church " + i % 20), ["baptist", "jewish", "christian", null][i % 4]!, ["place-of-worship", "religious-school"][i % 3 % 2]!).run();
+  for (let i = 0; i < 40; i++) await db.prepare("INSERT INTO revocations (ein, name, match_key, state, cause, faith, as_of, loaded) VALUES (?, ?, ?, ?, ?, ?, 'x', 'x')")
+    .bind(String(200000000 + i), "Harbor Lost " + i % 9, matchKey("Harbor Lost " + i % 9), ["CO", "WY"][i % 2]!, ["X", "P", null][i % 3]!, i % 3 ? null : "baptist").run();
   for (let i = 0; i < 9; i++) await db.prepare("INSERT INTO charities (state, charity_id, name, match_key, status, may_solicit, as_of, loaded) VALUES ('CA', ?, 'Harbor', 'HARBOR', ?, ?, 'x', 'x')").bind("C" + i, i % 2 ? "Current" : "Delinquent", [1, 0, null][i % 3]!).run();
-  for (const key of ["CO", "FL", "CT", "IA", "IRS:CO", "IRS:NY", "IRS:WY", "CHARITY:CA", "NONPROFITS:CO", "NONPROFITS:NY", "NONPROFITS:TX", "FAITH:PLACES"]) await db.prepare("INSERT INTO sync_state (state, phase, last_run, rows_written) VALUES (?, 'incremental', '2026-12-16T00:00:00Z', 1)").bind(key).run();
+  for (const key of ["CO", "FL", "CT", "IA", "IRS:CO", "IRS:NY", "IRS:WY", "CHARITY:CA", "NONPROFITS:CO", "NONPROFITS:NY", "NONPROFITS:TX", "FAITH:PLACES", "REVOKED:ALL"]) await db.prepare("INSERT INTO sync_state (state, phase, last_run, rows_written) VALUES (?, 'incremental', '2026-12-16T00:00:00Z', 1)").bind(key).run();
   return db;
 }
 async function all(db: D1Database, query: { filters: DirectoryFilters; state?: string; name?: string }) {
@@ -44,6 +46,7 @@ test("each filter returns exactly the records whose own values mean that concept
     nonprofit: { table: "nonprofits", id: "ein", key: "match_key", of: { exemption: "subsection", cause: "cause", faith: "faith" } },
     charity: { table: "charities", id: "charity_id", key: "match_key", of: { donations: "may_solicit", cause: "cause", faith: "faith" } },
     state: { table: "state_nonprofits", id: "number", key: "match_key", of: { nature: "nature", standing: "status", cause: "cause", faith: "faith" } },
+    revoked: { table: "revocations", id: "ein", key: "match_key", of: { cause: "cause", faith: "faith" } },
     faith: { table: "faith_places", id: "id", key: "match_key", of: { faith: "faith", place: "place" } },
   };
   type Any = { kind: string; state: string; id: string; key: string; also: number } & Record<string, unknown>;
@@ -81,7 +84,7 @@ test("filters keep kinds of record apart and refuse what is not in a list", asyn
   await assert.rejects(browse(db, { filters: { name: "x" } as never }), /from the list/);
   const lists = await filterOptions(db, { filters: { form: "nonprofit" } });
   assert.deepEqual(lists.groups.map((g) => g.id), ["form", "standing"]);
-  assert.deepEqual(lists.sources, { business: 60, nonprofit: 0, charity: 0, state: 0, faith: 0 });
+  assert.deepEqual(lists.sources, { business: 60, nonprofit: 0, charity: 0, state: 0, faith: 0, revoked: 0 });
   assert.deepEqual(lists.states, { CO: 60 });
   const trust = (await browse(db, { filters: { exemption: "charitable-trust", cause: "P" } })).candidates[0]!;
   assert.deepEqual([trust.entityType, trust.record?.cause], ["4947(a)(1) Nonexempt charitable trust", "Human services"]);

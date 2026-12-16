@@ -58,14 +58,16 @@ async function inTables(db: D1Database, entries: Known[]): Promise<boolean[]> {
   const eins = entries.map((e) => (e.ein ?? (e.ref?.startsWith("ein:") ? e.ref.slice(4) : "")).replace(/\D/g, "") || null);
   // CROSS JOIN keeps the short list outside, so each one is a single indexed read.
   const look = (table: string, id: string, pairs: unknown[]) => db.prepare(`SELECT t.state || ':' || t.${id} k FROM json_each(?) j CROSS JOIN ${table} t ON t.state = j.value ->> 0 AND t.${id} = j.value ->> 1`).bind(JSON.stringify(pairs));
-  const [a, b, c, d] = await db.batch<{ k: string }>([
+  const [a, b, c, d, gone] = await db.batch<{ k: string }>([
     look("entities", "entity_id", business.filter(Boolean)),
     look("charities", "charity_id", entries.flatMap((e) => e.charity ? [[e.charity.state, e.charity.id]] : [])),
     db.prepare("SELECT t.ein k FROM json_each(?) j CROSS JOIN nonprofits t ON t.ein = j.value").bind(JSON.stringify(eins.filter(Boolean))),
     look("state_nonprofits", "number", business.filter(Boolean)),
+    db.prepare("SELECT t.ein k FROM json_each(?) j CROSS JOIN revocations t ON t.ein = j.value").bind(JSON.stringify(eins.filter(Boolean))),
   ]);
   const [numbers, charities, exempt] = [a, b, c].map((r) => new Set(r!.results.map((x) => x.k)));
   for (const r of d!.results) numbers!.add(r.k);
+  for (const r of gone!.results) exempt!.add(r.k);
   return entries.map((e, i) => !!((business[i] && numbers!.has(business[i].join(":"))) || (e.charity && charities!.has(e.charity.state + ":" + e.charity.id)) || (eins[i] && exempt!.has(eins[i]!))));
 }
 

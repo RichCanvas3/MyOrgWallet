@@ -37,7 +37,7 @@ type Results = Partial<Pick<DirectoryPage, "next">> & {
   sources?: { source: string; status: string }[];
   otherRegistries?: { name: string; url: string; source?: string; scheme?: string; value?: string; registrationNumber?: string }[];
 };
-const sourceNames: Record<DirectorySource, string> = { business: "Business registers", state: "State nonprofits", nonprofit: "IRS nonprofits", charity: "Charity registries", faith: "Churches and faith places", added: "Added organizations" };
+const sourceNames: Record<DirectorySource, string> = { business: "Business registers", state: "State nonprofits", nonprofit: "IRS nonprofits", charity: "Charity registries", faith: "Churches and faith places", revoked: "Revoked tax exemptions", added: "Added organizations" };
 const websiteMatches = { same: "Website match", similar: "Similar website", likely: "Name fits the website" };
 /** Says when a cause or kind is only a reading of the name. */
 const readAs = (value?: string | null, from?: string | null) => value && value + (from === "name" ? " (read from the name)" : from === "irs" ? " (IRS)" : "");
@@ -98,6 +98,7 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
     stored?.cause && "Cause: " + readAs(stored.cause, stored.causeFrom),
     stored?.faith && "Faith: " + stored.faith,
     stored?.ntee && "NTEE " + stored.ntee,
+    stored?.revoked && "The IRS ended its tax exemption on " + stored.revoked + ". It may have closed, or may still be active.",
     stored?.ruling && "IRS ruling " + stored.ruling.replace(/^(\d{4})(\d{2})$/, "$1-$2"),
     stored?.maySolicit != null && (stored.maySolicit ? "May solicit donations" : "May not solicit donations"),
   ].filter(Boolean);

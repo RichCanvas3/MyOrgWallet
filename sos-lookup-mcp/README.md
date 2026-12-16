@@ -23,7 +23,8 @@ Out-of-state registrants name the state they were formed in. `entities.home` hol
 ## Lists that cover every state
 
 - **IRS tax-exempt organizations**, all 50 states, D.C., the territories and abroad, monthly (`src/irs.ts`).
-- **State nonprofits** (`state_nonprofits`, `src/states/nonprofits.ts`): every nonprofit a state's own register prints, open or closed, for AK, CO, CT, FL, IA, NY, OR, PA, TX and VA.
+- **State nonprofits** (`state_nonprofits`, `src/states/nonprofits.ts`): every nonprofit a state's own register prints, for AK, CO, CT, FL, IA, NY, OR, PA, TX and VA. Closed ones are there too where the state publishes them: AK, CO, CT, FL, NY (from its list of every filing), TX and VA. IA and OR publish active ones only, and PA prints no status.
+- **Ended exemptions** (`revocations`): organizations the IRS took off its list for filing nothing for three years. Some closed and some did not, so they are never called dissolved. Download and unzip https://apps.irs.gov/pub/epostcard/data-download-revocation.zip, then `npm run load -- revoked <txt>`.
 - **Places of worship and religious schools** (`faith_places`, `scripts/places.ts`): Overture Maps and the federal survey of private schools.
 - **Websites** (`websites`): from the IRS's 990-N list, charity registries, Overture Maps and what stewards' visits found. Searching by website puts its organizations first and hides nothing.
 - **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA, CO and CT from their files; MN and SC live; KS, KY, LA, MD, MS, ND, NH, OH, OR and WV from files. Their status is standing to ask for donations, not whether the organization exists.

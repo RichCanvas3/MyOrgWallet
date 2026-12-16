@@ -20,6 +20,7 @@ const sources: Record<RegistrySource, { key: string; id: string; fields: string 
   charity: { key: "match_key", id: "charity_id", fields: "region, status, may_solicit, register_number, cause, cause_from, faith, as_of AS updated" },
   state: { key: "match_key", id: "number", fields: "region, status, type, formed, home, nature, nature_from, cause, cause_from, faith, as_of AS updated" },
   faith: { key: "match_key", id: "id", fields: "state AS region, faith, place, as_of AS updated" },
+  revoked: { key: "match_key", id: "ein", fields: "state AS region, dba, subsection, cause, faith, revoked, as_of AS updated" },
 };
 const select = (kind: RegistrySource) => `SELECT state, ${sources[kind].key} AS key, '${kind}' AS kind, ${sources[kind].id} AS id, name, ein, city, ${sources[kind].fields} FROM ${tables[kind]}`;
 type Position = { state: string; key: string; kind: RegistrySource; id: string };
@@ -28,7 +29,7 @@ type Row = Position & {
   type?: string; status?: string; formed?: string; agent?: string; jurisdiction?: string; home?: string | null;
   dba?: string; subsection?: string; ntee?: string; church?: number | null; ruling?: string;
   register_number?: string; may_solicit?: number | null;
-  nature?: string | null; nature_from?: string | null; cause?: string | null; cause_from?: string | null; faith?: string | null; place?: string;
+  nature?: string | null; nature_from?: string | null; cause?: string | null; cause_from?: string | null; faith?: string | null; place?: string; revoked?: string | null;
 };
 
 function position(cursor: string): Position {
@@ -127,6 +128,12 @@ function entry(r: Row): DirectoryEntry {
     ein: r.ein ? formatEin(r.ein) : null, einSource: r.ein ? "IRS organization with this name in this town" : null, source: r.id.startsWith("nces:") ? "Federal private school survey" : "Overture Maps",
     record: { state: r.state, kind: r.kind, id: r.id, updated: r.updated, url: r.id.startsWith("nces:") ? "https://nces.ed.gov/surveys/pss/" : "https://overturemaps.org/", faith: faithLabel(r) },
   };
+  // Without a ref: no live register can say more about it than this.
+  if (r.kind === "revoked") return {
+    ref: null, key: "revoked:" + r.id, name: r.name, status: "Tax exemption revoked", formed: null, entityType: r.subsection && r.subsection !== "00" ? "Formerly " + exemption(r.subsection) : null,
+    address: [r.city, r.state].filter(Boolean).join(", "), ein: formatEin(r.id), einSource: "IRS", source: "IRS revoked exemptions",
+    record: { state: r.state, kind: r.kind, id: r.id, updated: r.updated, url: "https://apps.irs.gov/app/eos/", dba: r.dba, revoked: r.revoked, cause: conceptLabel("cause", r.cause), causeFrom: r.cause ? "name" : null, faith: faithLabel(r) },
+  };
   const info = registers[r.state]!;
   const ein = r.ein ? formatEin(r.ein) : null;
   const record = { state: r.state, kind: r.kind, id: r.id, updated: r.updated };
@@ -178,7 +185,7 @@ async function atWebsite(db: D1Database, typed: string, fits: (r: Row) => boolea
   const read = (kind: RegistrySource, where: string, value: string) => db.prepare(select(kind).replace(" FROM ", " FROM (SELECT value AS wanted FROM json_each(?)) CROSS JOIN ") + " " + where).bind(value);
   const rows = (await db.batch<Row>([
     read("nonprofit", "WHERE ein = wanted", eins), read("state", "INDEXED BY state_nonprofits_ein WHERE ein = wanted", eins), read("charity", "INDEXED BY charities_ein WHERE ein = wanted", eins),
-    read("charity", "WHERE state = wanted ->> 0 AND charity_id = wanted ->> 1", charities), read("faith", "WHERE faith_places.id = wanted", places),
+    read("charity", "WHERE state = wanted ->> 0 AND charity_id = wanted ->> 1", charities), read("faith", "WHERE faith_places.id = wanted", places), read("revoked", "WHERE ein = wanted", eins),
   ])).flatMap((r) => r.results).filter(fits);
   const unique = [...new Map(rows.map((r) => [r.kind + r.state + r.id, r])).values()].map((r) => ({ ...entry(r), held: true }));
   const rank = new Map(owners.map((o, i) => [o, i])), at = (e: DirectoryEntry) => Math.min(...ownersOf(e).map((o) => rank.get(o) ?? 1e9));
@@ -192,6 +199,7 @@ export async function entryOf(db: D1Database, key: string): Promise<DirectoryEnt
   const listed = /^(charity|state):([A-Z]{2}):(.+)$/.exec(key), state = authorities.get(head);
   const row = head === "ein" ? await read("nonprofit", "ein = ?", id.replace("-", ""))
     : listed ? await read(listed[1] as RegistrySource, `state = ? AND ${sources[listed[1] as RegistrySource].id} = ?`, listed[2]!, listed[3]!)
+    : head === "revoked" ? await read("revoked", "ein = ?", id)
     : head === "overture" || head === "nces" ? await read("faith", "id = ?", key)
     : state ? await read("business", "state = ? AND entity_id = ?", state, id) ?? await read("state", "state = ? AND number = ?", state, id) : null;
   const found = row ? entry(row) : await addedEntry(db, key);

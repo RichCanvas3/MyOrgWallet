@@ -3,7 +3,7 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MD|MS|ND|NH|OH|OR|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards <path> | filings | audits [general.csv] | counts
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MD|MS|ND|NH|OH|OR|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards <path> | revoked <data-download-revocation.txt> | filings | audits [general.csv] | counts
 // Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:
@@ -22,7 +22,7 @@ import { countFacets } from "../src/facets";
 import { csv, files, florida, text, zipStart } from "../src/states/files";
 import { charityFiles } from "./charity-files";
 import { stateLists, syncStateList } from "../src/states/nonprofits";
-import { faithPlaces, websiteFile } from "./places";
+import { faithPlaces, revokedFile, websiteFile } from "./places";
 import { audits, filings } from "./filings";
 import { homeOf } from "../src/states/registers";
 import { nameKey } from "../src/store";
@@ -243,8 +243,9 @@ try {
   else if (what === "resort") await resort(rest.map((s) => s.toUpperCase()));
   else if (what === "faith") { const proxy = await connect(); try { await faithPlaces(proxy.env.DB, rest[0]!, rest[1]!, progress("faith places")); } finally { await proxy.dispose(); } }
   else if (what === "filings" || what === "audits") { const proxy = await connect(); try { await (what === "filings" ? filings(proxy.env.DB, progress("filings")) : audits(proxy.env.DB, rest[0], progress("audits"))); } finally { await proxy.dispose(); } }
+  else if (what === "revoked") { const proxy = await connect(); try { await revokedFile(proxy.env.DB, rest[0]!, progress("revoked exemptions")); } finally { await proxy.dispose(); } }
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, filings, audits or counts.");
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits or counts.");
   await counts();
   console.log(what + " is loaded");
 } finally {

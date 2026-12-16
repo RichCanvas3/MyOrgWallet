@@ -58,8 +58,8 @@ export type Candidate = {
   source: string;
 };
 
-/** "state": nonprofits on state registers. "faith": places of worship and religious schools from maps and a school survey. */
-export type RegistrySource = "business" | "nonprofit" | "charity" | "state" | "faith";
+/** "revoked": organizations the IRS took off its exempt list. "state": nonprofits on state registers. "faith": places of worship and religious schools from maps and a school survey. */
+export type RegistrySource = "business" | "nonprofit" | "charity" | "state" | "faith" | "revoked";
 /** "added": what workspace stewards have added themselves, from anywhere in the world. */
 export type DirectorySource = RegistrySource | "added";
 /** Concept ids from the ontology's schemes (concepts.ts), one per scheme. */
@@ -105,6 +105,8 @@ export type DirectoryEntry = Omit<Candidate, "ref"> & {
     url: string;
     agent?: string | null;
     jurisdiction?: string | null;
+    /** When the IRS ended its tax exemption. */
+    revoked?: string | null;
     dba?: string | null;
     ntee?: string | null;
     cause?: string | null;
@@ -124,7 +126,7 @@ export type NewOrganization = {
 };
 /** The one name a listing goes by, to tell whether it has been added. A charity may have no reference of its own. */
 export const entryKey = (e: Pick<DirectoryEntry, "ref" | "key" | "record">) =>
-  e.record?.kind === "charity" ? "charity:" + e.record.state + ":" + e.record.id : e.record?.kind === "faith" ? e.record.id
+  e.record?.kind === "charity" ? "charity:" + e.record.state + ":" + e.record.id : e.record?.kind === "faith" ? e.record.id : e.record?.kind === "revoked" ? "revoked:" + e.record.id
     : e.record?.kind === "state" ? "state:" + e.record.state + ":" + e.record.id : e.ref ?? e.key ?? null;
 export type DirectoryPage = { candidates: DirectoryEntry[]; next: string | null };
 export type Profile = {

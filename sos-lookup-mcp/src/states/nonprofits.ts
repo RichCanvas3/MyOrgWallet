@@ -33,7 +33,6 @@ export function newYork(r: Row): StateNonprofit | null {
   const says: Pick<StateNonprofit, "nature" | "cause"> = /RELIGIOUS/.test(type) ? { nature: "religious", cause: "X" } : /BENEVOLENT/.test(type) ? { nature: "mutual-benefit", cause: "Y" }
     : /CEMETERY/.test(type) ? { nature: "mutual-benefit", cause: "Y" } : /CHAMBER OF COMMERCE/.test(type) ? { nature: "mutual-benefit", cause: "S" } : /FIRE/.test(type) ? { nature: "public-benefit", cause: "M" }
     : /HOUSING/.test(type) ? { nature: "public-benefit", cause: "L" } : /LOCAL DEVELOPMENT|LAND BANK/.test(type) ? { nature: "public-benefit", cause: "S" } : /MENTAL HEALTH/.test(type) ? { nature: "public-benefit", cause: "F" } : {};
-  // The file lists active registrations only.
   return { number, name: inOrder(name), type, status: "Active", city: t(r.location_city), region: t(r.location_state), formed: day(r.initial_dos_filing_date) || null, home: home === "NY" ? null : home, also: !!t(r.jurisdiction) && r.jurisdiction !== "New York", ...says };
 }
 export function oregon(r: Row): StateNonprofit | null {
@@ -93,6 +92,26 @@ async function* portal(fetcher: typeof fetch, url: string, select: string, where
   const res = await get({ fetch: fetcher }, url + "?" + new URLSearchParams({ $select: select, $where: where, $order: order, $limit: "3000000" }), 400_000_000, {}, 300_000);
   for await (const r of csv(text(res.body!))) yield read(r);
 }
+const ended: Record<string, string> = { "CERTIFICATE OF DISSOLUTION": "Dissolved", "CERTIFICATE OF DISSOLUTION-CANCELLATION": "Dissolved", "DISSOLUTION BY PROCLAMATION": "Administratively Dissolved", "JUDICIAL DISSOLUTION": "Judicially Dissolved", "DISSOLVED BY BOARD OF REGENTS": "Dissolved", "CERTIFICATE OF TERMINATION": "Dissolved", "SURRENDER OF AUTHORITY": "Withdrawn", "ANNULMENT OF AUTHORITY": "Revoked", "CERTIFICATE OF MERGER": "Merged", "CERTIFICATE OF CONSOLIDATION": "Merged" };
+/** One organization's filings in New York, oldest first, as a closed nonprofit. */
+export function newYorkClosed(filings: Row[]): StateNonprofit | null {
+  const last = filings.at(-1)!, n = newYork({ dos_id: last.corpid_num!, current_entity_name: [...filings].reverse().find((f) => f.corp_name?.trim())?.corp_name ?? "", entity_type: last.entitytype!, jurisdiction: "", initial_dos_filing_date: filings[0]!.date_filed!, location_city: "", location_state: "" });
+  return n && { ...n, home: last.juris && last.juris !== "NY" ? stateCode(last.juris) : null, also: false, status: ended[[...filings].reverse().find((f) => ended[f.documenttype ?? ""])?.documenttype ?? ""] ?? "Inactive" };
+}
+const newYorkTypes = (column: string) => ["NOT-FOR-PROFIT", "RELIGIOUS", "BENEVOLENT", "PHFL & NPCL"].map((w) => `${column} like '%${w}%'`).join(" or ");
+async function* newYorkRows(fetcher: typeof fetch) {
+  const active = new Set<string>();
+  for await (const r of portal(fetcher, "https://data.ny.gov/resource/n9v6-gdp6.csv", "dos_id,current_entity_name,entity_type,jurisdiction,initial_dos_filing_date,location_city,location_state", newYorkTypes("entity_type"), "dos_id", (r) => { if (r.dos_id) active.add(r.dos_id.trim()); return newYork(r); })) yield r;
+  // That file holds active registrations only. The state's list of every filing has the ones that ended.
+  const res = await get({ fetch: fetcher }, "https://data.ny.gov/resource/63wc-4exh.csv?" + new URLSearchParams({ $select: "corpid_num,corp_name,entitytype,documenttype,date_filed,juris", $where: newYorkTypes("entitytype"), $order: "corpid_num,date_filed", $limit: "3000000" }), 400_000_000, {}, 300_000);
+  let filings: Row[] = [];
+  for await (const r of csv(text(res.body!))) {
+    if (!r.corpid_num || active.has(r.corpid_num.trim())) continue;
+    if (filings.length && filings[0]!.corpid_num !== r.corpid_num) { yield newYorkClosed(filings); filings = []; }
+    filings.push(r);
+  }
+  if (filings.length) yield newYorkClosed(filings);
+}
 async function* texasRows(fetcher: typeof fetch) {
   const seen = new Set<string>();
   for await (const r of portal(fetcher, "https://data.texas.gov/resource/9cir-efmm.csv", "taxpayer_number,taxpayer_name,taxpayer_city,taxpayer_state,taxpayer_organizational_type,secretary_of_state_sos_or_coa_file_number,sos_charter_date,sos_status_code,right_to_transact_business_code,current_exempt_reason_code",
@@ -139,8 +158,7 @@ export const stateLists: StateList[] = [
   register("AK", 7_000), register("CO", 130_000), register("IA", 30_000), register("FL", 450_000),
   { state: "CT", label: "Connecticut Secretary of the State", page: "https://data.ct.gov/d/n7gp-d28j", least: 60_000, rows: ({ fetcher }) => portal(fetcher, "https://data.ct.gov/resource/n7gp-d28j.csv",
     "accountnumber,name,business_type,citizenship,status,date_registration,state_or_territory_formation,formation_place,billingcity,billingstate", "business_type in ('Non-Stock','Religious','Special Chartered','Cemetery','Non-Stock Specially Chartered')", "accountnumber", connecticut) },
-  { state: "NY", label: "New York Department of State", page: "https://data.ny.gov/d/n9v6-gdp6", least: 250_000, rows: ({ fetcher }) => portal(fetcher, "https://data.ny.gov/resource/n9v6-gdp6.csv",
-    "dos_id,current_entity_name,entity_type,jurisdiction,initial_dos_filing_date,location_city,location_state", "entity_type like '%NOT-FOR-PROFIT%' or entity_type like '%RELIGIOUS%' or entity_type like '%BENEVOLENT%' or entity_type like '%PHFL & NPCL%'", "dos_id", newYork) },
+  { state: "NY", label: "New York Department of State", page: "https://data.ny.gov/d/n9v6-gdp6", least: 250_000, rows: ({ fetcher }) => newYorkRows(fetcher) },
   // "MAILING ADDRESS" sorts before "PRINCIPAL PLACE OF BUSINESS", so the principal place is the row kept.
   { state: "OR", label: "Oregon Secretary of State", page: "https://data.oregon.gov/d/8kyv-b2kw", least: 30_000, rows: ({ fetcher }) => portal(fetcher, "https://data.oregon.gov/resource/8kyv-b2kw.csv",
     "registry_number,business_name,entity_type,nonprofit_type,registry_date,city,state,associated_name_type", "associated_name_type in ('PRINCIPAL PLACE OF BUSINESS','MAILING ADDRESS')", "registry_number,associated_name_type", oregon) },

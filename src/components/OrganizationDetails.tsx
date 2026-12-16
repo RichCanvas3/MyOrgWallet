@@ -12,7 +12,7 @@ const labels: Record<string, string> = {
 
 export function statusColor(status: string | null) {
   if (!status) return "default";
-  if (/\b(inactive|delinquent|noncompliant|revoked|dissolved|expired|suspended|not in good standing)\b/i.test(status)) return "warning";
+  if (/\b(inactive|delinquent|noncompliant|revoked|dissolved|expired|suspended|withdrawn|forfeited|merged|consolidat\w+|cancell?ed|terminated|not in good standing)\b/i.test(status)) return "warning";
   return /^(active|good standing|exempt|exists|tax-exempt)\b/i.test(status) ? "success" : "default";
 }
 

@@ -3,7 +3,7 @@
 // people is never read into a row.
 import { createReadStream } from "node:fs";
 import { createInterface } from "node:readline";
-import { traditionOf } from "../src/classify";
+import { causeOf, traditionOf } from "../src/classify";
 import { usAreas } from "../src/countries";
 import { csv } from "../src/states/files";
 import { insertMany } from "../src/states/nonprofits";
@@ -76,4 +76,27 @@ export async function websiteFile(db: D1Database, what: string, path: string, sa
     kept += rows.length; said(i + part.length);
   }
   console.log({ websites: kept });
+}
+
+const month = "JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" "), dated = (v?: string) => { const m = /^(\d\d)-([A-Z]{3})-(\d{4})$/.exec(v?.trim() ?? ""); return m ? `${m[3]}-${String(month.indexOf(m[2]!) + 1).padStart(2, "0")}-${m[1]}` : null; };
+/** The IRS's list of exemptions it ended, without those it gave back or lists as exempt again. The street is not kept. */
+export async function revokedFile(db: D1Database, path: string, said: Said) {
+  const at = new Date().toISOString(), newest = new Map<string, unknown[]>();
+  for await (const line of createInterface({ input: createReadStream(path, "latin1"), crlfDelay: Infinity })) {
+    const [ein = "", name = "", dba, , city, state = "", , country, subsection, revoked, , back] = line.split("|").map((v) => v.trim());
+    if (!/^\d{9}$/.test(ein) || !name || country !== "US" || !Object.hasOwn(usAreas, state)) continue;
+    if (back) { newest.delete(ein); continue; }
+    newest.set(ein, [ein, name, matchKey(name) || name, dba || null, city || null, state, subsection || null, causeOf(name), traditionOf(name), dated(revoked), at.slice(0, 10), at]);
+  }
+  if (newest.size < 800_000) throw Error("Only " + newest.size + " organizations were read");
+  const all = [...newest.values()]; let kept = 0;
+  for (let i = 0; i < all.length; i += 2000) {
+    const part = all.slice(i, i + 2000), { results } = await db.prepare("SELECT n.ein FROM json_each(?) j CROSS JOIN nonprofits n ON n.ein = j.value").bind(JSON.stringify(part.map((r) => r[0]))).all<{ ein: string }>(), exempt = new Set(results.map((r) => r.ein));
+    const rows = part.filter((r) => !exempt.has(r[0] as string));
+    if (rows.length) await insertMany(db, "revocations", "ein, name, match_key, dba, city, state, subsection, cause, faith, revoked, as_of, loaded", rows).run();
+    kept += rows.length; said(i + part.length);
+  }
+  await db.prepare("DELETE FROM revocations WHERE loaded < ?").bind(at).run();
+  await saveSync(db, { state: "REVOKED:ALL", phase: "incremental", backfill_started: null, cursor_id: null, high_water: at, rows_written: kept, last_run: at, last_error: null });
+  console.log({ revoked: kept });
 }

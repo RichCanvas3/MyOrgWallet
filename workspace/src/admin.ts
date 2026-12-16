@@ -83,7 +83,7 @@ function newOrganization(value: unknown): NewOrganization {
   };
 }
 
-const sourceKinds: Record<DirectorySource, true> = { business: true, nonprofit: true, charity: true, state: true, faith: true, added: true };
+const sourceKinds: Record<DirectorySource, true> = { business: true, nonprofit: true, charity: true, state: true, faith: true, revoked: true, added: true };
 const isSource = (value: unknown): value is DirectorySource => typeof value === "string" && Object.hasOwn(sourceKinds, value);
 
 function chosenFilters(value: unknown): DirectoryFilters | undefined {

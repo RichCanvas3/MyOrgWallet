@@ -15,6 +15,7 @@ export const facetColumns: Record<RegistrySource, { columns: string[]; index: st
   charity: { columns: ["status", "may_solicit", "cause", "faith"], index: "charities_kinds", names: "charities_match" },
   state: { columns: ["nature", "status", "cause", "faith", "also_business"], index: "state_nonprofits_kinds", names: "state_nonprofits_match" },
   faith: { columns: ["faith", "place"], index: "faith_places_kinds", names: "faith_places_match" },
+  revoked: { columns: ["cause", "faith"], index: "revocations_kinds", names: "revocations_match" },
 };
 /** Which of those columns each filter reads. */
 const sides: Record<RegistrySource, Partial<Record<SchemeId, number>>> = {
@@ -23,6 +24,7 @@ const sides: Record<RegistrySource, Partial<Record<SchemeId, number>>> = {
   charity: { donations: 1, cause: 2, faith: 3 },
   state: { nature: 0, standing: 1, cause: 2, faith: 3 },
   faith: { faith: 0, place: 1 },
+  revoked: { cause: 0, faith: 1 },
 };
 export const allKinds = Object.keys(sides) as RegistrySource[];
 export type Pair = { kind: RegistrySource; state: string; a: string; b: string; n: number };
@@ -98,8 +100,8 @@ export function filterLists(all: Pair[], { state, source, filters = {} }: { stat
     states: Object.fromEntries(places.map((s) => [s, count("state:" + s)]).filter(([, n]) => n)) };
 }
 
-const key: Record<RegistrySource, string> = { business: "", nonprofit: "IRS:", charity: "CHARITY:", state: "NONPROFITS:", faith: "FAITH:" };
-export const tables: Record<RegistrySource, string> = { business: "entities", nonprofit: "nonprofits", charity: "charities", state: "state_nonprofits", faith: "faith_places" };
+const key: Record<RegistrySource, string> = { business: "", nonprofit: "IRS:", charity: "CHARITY:", state: "NONPROFITS:", faith: "FAITH:", revoked: "REVOKED:" };
+export const tables: Record<RegistrySource, string> = { business: "entities", nonprofit: "nonprofits", charity: "charities", state: "state_nonprofits", faith: "faith_places", revoked: "revocations" };
 type Count = { a: string | null; b: string | number | null; n: number };
 async function countState(db: D1Database, kind: RegistrySource, state: string) {
   const at = new Date().toISOString(), [a, ...more] = facetColumns[kind].columns, b = kind === "business" ? more[0] : more.map((c) => `coalesce(${c}, '')`).join(" || '|' || "), rows: Count[] = [];
@@ -125,10 +127,10 @@ export async function countFacets(db: D1Database) {
   const counted = new Map((await db.prepare("SELECT kind, state, min(counted) AS at FROM facets GROUP BY kind, state").all<{ kind: string; state: string; at: string }>()).results.map((r) => [r.kind + r.state, r.at]));
   const done: string[] = [], failed: string[] = [];
   for (const kind of Object.keys(sides) as RegistrySource[]) for (const state of places) {
-    const last = synced.get(kind === "nonprofit" ? "IRS:" + irsFileFor(state) : kind === "faith" ? "FAITH:PLACES" : key[kind] + state);
+    const last = synced.get(kind === "nonprofit" ? "IRS:" + irsFileFor(state) : kind === "faith" ? "FAITH:PLACES" : kind === "revoked" ? "REVOKED:ALL" : key[kind] + state);
     if (last === undefined || (counted.get(kind + state) ?? "") > last) continue;
-    // The places are one load for every state. A state with none has no counts to renew.
-    if (kind === "faith" && !counted.has(kind + state) && !await db.prepare("SELECT 1 FROM faith_places WHERE state = ? LIMIT 1").bind(state).first()) continue;
+    // The places, and the ended exemptions, are one load for every state. A state with none has no counts to renew.
+    if ((kind === "faith" || kind === "revoked") && !counted.has(kind + state) && !await db.prepare("SELECT 1 FROM " + tables[kind] + " WHERE state = ? LIMIT 1").bind(state).first()) continue;
     const count = () => countState(db, kind, state);
     // D1 refuses work for ten seconds after too much of it. Wait that out, so lookups get through as well.
     await count().catch((e) => /overloaded/.test(String(e)) ? new Promise((r) => setTimeout(r, 12_000)).then(count) : Promise.reject(e))

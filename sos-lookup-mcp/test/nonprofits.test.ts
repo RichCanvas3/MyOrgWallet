@@ -3,7 +3,7 @@ import test from "node:test";
 import { causeOf, natureOf, traditionOf } from "../src/classify";
 import { browse } from "../src/directory";
 import { nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
-import { connecticut, insertMany, newYork, oregon, stateLists, syncStateList, texas, texasExempt, virginia } from "../src/states/nonprofits";
+import { connecticut, insertMany, newYork, newYorkClosed, oregon, stateLists, syncStateList, texas, texasExempt, virginia } from "../src/states/nonprofits";
 import { domainOf, storeWebsites, website } from "../src/websites";
 import { testDb } from "./d1";
 
@@ -58,4 +58,18 @@ test("a website puts its organizations first, in every list that has them, and h
   assert.equal(page.candidates[1]!.website, "https://zion.org/visit");
   assert.deepEqual((await browse(db, { state: "OR", source: "faith", website: "zion" })).candidates.map((c) => c.websiteMatch), ["similar"]);
   await assert.rejects(browse(db, { website: "z" }), /three letters/);
+});
+
+test("a New York nonprofit missing from the active list is shown as ended, with how it ended", () => {
+  const f = (documenttype: string, date_filed: string) => ({ corpid_num: "55", corp_name: "HOPE SOCIETY, INC.", entitytype: "DOMESTIC NOT-FOR-PROFIT CORPORATION", documenttype, date_filed, juris: "NY" });
+  const n = newYorkClosed([f("CERTIFICATE OF INCORPORATION", "1980-02-03T00:00:00.000"), f("CERTIFICATE OF DISSOLUTION", "1999-01-01T00:00:00.000"), f("CERTIFICATE OF CHANGE", "1999-02-01T00:00:00.000")])!;
+  assert.deepEqual([n.number, n.status, n.formed, n.home, n.also], ["55", "Dissolved", "1980-02-03", null, false]);
+  assert.equal(newYorkClosed([f("CERTIFICATE OF INCORPORATION", "1980-02-03")])!.status, "Inactive");
+});
+
+test("an organization whose exemption the IRS ended is listed as that, not as exempt or dissolved", async () => {
+  const db = testDb();
+  await db.prepare("INSERT INTO revocations (ein, name, match_key, city, state, subsection, revoked, as_of, loaded) VALUES ('000003154', 'OAKLEAF FOREST', 'OAKLEAF FOREST', 'NORFOLK', 'VA', '03', '2017-11-15', 'x', 'x')").run();
+  const [c] = (await browse(db, { state: "VA", name: "oakleaf" })).candidates;
+  assert.deepEqual([c!.status, c!.entityType, c!.ein, c!.held, c!.record!.revoked], ["Tax exemption revoked", "Formerly 501(c)(3)", "00-0003154", true, "2017-11-15"]);
 });
