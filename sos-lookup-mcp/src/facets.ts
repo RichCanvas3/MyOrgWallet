@@ -1,6 +1,7 @@
 // Filters drawn from the ontology's concept schemes (concepts.ts). Registers use their own words, so a concept stands for
 // the exact values that mean it. `facets` holds how many records have each pair of values in each state. It gives the
 // counts beside each choice, and it says which index ranges to read, so a rare choice is found as fast as a common one.
+import type { Directory } from "./shards";
 import { schemes, type Concept, type SchemeId } from "./concepts";
 import type { DirectoryFilters, RegistrySource, FilterList, FilterOption } from "./records";
 import { ABROAD, usAreas } from "./countries";
@@ -103,14 +104,14 @@ export function filterLists(all: Pair[], { state, source, filters = {} }: { stat
 const key: Record<RegistrySource, string> = { business: "", nonprofit: "IRS:", charity: "CHARITY:", state: "NONPROFITS:", faith: "FAITH:", revoked: "REVOKED:" };
 export const tables: Record<RegistrySource, string> = { business: "entities", nonprofit: "nonprofits", charity: "charities", state: "state_nonprofits", faith: "faith_places", revoked: "revocations" };
 type Count = { a: string | null; b: string | number | null; n: number };
-async function countState(db: D1Database, kind: RegistrySource, state: string) {
-  const at = new Date().toISOString(), [a, ...more] = facetColumns[kind].columns, b = kind === "business" ? more[0] : more.map((c) => `coalesce(${c}, '')`).join(" || '|' || "), rows: Count[] = [];
-  const count = async (where: string, ...values: string[]) => rows.push(...(await db.prepare(`SELECT ${a} AS a, ${b} AS b, count(*) AS n FROM ${tables[kind]} WHERE state = ? ${where} GROUP BY 1, 2`).bind(state, ...values).all<Count>()).results);
+async function countState(db: Directory, kind: RegistrySource, state: string) {
+  const at = new Date().toISOString(), [a, ...more] = facetColumns[kind].columns, b = kind === "business" ? more[0] : more.map((c) => `coalesce(${c}, '')`).join(" || '|' || "), rows: Count[] = [], from = kind === "business" ? db.business(state) : db;
+  const count = async (where: string, ...values: string[]) => rows.push(...(await from.prepare(`SELECT ${a} AS a, ${b} AS b, count(*) AS n FROM ${tables[kind]} WHERE state = ? ${where} GROUP BY 1, 2`).bind(state, ...values).all<Count>()).results);
   if (kind === "business") {
     // One legal form at a time: all of Florida or Colorado in one count is more than the database allows.
     await count("AND type IS NULL");
     for (let type = ""; ;) {
-      const next = await db.prepare("SELECT min(type) AS type FROM entities WHERE state = ? AND type > ?").bind(state, type).first<{ type: string | null }>();
+      const next = await from.prepare("SELECT min(type) AS type FROM entities WHERE state = ? AND type > ?").bind(state, type).first<{ type: string | null }>();
       if (!next?.type) break;
       await count("AND type = ?", type = next.type);
     }
@@ -122,7 +123,7 @@ async function countState(db: D1Database, kind: RegistrySource, state: string) {
   ]);
 }
 /** Counts again each state whose records changed since it was last counted. One that fails is tried again next time. */
-export async function countFacets(db: D1Database) {
+export async function countFacets(db: Directory) {
   const synced = new Map((await db.prepare("SELECT state, last_run FROM sync_state").all<{ state: string; last_run: string | null }>()).results.map((r) => [r.state, r.last_run ?? ""]));
   const counted = new Map((await db.prepare("SELECT kind, state, min(counted) AS at FROM facets GROUP BY kind, state").all<{ kind: string; state: string; at: string }>()).results.map((r) => [r.kind + r.state, r.at]));
   const done: string[] = [], failed: string[] = [];

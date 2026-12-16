@@ -1,5 +1,6 @@
 // Organizations a workspace steward added to the directory because no table here held them. They can be in any country,
 // or in none. Reached only through the workspace's private binding, never through the public /mcp.
+import { byDatabase, type Directory } from "./shards";
 import { countries, placeName, usAreas } from "./countries";
 import { formatEin } from "./irs";
 import { RefError } from "./organization";
@@ -53,18 +54,19 @@ export async function addedEntry(db: D1Database, key: string): Promise<Directory
 type Known = { ref: string | null; ein: string | null; charity?: { state: string; id: string } };
 const homes = new Map(Object.values(registers).map((r) => [r.authority, r.state]));
 /** Whether a register, the IRS list or a charity registry kept here has each one, by its number or EIN. A name alone does not say. */
-async function inTables(db: D1Database, entries: Known[]): Promise<boolean[]> {
+async function inTables(db: Directory, entries: Known[]): Promise<boolean[]> {
   const business = entries.map((e) => { const [authority, ...id] = (e.ref ?? "").split(":"), state = homes.get(authority!); return state ? [state, id.join(":")] : null; });
   const eins = entries.map((e) => (e.ein ?? (e.ref?.startsWith("ein:") ? e.ref.slice(4) : "")).replace(/\D/g, "") || null);
   // CROSS JOIN keeps the short list outside, so each one is a single indexed read.
-  const look = (table: string, id: string, pairs: unknown[]) => db.prepare(`SELECT t.state || ':' || t.${id} k FROM json_each(?) j CROSS JOIN ${table} t ON t.state = j.value ->> 0 AND t.${id} = j.value ->> 1`).bind(JSON.stringify(pairs));
-  const [a, b, c, d, gone] = await db.batch<{ k: string }>([
-    look("entities", "entity_id", business.filter(Boolean)),
+  const look = (table: string, id: string, pairs: unknown[], at: D1Database = db) => at.prepare(`SELECT t.state || ':' || t.${id} k FROM json_each(?) j CROSS JOIN ${table} t ON t.state = j.value ->> 0 AND t.${id} = j.value ->> 1`).bind(JSON.stringify(pairs));
+  const wanted = business.flatMap((b) => b ? [b] : []);
+  const registered = Promise.all(byDatabase(db, [...new Set(wanted.map((b) => b[0]!))]).map(([at, states]) => look("entities", "entity_id", wanted.filter((b) => states.includes(b[0]!)), at).all<{ k: string }>()));
+  const [[b, c, d, gone], a] = await Promise.all([db.batch<{ k: string }>([
     look("charities", "charity_id", entries.flatMap((e) => e.charity ? [[e.charity.state, e.charity.id]] : [])),
     db.prepare("SELECT t.ein k FROM json_each(?) j CROSS JOIN nonprofits t ON t.ein = j.value").bind(JSON.stringify(eins.filter(Boolean))),
     look("state_nonprofits", "number", business.filter(Boolean)),
     db.prepare("SELECT t.ein k FROM json_each(?) j CROSS JOIN revocations t ON t.ein = j.value").bind(JSON.stringify(eins.filter(Boolean))),
-  ]);
+  ]), registered.then((r) => ({ results: r.flatMap((x) => x.results) }))]);
   const [numbers, charities, exempt] = [a, b, c].map((r) => new Set(r!.results.map((x) => x.k)));
   for (const r of d!.results) numbers!.add(r.k);
   for (const r of gone!.results) exempt!.add(r.k);
@@ -72,7 +74,7 @@ async function inTables(db: D1Database, entries: Known[]): Promise<boolean[]> {
 }
 
 /** Marks what the directory already has: `held` from a table kept here, `added` by a steward. What has neither can be added. */
-export async function flagHeld(db: D1Database, entries: DirectoryEntry[]): Promise<DirectoryEntry[]> {
+export async function flagHeld(db: Directory, entries: DirectoryEntry[]): Promise<DirectoryEntry[]> {
   if (!entries.length) return entries;
   const held = await inTables(db, entries.map((e) => ({ ref: e.ref, ein: e.ein, ...(e.record?.kind === "charity" && { charity: e.record }) })));
   const { results } = await db.prepare("SELECT id, source_key, added_at FROM added_organizations WHERE source_key IN (SELECT value FROM json_each(?))")
@@ -82,7 +84,7 @@ export async function flagHeld(db: D1Database, entries: DirectoryEntry[]): Promi
 }
 
 /** Adds once: the same record, or the same name in the same place, gives back the one already there. */
-export async function addOrganization(db: D1Database, o: NewOrganization, by: string): Promise<{ organization: DirectoryEntry; existed: boolean }> {
+export async function addOrganization(db: Directory, o: NewOrganization, by: string): Promise<{ organization: DirectoryEntry; existed: boolean }> {
   const key = nameKey(o.name);
   if (o.country && !Object.hasOwn(countries, o.country)) throw new RefError("Choose a country from the list.");
   if (o.country === "US" && o.region && !Object.hasOwn(usAreas, o.region)) throw new RefError("Choose a US state from the list.");

@@ -5,6 +5,7 @@ import { browse, filterOptions } from "../src/directory";
 import { conceptsFor, countFacets } from "../src/facets";
 import type { DirectoryFilters } from "../src/records";
 import { matchKey, writeEntities } from "../src/store";
+import type { Directory } from "../src/shards";
 import { testDb } from "./d1";
 
 const blank = { jurisdiction: null, formed: null, address1: null, address2: null, city: "Denver", region: null, postal: null, country: null, agent: null, sourceUpdated: "2026-12-16" };
@@ -25,7 +26,7 @@ async function filled() {
   for (const key of ["CO", "FL", "CT", "IA", "IRS:CO", "IRS:NY", "IRS:WY", "CHARITY:CA", "NONPROFITS:CO", "NONPROFITS:NY", "NONPROFITS:TX", "FAITH:PLACES", "REVOKED:ALL"]) await db.prepare("INSERT INTO sync_state (state, phase, last_run, rows_written) VALUES (?, 'incremental', '2026-12-16T00:00:00Z', 1)").bind(key).run();
   return db;
 }
-async function all(db: D1Database, query: { filters: DirectoryFilters; state?: string; name?: string }) {
+async function all(db: Directory, query: { filters: DirectoryFilters; state?: string; name?: string }) {
   const out: string[] = [];
   for (let cursor: string | undefined; ;) {
     const page = await browse(db, { ...query, cursor });
@@ -51,7 +52,7 @@ test("each filter returns exactly the records whose own values mean that concept
   };
   type Any = { kind: string; state: string; id: string; key: string; also: number } & Record<string, unknown>;
   const every: Any[] = [];
-  for (const [kind, t] of Object.entries(says)) every.push(...(await db.prepare(`SELECT *, '${kind}' AS kind, ${t.id} AS id, ${t.key} AS key FROM ${t.table}`).all<Any>()).results);
+  for (const [kind, t] of Object.entries(says)) for (const at of kind === "business" ? db.registers : [db]) every.push(...(await at.prepare(`SELECT *, '${kind}' AS kind, ${t.id} AS id, ${t.key} AS key FROM ${t.table}`).all<Any>()).results);
   const expected = (filters: DirectoryFilters, state?: string) => {
     const kinds = Object.keys(says).filter((k) => Object.keys(filters).every((s) => says[k]!.of[s]));
     return every.filter((r) => kinds.includes(r.kind) && !(r.also_business && kinds.includes("business")) && (!state || r.state === state) && Object.entries(filters).every(([s, id]) => conceptsFor(s as never, String(r[says[r.kind]!.of[s]!] ?? "")).includes(id!)))

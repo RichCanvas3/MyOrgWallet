@@ -54,7 +54,7 @@ test("pages by state, normalized name, source and ID, including ties and every s
 
 test("unfiltered browsing includes punctuation-only names stored under the original name", async () => {
   const db = testDb();
-  await db.prepare("INSERT INTO entities (state, entity_id, name, name_key, source_updated) VALUES ('FL','123','~~~','~~~','2026-12-11')").run();
+  await db.business("FL").prepare("INSERT INTO entities (state, entity_id, name, name_key, source_updated) VALUES ('FL','123','~~~','~~~','2026-12-11')").run();
   assert.equal((await browse(db, {})).candidates[0]?.ref, "RA000603:123");
   assert.equal((await browse(db, { name: "Acme" })).candidates.length, 0);
 });

@@ -1,5 +1,6 @@
 // Only the workspace's private service binding can page through the synced records.
 // Keep separate registrations separate, even if two sources report the same name.
+import { byDatabase, type Directory } from "./shards";
 import { addedEntry, addedPage } from "./added";
 import { coloradoForms } from "./colorado";
 import { ABROAD, countries, placeName, usAreas } from "./countries";
@@ -44,7 +45,7 @@ function position(cursor: string): Position {
 
 // Each table has an index on (state, normalized name) ending in its primary key.
 // Seek in that index, including for deep pages of names shared by many companies.
-async function readPage(db: D1Database, kind: RegistrySource, states: string[], name: string, after?: Position, country?: string, once = false) {
+async function readPage(db: Directory, kind: RegistrySource, states: string[], name: string, after?: Position, country?: string, once = false) {
   const { key, id } = sources[kind];
   // With business registrations beside them, a nonprofit that is one of those is not shown again.
   if (once) states = states.filter((s) => !heldWhole.includes(s));
@@ -52,12 +53,14 @@ async function readPage(db: D1Database, kind: RegistrySource, states: string[], 
   const rows: Row[] = [];
   async function read(inStates: string[], lower = `${key} >= ?`, values = [prefix]) {
     if (!inStates.length || rows.length > pageSize) return;
-    const result = await db.prepare(
-      `${select(kind)} WHERE state IN (${inStates.map(() => "?").join(",")}) ${once ? "AND also_business = 0" : ""}
+    const limit = pageSize + 1 - rows.length, parts = kind === "business" ? byDatabase(db, inStates) : [[db, inStates] as const];
+    const found = (await Promise.all(parts.map(([at, states]) => at.prepare(
+      `${select(kind)} WHERE state IN (${states.map(() => "?").join(",")}) ${once ? "AND also_business = 0" : ""}
        AND ${lower} ${prefix ? `AND ${key} < ?` : ""} ${country ? "AND country = ?" : ""}
        ORDER BY state, ${key}, ${id} LIMIT ?`,
-    ).bind(...inStates, ...values, ...(prefix ? [prefix + "~"] : []), ...(country ? [country] : []), pageSize + 1 - rows.length).all<Row>();
-    rows.push(...result.results);
+    ).bind(...states, ...values, ...(prefix ? [prefix + "~"] : []), ...(country ? [country] : []), limit).all<Row>()))).flatMap((r) => r.results);
+    if (parts.length > 1) found.sort((a, b) => compare(a.state, b.state) || compare(a.key, b.key) || compare(a.id, b.id));
+    rows.push(...found.slice(0, limit));
   }
   if (after && states.includes(after.state)) {
     // A single lower bound lets SQLite seek straight to the cursor instead of scanning from the prefix.
@@ -76,12 +79,14 @@ const from = (kind: RegistrySource, after: Position): { sql: string; values: str
 };
 // A choice few records have is read from one index range for each set of values that fits it, and their first rows are
 // merged. A choice many have is found by reading the state in name order until the page is full. The counts say which.
-async function readFiltered(db: D1Database, kind: RegistrySource, filters: DirectoryFilters, all: Pair[], wanted: Pair[], name: string, after?: Position) {
+async function readFiltered(db: Directory, kind: RegistrySource, filters: DirectoryFilters, all: Pair[], wanted: Pair[], name: string, after?: Position) {
   const { key, id } = sources[kind], { columns, index, names } = facetColumns[kind], prefix = kind === "business" ? nameKey(name) : matchKey(name), rows: Row[] = [];
   const size = (pairs: Pair[], state: string) => pairs.reduce((n, p) => n + (p.state === state ? p.n : 0), 0);
   const range = (state: string) => after?.state === state && after.key >= prefix ? from(kind, after) : { sql: `${key} >= ?`, values: [prefix] };
   const tail = `${prefix ? `AND ${key} < ?` : ""} ORDER BY ${key}, ${id} LIMIT ${pageSize + 1}`, end = prefix ? [prefix + "~"] : [];
+  const at = (state: string) => kind === "business" ? db.business(state) : db;
   const statements = (state: string) => {
+    const db = at(state);
     const here = wanted.filter((p) => p.state === state), { sql, values } = range(state);
     if (here.length > 1 && size(here, state) > size(all, state) / 20) {
       const limits = narrowed(kind, filters, here), once = kind === "state" && !here.some((p) => valuesOf(p)[4] === "1");
@@ -96,9 +101,9 @@ async function readFiltered(db: D1Database, kind: RegistrySource, filters: Direc
   };
   const left = [...new Set(wanted.map((p) => p.state))].filter((s) => !after || s >= after.state).sort();
   while (left.length && rows.length <= pageSize) {
-    const batch = statements(left.shift()!);
-    while (left.length && batch.length < 60) batch.push(...statements(left.shift()!));
-    for (let i = 0; i < batch.length; i += 100) for (const r of await db.batch<Row>(batch.slice(i, i + 100))) rows.push(...r.results);
+    const here = at(left[0]!), batch = statements(left.shift()!);
+    while (left.length && batch.length < 60 && at(left[0]!) === here) batch.push(...statements(left.shift()!));
+    for (let i = 0; i < batch.length; i += 100) for (const r of await here.batch<Row>(batch.slice(i, i + 100))) rows.push(...r.results);
   }
   return rows;
 }
@@ -194,8 +199,8 @@ async function atWebsite(db: D1Database, typed: string, fits: (r: Row) => boolea
 
 const authorities = new Map(Object.values(registers).map((r) => [r.authority, r.state]));
 /** The one listing `entryKey` names, with its website, from the tables kept here. */
-export async function entryOf(db: D1Database, key: string): Promise<DirectoryEntry | null> {
-  const [head = "", ...more] = key.split(":"), id = more.join(":"), read = (kind: RegistrySource, where: string, ...v: string[]) => db.prepare(`${select(kind)} WHERE ${where}`).bind(...v).first<Row>();
+export async function entryOf(db: Directory, key: string): Promise<DirectoryEntry | null> {
+  const [head = "", ...more] = key.split(":"), id = more.join(":"), read = (kind: RegistrySource, where: string, ...v: string[]) => (kind === "business" ? db.business(v[0]!) : db).prepare(`${select(kind)} WHERE ${where}`).bind(...v).first<Row>();
   const listed = /^(charity|state):([A-Z]{2}):(.+)$/.exec(key), state = authorities.get(head);
   const row = head === "ein" ? await read("nonprofit", "ein = ?", id.replace("-", ""))
     : listed ? await read(listed[1] as RegistrySource, `state = ? AND ${sources[listed[1] as RegistrySource].id} = ?`, listed[2]!, listed[3]!)
@@ -206,7 +211,7 @@ export async function entryOf(db: D1Database, key: string): Promise<DirectoryEnt
   return found && (await withWebsites(db, [found]))[0]!;
 }
 
-export async function browse(db: D1Database, query: DirectoryQuery): Promise<DirectoryPage> {
+export async function browse(db: Directory, query: DirectoryQuery): Promise<DirectoryPage> {
   const { state, country, source, name = "", cursor, website = "" } = query, filters = checked(query.filters), filtered = Object.values(filters).some(Boolean);
   if (country && !Object.hasOwn(countries, country)) throw new RefError("Choose a country.");
   if (state && !Object.hasOwn(usAreas, state)) throw new RefError("Choose a US state.");

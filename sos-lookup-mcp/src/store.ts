@@ -1,4 +1,5 @@
 // The D1 copy of Secretary of State entities and each state's sync position.
+import { byDatabase, type Directory } from "./shards";
 import { homeOf } from "./states/registers";
 import type { Entity } from "./types";
 
@@ -43,7 +44,11 @@ const upsert = `INSERT INTO entities (state, entity_id, name, name_key, status, 
   source_updated = excluded.source_updated, ein = excluded.ein, people = excluded.people, home = excluded.home
   WHERE excluded.source_updated >= entities.source_updated`;
 
-export async function writeEntities(db: D1Database, rows: Entity[], size = 400) {
+/** The rows may be of several states. Each goes to the database that has its state. */
+export async function writeEntities(all: Directory, rows: Entity[], size = 400) {
+  for (const [db, states] of byDatabase(all, [...new Set(rows.map((r) => r.state))])) await writeTo(db, rows.filter((r) => states.includes(r.state)), size);
+}
+async function writeTo(db: D1Database, rows: Entity[], size: number) {
   const statement = db.prepare(upsert);
   // D1 runs each batch as one transaction; keep batches small enough to stay well inside its limits.
   for (let i = 0; i < rows.length; i += size)
@@ -100,8 +105,8 @@ export function rankEntities(rows: Stored[], name: string) {
   );
 }
 
-export async function getEntity(db: D1Database, state: string, entityId: string) {
-  return db
+export async function getEntity(db: Directory, state: string, entityId: string) {
+  return db.business(state)
     .prepare("SELECT * FROM entities WHERE state = ? AND entity_id = ?")
     .bind(state, entityId)
     .first<Stored>();
@@ -117,10 +122,10 @@ export const named = (index: "entities_names" | "entities_homes", column: "state
 const ranges = (within: string, key: string) => [within, key, key + "~", within, "THE " + key, "THE " + key + "~"];
 
 /** Exact name matches first, then names that start with the query; good standing before other statuses. */
-export async function searchEntities(db: D1Database, state: string, name: string, limit: number) {
+export async function searchEntities(db: Directory, state: string, name: string, limit: number) {
   const key = nameKey(name);
   if (key.length < 2) return [];
-  const { results } = await db
+  const { results } = await db.business(state)
     .prepare(
       `${named("entities_names", "state")}
        ORDER BY (name_key IN (?, ?)) DESC, (status IN ('Good Standing', 'Active')) DESC, length(name_key), entity_id LIMIT ?`,
@@ -131,14 +136,14 @@ export async function searchEntities(db: D1Database, state: string, name: string
 }
 
 /** Organizations formed in this state that registered in another one, by the start of the name. */
-export async function formedIn(db: D1Database, home: string, name: string, limit = 100) {
+export async function formedIn(db: Directory, home: string, name: string, limit = 100) {
   const key = nameKey(name);
   if (key.length < 4) return [];
-  const { results } = await db
+  const rows = (await Promise.all(db.registers.map((r) => r
     .prepare(`${named("entities_homes", "home")} ORDER BY length(name_key), state, entity_id LIMIT ?`)
     .bind(...ranges(home, key), limit)
-    .all<Stored>();
-  return results;
+    .all<Stored & { name_key: string }>()))).flatMap((r) => r.results);
+  return rows.sort((a, b) => a.name_key.length - b.name_key.length || (a.state < b.state ? -1 : a.state > b.state ? 1 : a.entity_id < b.entity_id ? -1 : 1)).slice(0, limit);
 }
 
 export type SyncState = {

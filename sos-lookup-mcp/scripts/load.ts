@@ -14,8 +14,9 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import sevenZip from "7zip-bin";
-import { getPlatformProxy } from "wrangler";
+import { getPlatformProxy, unstable_readConfig } from "wrangler";
 import { colorado } from "../src/colorado";
+import { bindingOf, open, type Databases } from "../src/shards";
 import { IRS_FILES, irsCovers, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
 import { readRegistry, registries, storeCharities, type Charity } from "../src/states/charities";
 import { countFacets } from "../src/facets";
@@ -29,13 +30,18 @@ import { nameKey } from "../src/store";
 import type { Entity } from "../src/types";
 
 type Value = string | number | null | undefined;
+// The databases are the ones the Worker is bound to.
+const databases = unstable_readConfig({ config: new URL("../wrangler.toml", import.meta.url).pathname }).d1_databases.map(({ binding, database_name, database_id }) => ({ binding, database_name, database_id }));
+const databaseNames = Object.fromEntries(databases.map((d) => [d.binding, d.database_name]));
 const dir = mkdtempSync(join(tmpdir(), "load-"));
 const q = (v: Value) => (v == null || v === "" ? "NULL" : typeof v === "number" ? String(v) : "'" + v.replace(/[\u0000-\u001f]/g, " ").replace(/'/g, "''") + "'");
-const wrangler = (args: string[]) => execFileSync("npx", ["wrangler", "d1", "execute", "sos-mcp", "--remote", ...args], { encoding: "utf8", maxBuffer: 50_000_000, stdio: ["ignore", "pipe", "pipe"] });
-function run(sql: string) {
+/** The name of the database that has a state's business registrations. */
+const registerOf = (state: string) => databaseNames[bindingOf(state)]!;
+const wrangler = (args: string[], database = databaseNames.LISTS!) => execFileSync("npx", ["wrangler", "d1", "execute", database, "--remote", ...args], { encoding: "utf8", maxBuffer: 50_000_000, stdio: ["ignore", "pipe", "pipe"] });
+function run(sql: string, database?: string) {
   const path = join(dir, "load.sql");
   writeFileSync(path, sql);
-  for (let tries = 1; ; tries++) try { wrangler(["--yes", "--file", path]); return; } catch (e) {
+  for (let tries = 1; ; tries++) try { wrangler(["--yes", "--file", path], database); return; } catch (e) {
     if (tries === 4) throw Error("D1 refused the file: " + String((e as { stderr?: string }).stderr ?? e).slice(0, 600));
     execFileSync("sleep", [String(tries * 10)]);
   }
@@ -43,13 +49,13 @@ function run(sql: string) {
 const ask = <T>(sql: string) => (JSON.parse(wrangler(["--json", "--command", sql])) as { results: T[] }[])[0]!.results;
 
 /** Rows become multi-row inserts, in files small enough for D1 to import. */
-function writer(table: string, columns: string, what: string) {
+function writer(table: string, columns: string, what: string, database?: string) {
   let rows: string[] = [], written = 0;
   const flush = () => {
     if (!rows.length) return;
     const statements: string[] = [];
     for (let i = 0; i < rows.length; i += 50) statements.push(`INSERT OR REPLACE INTO ${table} (${columns}) VALUES\n${rows.slice(i, i + 50).join(",\n")};`);
-    run(statements.join("\n"));
+    run(statements.join("\n"), database);
     written += rows.length; rows = [];
     console.log(`${new Date().toISOString().slice(11, 19)} ${what}: ${written}`);
   };
@@ -60,13 +66,14 @@ const entityValues = (e: Entity): Value[] => [e.state, e.entityId, e.name, nameK
 const state = (key: string, high: string, rows: number) => `INSERT OR REPLACE INTO sync_state (state, phase, high_water, rows_written, last_run) VALUES (${q(key)}, 'incremental', ${q(high)}, ${rows}, ${q(new Date().toISOString())});`;
 
 async function register(code: string) {
-  const file = files.find((f) => f.state === code)!, at = new Date().toISOString(), w = writer("entities", entityColumns, code);
+  const file = files.find((f) => f.state === code)!, at = new Date().toISOString(), w = writer("entities", entityColumns, code, registerOf(code));
   const res = await fetch(file.url, { headers: { "user-agent": "Mozilla/5.0 (compatible; sos-lookup-mcp/2.0)" } });
   if (!res.ok) throw Error(code + " returned " + res.status);
   for await (const r of csv(text(res.body!, file.zip ? zipStart : undefined))) { const e = file.read(r, at); if (e) w.add(entityValues(e)); }
   if (w.written < file.least) throw Error(`${code}: only ${w.written} rows arrived`);
   w.flush();
-  run(`DELETE FROM entities WHERE state = '${code}' AND source_updated < '${at}';\n` + state(code, at, w.written));
+  run(`DELETE FROM entities WHERE state = '${code}' AND source_updated < '${at}';`, registerOf(code));
+  run(state(code, at, w.written));
 }
 /** `again`: also a file already loaded, after the columns kept from it change. */
 async function irs(wanted: string[], again = false) {
@@ -131,7 +138,7 @@ async function coloradoRest() {
   if (at.phase !== "backfill") return console.log("Colorado is complete");
   let cursor = at.cursor_id, total = at.rows_written;
   for (;;) {
-    const w = writer("entities", entityColumns, "CO from " + cursor);
+    const w = writer("entities", entityColumns, "CO from " + cursor, registerOf("CO"));
     let last = false;
     for (let i = 0; i < 4 && !last; i++) {
       let page: Awaited<ReturnType<typeof source.backfill>> | undefined;
@@ -163,10 +170,10 @@ function steady(db: D1Database): D1Database {
   return { prepare: (sql: string) => wrap(db.prepare(sql)), batch: (list: D1PreparedStatement[]) => again(() => db.batch(list.map((s) => inner.get(s) ?? s))) } as unknown as D1Database;
 }
 async function connect() {
-  const config = join(dir, "wrangler.json"), db = { binding: "DB", database_name: "sos-mcp", database_id: "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a", remote: true };
-  writeFileSync(config, JSON.stringify({ name: "sos-lookup-load", compatibility_date: "2026-06-01", d1_databases: [db] }));
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: config, persist: false, remoteBindings: true });
-  return { env: { DB: steady(proxy.env.DB) }, dispose: () => proxy.dispose() };
+  const path = join(dir, "wrangler.json");
+  writeFileSync(path, JSON.stringify({ name: "sos-lookup-load", compatibility_date: "2026-06-01", d1_databases: databases.map((d) => ({ ...d, remote: true })) }));
+  const proxy = await getPlatformProxy<Record<string, D1Database>>({ configPath: path, persist: false, remoteBindings: true });
+  return { env: { DB: open(Object.fromEntries(databases.map((d) => [d.binding, steady(proxy.env[d.binding]!)])) as unknown as Databases) }, dispose: () => proxy.dispose() };
 }
 async function counts() {
   const proxy = await connect();
@@ -183,13 +190,13 @@ async function counts() {
 }
 /** Writes a thousand rows at a time, so lookups are answered in between. A file import closes the database while it runs. */
 async function gently(columns: string, what: string, skip: number) {
-  const proxy = await connect();
+  const proxy = await connect(), db = proxy.env.DB.business("FL");
   let rows: string[] = [], seen = 0;
   const flush = async () => {
     if (!rows.length) return;
     const statements: D1PreparedStatement[] = [];
-    for (let i = 0; i < rows.length; i += 100) statements.push(proxy.env.DB.prepare(`INSERT OR REPLACE INTO entities (${columns}) VALUES ${rows.slice(i, i + 100).join(",")}`));
-    for (let tries = 1; ; tries++) try { await proxy.env.DB.batch(statements); break; } catch (e) {
+    for (let i = 0; i < rows.length; i += 100) statements.push(db.prepare(`INSERT OR REPLACE INTO entities (${columns}) VALUES ${rows.slice(i, i + 100).join(",")}`));
+    for (let tries = 1; ; tries++) try { await db.batch(statements); break; } catch (e) {
       if (tries === 8) throw Error(`D1 refused rows. Start again with --from ${seen - rows.length}. ` + String(e).slice(0, 300));
       await new Promise((done) => setTimeout(done, tries * 5000));
     }
@@ -226,7 +233,8 @@ async function floridaFile(given?: string, from = 0) {
   if (w.seen < 10_000_000) throw Error(`Only ${w.seen} records were read. The older rows were kept.`);
   await w.flush();
   await w.close();
-  run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';\n` + state("FL", at, w.seen));
+  run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';`, registerOf("FL"));
+  run(state("FL", at, w.seen));
 }
 
 const [what, ...rest] = process.argv.slice(2);

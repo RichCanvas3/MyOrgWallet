@@ -1,24 +1,4 @@
--- Secretary of State business entities, one row per state registration, synced from each state's open data.
-CREATE TABLE IF NOT EXISTS entities (
-  state TEXT NOT NULL,            -- registering state, e.g. CO
-  entity_id TEXT NOT NULL,        -- the state's entity ID
-  name TEXT NOT NULL,
-  name_key TEXT NOT NULL,         -- normalized for exact and prefix search
-  status TEXT,
-  type TEXT,
-  jurisdiction TEXT,              -- jurisdiction of formation
-  formed TEXT,                    -- YYYY-MM-DD
-  address1 TEXT, address2 TEXT, city TEXT, region TEXT, postal TEXT, country TEXT,
-  agent TEXT,                     -- registered agent: person or organization name
-  source_updated TEXT NOT NULL,   -- the dataset's own update time for this row
-  ein TEXT,                       -- nine digits, where the register prints it (Florida)
-  people TEXT,                    -- JSON [{ name, role }]: officers the register names (Florida)
-  home TEXT,                      -- two letters: the state an out-of-state registrant was formed in. Null when formed at home
-  PRIMARY KEY (state, entity_id)
-) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS entities_names ON entities (state, name_key);
-CREATE INDEX IF NOT EXISTS entities_homes ON entities (home, name_key) WHERE home IS NOT NULL;
-
+-- sos-lists: every list that is not a business register, with the sync positions, the filter counts and what stewards added.
 CREATE TABLE IF NOT EXISTS sync_state (
   state TEXT PRIMARY KEY,
   phase TEXT NOT NULL,            -- backfill | incremental
@@ -29,7 +9,6 @@ CREATE TABLE IF NOT EXISTS sync_state (
   last_run TEXT,
   last_error TEXT
 );
-
 -- IRS Exempt Organizations Business Master File, per synced state: the public source of nonprofit EINs.
 CREATE TABLE IF NOT EXISTS nonprofits (
   ein TEXT PRIMARY KEY,            -- nine digits
@@ -48,7 +27,6 @@ CREATE TABLE IF NOT EXISTS nonprofits (
   file_modified TEXT NOT NULL      -- Last-Modified of the IRS file this row came from
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS nonprofits_match ON nonprofits (state, match_key);
-
 -- GLEIF Registration Authorities List: the code for each authoritative registry worldwide (e.g. RA000599 is the
 -- Colorado Secretary of State). An organization's registration is referenced as authority code + local ID.
 CREATE TABLE IF NOT EXISTS registration_authorities (
@@ -62,7 +40,6 @@ CREATE TABLE IF NOT EXISTS registration_authorities (
   imported TEXT NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS registration_authorities_country ON registration_authorities (country_code);
-
 -- State charity registries, for states whose business register cannot be read automatically.
 CREATE TABLE IF NOT EXISTS charities (
   state TEXT NOT NULL,            -- the state whose registry lists it
@@ -83,7 +60,6 @@ CREATE TABLE IF NOT EXISTS charities (
 CREATE INDEX IF NOT EXISTS charities_match ON charities (state, match_key);
 CREATE INDEX IF NOT EXISTS charities_register ON charities (state, register_number);
 CREATE INDEX IF NOT EXISTS charities_ein ON charities (ein);
-
 -- Every nonprofit on a state's business register, for the states that publish theirs. Where the whole register is in
 -- entities, or an out-of-state registrant is, also_business says so and a search of every source shows it once.
 CREATE TABLE IF NOT EXISTS state_nonprofits (
@@ -105,7 +81,6 @@ CREATE TABLE IF NOT EXISTS state_nonprofits (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS state_nonprofits_match ON state_nonprofits (state, match_key);
 CREATE INDEX IF NOT EXISTS state_nonprofits_ein ON state_nonprofits (ein) WHERE ein IS NOT NULL;
-
 -- Places of worship, religious organizations and religious schools, from open map data and a federal school survey. Most
 -- congregations are on no state list: a church need not register, incorporate or apply to the IRS.
 CREATE TABLE IF NOT EXISTS faith_places (
@@ -120,7 +95,6 @@ CREATE TABLE IF NOT EXISTS faith_places (
   as_of TEXT NOT NULL, loaded TEXT NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS faith_places_match ON faith_places (state, match_key);
-
 -- Websites, by whose they are: "ein:<nine digits>", "charity:<state>:<number>" or a faith_places id.
 CREATE TABLE IF NOT EXISTS websites (
   owner TEXT NOT NULL,
@@ -130,10 +104,6 @@ CREATE TABLE IF NOT EXISTS websites (
   PRIMARY KEY (owner, domain)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS websites_domain ON websites (domain, owner);
-
--- Filters by legal form and standing, tax exemption and cause, and charity standing. Each index holds one filter
--- combination in name order, and `facets` says which combinations exist and how many records each has.
-CREATE INDEX IF NOT EXISTS entities_facets ON entities (state, type, status, name_key);
 CREATE INDEX IF NOT EXISTS nonprofits_kinds ON nonprofits (state, subsection, cause, faith, match_key);
 CREATE INDEX IF NOT EXISTS charities_kinds ON charities (state, status, may_solicit, cause, faith, match_key);
 CREATE INDEX IF NOT EXISTS state_nonprofits_kinds ON state_nonprofits (state, nature, status, cause, faith, also_business, match_key);
@@ -147,7 +117,6 @@ CREATE TABLE IF NOT EXISTS facets (
   counted TEXT NOT NULL,
   PRIMARY KEY (kind, state, a, b)
 ) WITHOUT ROWID;
-
 -- Organizations a workspace steward added by hand because no table here held them. Any country, or none.
 CREATE TABLE IF NOT EXISTS added_organizations (
   id TEXT PRIMARY KEY,
@@ -166,7 +135,6 @@ CREATE TABLE IF NOT EXISTS added_organizations (
   added_at TEXT NOT NULL
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS added_places ON added_organizations (country, region, name_key);
-
 -- Where each organization's newest e-filed Form 990 sits in the IRS's monthly archives, so one filing can be read by itself.
 CREATE TABLE IF NOT EXISTS filings (
   ein TEXT PRIMARY KEY, object_id TEXT NOT NULL, archive TEXT NOT NULL, start INTEGER NOT NULL, size INTEGER NOT NULL, form TEXT, period TEXT NOT NULL
@@ -177,7 +145,6 @@ CREATE TABLE IF NOT EXISTS audits (
 ) WITHOUT ROWID;
 -- What was collected about one organization when a steward opened its details. `data` is a Research (records.ts).
 CREATE TABLE IF NOT EXISTS research (owner TEXT PRIMARY KEY, name TEXT NOT NULL, data TEXT NOT NULL, collected TEXT NOT NULL) WITHOUT ROWID;
-
 -- Organizations whose tax exemption the IRS ended because they filed nothing for three years, and that have not got it
 -- back. Many have closed. The IRS does not say which, so they are never called dissolved.
 CREATE TABLE IF NOT EXISTS revocations (

@@ -4,6 +4,7 @@
 // scripts/load.ts loads it after each quarterly release.
 //
 // The files hold street addresses. They are not stored: only the city and state of the main office are kept.
+import type { Directory } from "../shards";
 import { readSync, saveSync, writeEntities } from "../store";
 import type { Entity } from "../types";
 import { day, get, inOrder, join } from "./read";
@@ -122,7 +123,7 @@ export const files: { state: string; url: string; read: (r: Row, at: string) => 
   { state: "OR", read: oregon, least: 40_000, url: portal("https://data.oregon.gov/resource/tckn-sxa6.csv", "registry_number,business_name,entity_type,jurisdiction,registry_date,city,state", "associated_name_type = 'PRINCIPAL PLACE OF BUSINESS' and jurisdiction is not null and jurisdiction != 'OR'") },
   { state: "CT", read: connecticut, least: 40_000, url: portal("https://data.ct.gov/resource/n7gp-d28j.csv", "accountnumber,name,business_type,status,date_registration,state_or_territory_formation,formation_place,billingcity,billingstate", "citizenship = 'Foreign'") },
 ];
-export async function syncFile(db: D1Database, file: (typeof files)[number], { fetcher = fetch as typeof fetch, now = () => new Date(), force = false } = {}) {
+export async function syncFile(db: Directory, file: (typeof files)[number], { fetcher = fetch as typeof fetch, now = () => new Date(), force = false } = {}) {
   const last = await readSync(db, file.state);
   if (!force && last?.last_run && !last.last_error && now().getTime() - Date.parse(last.last_run) < WEEK) return { state: file.state, skipped: "current" };
   const at = now().toISOString();
@@ -136,7 +137,7 @@ export async function syncFile(db: D1Database, file: (typeof files)[number], { f
   await flush();
   // A short file is a failed download. Keep what is held, and keep answering from it.
   if (rows < Math.max(file.least, (last?.rows_written ?? 0) * 0.8)) throw Error(`${file.state}: only ${rows} rows arrived`);
-  await db.prepare("DELETE FROM entities WHERE state = ? AND source_updated < ?").bind(file.state, at).run();
+  await db.business(file.state).prepare("DELETE FROM entities WHERE state = ? AND source_updated < ?").bind(file.state, at).run();
   await saveSync(db, { state: file.state, phase: "incremental", backfill_started: null, cursor_id: null, high_water: at, rows_written: rows, last_run: at, last_error: null });
   return { state: file.state, rows };
 }

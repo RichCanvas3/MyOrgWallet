@@ -1,5 +1,6 @@
 // Sync: a full backfill in entity ID order, then only the rows the state changed. Each run does a bounded amount
 // of work and saves its position after every page, so a cron can carry a multi-million-row backfill to completion.
+import type { Directory } from "./shards";
 import { readSync, saveSync, writeEntities, type SyncState } from "./store";
 import type { Entity, Source } from "./types";
 
@@ -8,7 +9,7 @@ export const pageSize = 5000;
 export type SyncResult = { state: string; phase: SyncState["phase"]; pages: number; rows: number; done: boolean };
 
 export async function syncSource(
-  db: D1Database,
+  db: Directory,
   source: Source,
   { maxPages = 10, deadline = Date.now() + 10 * 60_000, now = () => new Date() } = {},
 ): Promise<SyncResult> {

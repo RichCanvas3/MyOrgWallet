@@ -61,8 +61,23 @@ The filters are concept schemes (legal form, standing, tax exemption, cause, ask
 
 `npm run load -- alaska | iowa | outside | colorado | charities | irs` does a first, large load from this machine. D1 pauses for a few seconds during each batch.
 
+## Databases
+
+D1 holds at most 10 GB a database, so the directory is in several. `src/shards.ts` says which has what, and the type checker refuses code that passes a single database where a state decides.
+
+| Database | Binding | Holds |
+|---|---|---|
+| `sos-lists` | `LISTS` | Every list but the business registers, with the websites, filings, sync positions, filter counts and added organizations. They stay together because queries join them. |
+| `sos-mcp` | `DB` | Business registrations (`entities`) of every state without a database of its own. |
+
+To give a state its own database, before its register outgrows the shared one:
+
+1. `npx wrangler d1 create sos-business-tx --location wnam`, then run `schema-business.sql` on it.
+2. Bind it in `wrangler.toml` as `BUSINESS_TX`, and add `TX: "BUSINESS_TX"` to `own` in `src/shards.ts`.
+3. Load the state's register, deploy, then delete its rows from `sos-mcp`.
+
 ## Change it
 
-`npm test`, `npx tsc --noEmit`, then `npm run deploy`. Schema changes are the `migrations-*.sql` files, run once with `npx wrangler d1 execute sos-mcp --remote --file <file>`.
+`npm test`, `npx tsc --noEmit`, then `npm run deploy`. Schema changes are the files in `migrations/`, run once with `npx wrangler d1 execute <database> --remote --file <file>`. `schema-lists.sql` and `schema-business.sql` are the whole schema of each database.
 
 No street, email or home address from a state register or registry is stored or returned, except Colorado's principal address. `audits` and `research` hold work contacts that an organization published in a federal filing or on its website.

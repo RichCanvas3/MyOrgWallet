@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readPublicSource } from "../src/public-source";
+import type { Directory } from "../src/shards.ts";
 import { testDb } from "./d1.ts";
 import { colorado, coloradoEntity } from "../src/colorado.ts";
 import { matchKey, nameKey, nonprofitByEin } from "../src/store.ts";
@@ -86,9 +87,9 @@ const fakeQuery: Query = async (dataset, params) => {
   if (dataset === "mr4v-jz8u") return people.filter((p) => where.includes(p.entityid));
   return [];
 };
-const ctxFor = (db: D1Database, src: Source): Context => ({ db, sources: [src], query: fakeQuery });
+const ctxFor = (db: Directory, src: Source): Context => ({ db, sources: [src], query: fakeQuery });
 
-async function call(db: D1Database, src: Source, name: string, args: object) {
+async function call(db: Directory, src: Source, name: string, args: object) {
   const res = await mcpResponse(
     new Request("https://sos-lookup.test/mcp", {
       method: "POST",

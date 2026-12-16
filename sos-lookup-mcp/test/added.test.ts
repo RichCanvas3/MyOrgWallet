@@ -35,9 +35,9 @@ test("what the directory already holds is marked by number or EIN, and cannot be
   const db = testDb();
   await db.batch([
     db.prepare("INSERT INTO charities (state, charity_id, name, match_key, as_of, loaded) VALUES ('KS','21-1','Aspen','ASPEN','2026-12-14','2026-12-16')"),
-    db.prepare("INSERT INTO entities (state, entity_id, name, name_key, source_updated) VALUES ('CO','123','Aspen LLC','ASPEN LLC','2026-12-16')"),
     db.prepare("INSERT INTO nonprofits (ein, name, match_key, state, file_modified) VALUES ('840000001','Aspen Fund','ASPEN FUND','CO','Mon, 07 Dec 2026 05:12:13 GMT')"),
   ]);
+  await db.business("CO").prepare("INSERT INTO entities (state, entity_id, name, name_key, source_updated) VALUES ('CO','123','Aspen LLC','ASPEN LLC','2026-12-16')").run();
   const { candidates } = await browse(db, { name: "Aspen" });
   assert.deepEqual(candidates.map((c) => c.held), [true, true, true]);
   const bare = candidates.map(({ held: _, ...c }) => c), found = { ...bare[0]!, record: undefined, ref: null, ein: null };

@@ -1,4 +1,5 @@
 // Bounded reads and the small parsing helpers the state adapters share.
+import type { Directory } from "../shards";
 export type Outcome =
   | "ok" | "not_found_in_source" | "ambiguous_match" | "rate_limited" | "access_required" | "source_unavailable" | "parse_failed";
 export class Failed extends Error {
@@ -9,7 +10,7 @@ export const outcomeOf = (e: unknown): Outcome => (e instanceof Failed ? e.outco
 export interface ReadContext {
   fetch?: typeof fetch; socrataToken?: string; openCorporatesToken?: string; now?: () => Date;
   /** The D1 copy, for states that publish files. Absent in callers that only test live reads. */
-  db?: D1Database;
+  db?: Directory;
 }
 const agent = "Mozilla/5.0 (compatible; sos-lookup-mcp/2.0)";
 

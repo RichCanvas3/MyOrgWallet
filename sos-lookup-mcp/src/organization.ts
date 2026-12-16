@@ -2,6 +2,7 @@
 // identifiers, status and officers, with PROV-style evidence for every fact (what source, when, and how it was
 // matched). An organization is canonical; registrations and identifiers are facts about it, so one company with
 // several registrations stays one organization.
+import type { Directory } from "./shards";
 import { charitiesByEin, charitiesNamed, charityDetails, entityExtras, type Charity, type Query } from "./colorado-live";
 import { ABROAD, placeName } from "./countries";
 import { formatEin, irsFileOf } from "./irs";
@@ -19,7 +20,7 @@ import type { Candidate, Evidence, Identifier, Organization, Registration } from
 export type { Candidate, Evidence, Identifier, Organization, Registration } from "./records";
 
 export type Context = {
-  db: D1Database;
+  db: Directory;
   sources: Source[];
   query: Query;
   openCorporatesToken?: string;

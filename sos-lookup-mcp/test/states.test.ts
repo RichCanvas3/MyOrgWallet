@@ -237,7 +237,7 @@ test("an organization formed in one state and registered in another is found fro
 test("a lookup by name reads only the names that start with it, never a whole state", async () => {
   const db = testDb();
   for (const [index, column] of [["entities_names", "state"], ["entities_homes", "home"]] as const) {
-    const { results } = await db.prepare("EXPLAIN QUERY PLAN " + named(index, column)).bind("FL", "A", "A~", "FL", "THE A", "THE A~").all<{ detail: string }>();
+    const { results } = await db.business("FL").prepare("EXPLAIN QUERY PLAN " + named(index, column)).bind("FL", "A", "A~", "FL", "THE A", "THE A~").all<{ detail: string }>();
     const reads = results.map((r) => r.detail).filter((d) => /entities/.test(d));
     assert.equal(reads.length, 2);
     for (const d of reads) assert.match(d, new RegExp(`${index} \\(${column}=\\? AND name_key>\\? AND name_key<\\?\\)`));

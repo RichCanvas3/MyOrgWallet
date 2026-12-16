@@ -6,6 +6,13 @@ compatibility_date = "2026-06-01"
 workers_dev = false
 preview_urls = false
 
+# D1 holds 10 GB a database, so the directory is in two (src/shards.ts). This one has every list but the business registers.
+[[d1_databases]]
+binding = "LISTS"
+database_name = "sos-lists"
+database_id = "4c9fa336-35f2-4461-9d4f-374ed159f6e6"
+
+# Business registrations, for every state without a database of its own.
 [[d1_databases]]
 binding = "DB"
 # The database keeps the name it was created with; D1 databases cannot be renamed.

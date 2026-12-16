@@ -3,6 +3,7 @@
 // with the same EIN or name, then from the name itself, and each row says which.
 //
 // The files hold streets and the names of officers. Neither is stored.
+import type { Directory } from "../shards";
 import { causeOf, natureOf, traditionOf, type Nature } from "../classify";
 import { irsNature } from "../irs";
 import { matchKey, readSync, saveSync } from "../store";
@@ -21,7 +22,7 @@ export interface StateList {
   state: string; label: string; page: string; least: number;
   /** YYYY-MM-DD, for a file the state has stopped updating. It is loaded once, by hand. */
   asOf?: string;
-  rows: (from: { db: D1Database; fetcher: typeof fetch }) => AsyncIterable<StateNonprofit | null>;
+  rows: (from: { db: Directory; fetcher: typeof fetch }) => AsyncIterable<StateNonprofit | null>;
 }
 const t = (v?: string | null) => v?.replace(/\s+/g, " ").trim() || null;
 const numbered = (v?: string) => { const n = v?.trim() ?? ""; return /^[A-Za-z0-9-]{1,20}$/.test(n) ? n : null; };
@@ -139,11 +140,11 @@ const held: Record<string, string[]> = {
 /** States whose every nonprofit is also a row in `entities`. */
 export const heldWhole = Object.keys(held);
 type Entity = { entity_id: string; name: string; name_key: string; type: string; status: string | null; city: string | null; region: string | null; formed: string | null; home: string | null; ein: string | null };
-async function* fromRegister(db: D1Database, state: string) {
+async function* fromRegister(db: Directory, state: string) {
   for (const type of held[state]!) {
     const { results: statuses } = await db.prepare("SELECT b FROM facets WHERE kind = 'business' AND state = ? AND a = ?").bind(state, type).all<{ b: string }>();
     for (const { b: status } of statuses) for (let key = "", id = ""; ;) {
-      const { results } = await db.prepare(`SELECT entity_id, name, name_key, type, status, city, region, formed, home, ein FROM entities INDEXED BY entities_facets
+      const { results } = await db.business(state).prepare(`SELECT entity_id, name, name_key, type, status, city, region, formed, home, ein FROM entities INDEXED BY entities_facets
         WHERE state = ? AND type = ? AND status ${status ? "= ?" : "IS NULL"} AND (name_key, entity_id) > (?, ?) ORDER BY name_key, entity_id LIMIT 5000`).bind(state, type, ...(status ? [status] : []), key, id).all<Entity>();
       for (const e of results) yield { number: e.entity_id, name: e.name, ein: e.ein, type, status: e.status, city: e.city, region: e.region, formed: e.formed, home: e.home, also: true,
         ...(/^(CS|Religious Corporation)$/.test(type) && { nature: "religious" as const, cause: "X" }) } satisfies StateNonprofit;
@@ -195,7 +196,7 @@ const columns = "state, number, name, match_key, ein, type, status, nature, natu
 export const insertMany = (db: D1Database, table: string, names: string, rows: unknown[][]) =>
   db.prepare(`INSERT OR REPLACE INTO ${table} (${names}) SELECT ${names.split(",").map((_, i) => `value ->> ${i}`).join(", ")} FROM json_each(?)`).bind(JSON.stringify(rows));
 const WEEK = 6.5 * 86400_000;
-export async function syncStateList(db: D1Database, list: StateList, { fetcher = fetch as typeof fetch, now = () => new Date(), force = false, said = (_rows: number) => {} } = {}) {
+export async function syncStateList(db: Directory, list: StateList, { fetcher = fetch as typeof fetch, now = () => new Date(), force = false, said = (_rows: number) => {} } = {}) {
   const key = "NONPROFITS:" + list.state, last = await readSync(db, key);
   if (!force && (list.asOf || list.state === "FL")) return { state: key, skipped: "loaded by hand" };
   if (!force && last?.last_run && !last.last_error && now().getTime() - Date.parse(last.last_run) < WEEK) return { state: key, skipped: "current" };

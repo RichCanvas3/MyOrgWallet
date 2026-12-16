@@ -3,6 +3,7 @@
 // registries (states/charities.ts), the IRS exempt organizations files of all 50 states and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
+import { open } from "./shards";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { addOrganization, flagHeld, removeOrganization } from "./added";
 import { importAuthorities } from "./authorities";
@@ -22,6 +23,9 @@ import { registries, syncRegistry } from "./states/charities";
 import { syncSource } from "./sync";
 
 export interface Env {
+  /** Every list but the business registers (src/shards.ts). */
+  LISTS: D1Database;
+  /** Business registrations. */
   DB: D1Database;
   /** Optional Socrata app token: higher open-data rate limits. */
   SOCRATA_APP_TOKEN?: string;
@@ -34,7 +38,7 @@ export interface Env {
 
 const sources = (env: Env) => [colorado(env.SOCRATA_APP_TOKEN)];
 const context = (env: Env): Context => ({
-  db: env.DB,
+  db: open(env),
   sources: sources(env),
   query: socrata(env.SOCRATA_APP_TOKEN),
   openCorporatesToken: env.OPENCORPORATES_API_TOKEN,
@@ -46,10 +50,10 @@ const context = (env: Env): Context => ({
 // Named RPC entry point for the MyOrgWallet workspace. Never mounted on public /mcp.
 export class OrganizationDirectory extends WorkerEntrypoint<Env> {
   async browse(query: DirectoryQuery) {
-    return browse(this.env.DB, query).catch(directoryError);
+    return browse(open(this.env), query).catch(directoryError);
   }
   async filters(query: DirectoryQuery) {
-    return filterOptions(this.env.DB, query).catch(directoryError);
+    return filterOptions(open(this.env), query).catch(directoryError);
   }
   async profile(ref: string, name: string) {
     return profile(context(this.env), ref, name).catch(directoryError);
@@ -59,17 +63,17 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
     return researchStart(context(this.env), key, again).catch(directoryError);
   }
   async saveResearch(research: Research) {
-    return saveResearch(this.env.DB, research);
+    return saveResearch(open(this.env), research);
   }
   /** Marks the entries the directory already has. */
   async flag(entries: DirectoryEntry[]) {
-    return flagHeld(this.env.DB, entries);
+    return flagHeld(open(this.env), entries);
   }
   async add(organization: NewOrganization, by: string) {
-    return addOrganization(this.env.DB, organization, by).catch(directoryError);
+    return addOrganization(open(this.env), organization, by).catch(directoryError);
   }
   async remove(id: string) {
-    return removeOrganization(this.env.DB, id);
+    return removeOrganization(open(this.env), id);
   }
 }
 function directoryError(error: unknown) {
@@ -94,7 +98,7 @@ export default {
     if (pathname === "/health") {
       const states = await Promise.all(
         ["CO", "AK", "FL", "IA", "CHARITY:CA", "IRS:CO", "GLEIF:RA"].map(async (s) => {
-          const sync = await readSync(env.DB, s);
+          const sync = await readSync(open(env), s);
           return { source: s, phase: sync?.phase ?? "not started", lastRun: sync?.last_run ?? null };
         }),
       );
@@ -112,18 +116,18 @@ export default {
         // One register file a day, the first that is due. Together they would pass the time one run is allowed.
         for (const file of files) {
           let due = true;
-          await logged("Register file", env.DB, file.state, async () => { const r = await syncFile(env.DB, file); due = !("skipped" in r); return r; });
+          await logged("Register file", open(env), file.state, async () => { const r = await syncFile(open(env), file); due = !("skipped" in r); return r; });
           if (due) break;
         }
         for (const list of stateLists) {
           let due = true;
-          await logged("State nonprofits", env.DB, "NONPROFITS:" + list.state, async () => { const r = await syncStateList(env.DB, list); due = !("skipped" in r); return r; });
+          await logged("State nonprofits", open(env), "NONPROFITS:" + list.state, async () => { const r = await syncStateList(open(env), list); due = !("skipped" in r); return r; });
           if (due) break;
         }
-        for (const registry of registries) await logged("Charity registry", env.DB, "CHARITY:" + registry.state, () => syncRegistry(env.DB, registry));
-        await logged("IRS sync", env.DB, "IRS:CO", () => syncAllNonprofits(env.DB, until));
+        for (const registry of registries) await logged("Charity registry", open(env), "CHARITY:" + registry.state, () => syncRegistry(open(env), registry));
+        await logged("IRS sync", open(env), "IRS:CO", () => syncAllNonprofits(open(env), until));
         // Last, so the counts beside the admin directory's filters include whatever this run and the 09:00 run changed.
-        await logged("Filter counts", env.DB, "FACETS", () => countFacets(env.DB));
+        await logged("Filter counts", open(env), "FACETS", () => countFacets(open(env)));
       })());
       return;
     }
@@ -131,9 +135,9 @@ export default {
     ctx.waitUntil(
       (async () => {
         // The small weekly list first; then the Secretary of State pages for the rest of the run.
-        await logged("GLEIF authorities", env.DB, "GLEIF:RA", () => importAuthorities(env.DB));
+        await logged("GLEIF authorities", open(env), "GLEIF:RA", () => importAuthorities(open(env)));
         for (const source of sources(env))
-          await logged("SOS sync", env.DB, source.state, () => syncSource(env.DB, source, { maxPages: 20, deadline }));
+          await logged("SOS sync", open(env), source.state, () => syncSource(open(env), source, { maxPages: 20, deadline }));
       })(),
     );
   },
