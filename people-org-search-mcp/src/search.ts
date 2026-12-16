@@ -4,7 +4,7 @@
 //
 //   public records   the SOS Lookup MCP (IRS list by place and kind, Secretary of State register by name)
 //   the web          Brave Search first; Google Programmable Search when Brave is not configured, fails or finds nothing
-//   official pages   a page the caller names is read once, with no redirect followed
+//   official pages   a page the caller names is read once. A caller may ask for up to three redirects to public addresses to be followed
 export type Fetcher = { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
 export interface Deps {
   /** The SOS Lookup MCP, over a service binding. */
@@ -34,6 +34,8 @@ export interface SourceNote {
 type Kind = "organization" | "person" | "any";
 
 const words = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\p{Cc}/gu, " ").replace(/\s+/g, " ").trim().slice(0, max) : "");
+const ein = (v: string) => v.slice(0, 2) + "-" + v.slice(2);
+const org = (r: Record<string, unknown>) => ({ name: r.NAME, dba: null, city: r.CITY, state: r.STATE, ntee: r.NTEE_CD || null, subsection: r.SUBSECTION || null });
 const failure = (e: unknown) => (e instanceof Error ? e.message : String(e)).slice(0, 80);
 
 async function lookupTool(lookup: Fetcher, name: string, args: Record<string, unknown>) {
@@ -114,11 +116,23 @@ async function web(deps: Deps, q: string, max: number): Promise<{ note: SourceNo
 }
 
 type PageOutcome = "ok" | "not_found_in_source" | "rate_limited" | "access_required" | "source_unavailable" | "parse_failed";
-/** One official page, as its site serves it. https only, a public host name, no redirect followed, bounded size. */
-async function page(deps: Deps, url: string, limit: number): Promise<{ url: string; outcome: PageOutcome; body: string }> {
+/** One official page, as its site serves it. https only, a public host name at every step, bounded size. `url` is where it was read. */
+async function page(deps: Deps, asked: string, limit: number, whole: boolean, follow: boolean): Promise<{ url: string; outcome: PageOutcome; body: string; truncated?: boolean }> {
+  let url = asked;
   const failed = (outcome: PageOutcome) => ({ url, outcome, body: "" });
   try {
-    const res = await (deps.fetch ?? fetch)(url, { headers: { accept: "text/html" }, redirect: "manual", signal: AbortSignal.timeout(6000) });
+    const signal = AbortSignal.timeout(8000);
+    const open = () => (deps.fetch ?? fetch)(url, { headers: follow ? { accept: "text/html,application/xhtml+xml,application/xml;q=0.8", "user-agent": "Mozilla/5.0 (compatible; OrganizationResearch/1.0)" } : { accept: "text/html" }, redirect: "manual", signal });
+    let res = await open();
+    // Only a caller that asks is followed: one that trusts a page by its address must get that address or nothing.
+    // Sites move example.org to www.example.org. Each address is held to the same rules as the one the caller named.
+    for (let hop = 0; follow && hop < 3 && [301, 302, 303, 307, 308].includes(res.status); hop++) {
+      await res.body?.cancel();
+      const next = publicPage(URL.parse(res.headers.get("location") ?? "", url)?.href.replace(/^http:/, "https:"));
+      if (!next || next === url) return failed("parse_failed");
+      url = next;
+      res = await open();
+    }
     if (res.redirected || !res.ok || !res.body) {
       await res.body?.cancel();
       if (res.status === 404 || res.status === 410) return failed("not_found_in_source");
@@ -133,7 +147,9 @@ async function page(deps: Deps, url: string, limit: number): Promise<{ url: stri
       if (done) break;
       if ((size += value.byteLength) > limit) {
         await reader.cancel();
-        return failed("parse_failed");
+        if (whole) return failed("parse_failed");
+        // The caller reads the words, so the part that fits is still of use.
+        return { url, outcome: "ok", body: body + decoder.decode(value.subarray(0, value.byteLength - (size - limit))), truncated: true };
       }
       body += decoder.decode(value, { stream: true });
     }
@@ -194,12 +210,21 @@ export async function search(deps: Deps, input: unknown) {
   const notRecords = "not searched (the request is not for organizations)";
   const webQuery = !query && !city && !ntee ? ""
     : kind === "organization" && !operators ? [query || "nonprofit organizations", "nonprofit", city, state].filter(Boolean).join(" ") : query;
+  // Colorado is synced in full. Any other state, or none, is asked by name: no state is ever assumed.
+  const local = state === "CO", byName = query.length >= 3 ? undefined : "not searched (outside Colorado it needs a name)";
+  const national = async () => (await record("records.nonprofits", "IRS tax-exempt organizations", "organization.readPublicSource",
+    { source: "nonprofit-search", name: query.slice(0, 120), ...(state && { state }) }, "rows", records ? byName : notRecords))
+    .map((r) => ({ ...org(r), ref: "ein:" + ein(String(r.EIN)), ein: ein(String(r.EIN)) }))
+    .filter((r) => !city || String(r.city).toLowerCase() === city.toLowerCase()).slice(0, limit);
+  const register = async () => (await record("records.registrations", state ? "State business register" : "Secretary of State register", "organization.readPublicSource",
+    { source: "state-business-register", name: query.slice(0, 200), state }, "rows", !records ? notRecords : !state ? "not searched (it needs a state)" : query.length < 4 ? "not searched (it needs keywords from the name)" : undefined))
+    .map((r) => ({ ref: r.authority + ":" + r.number, name: r.name, entityType: r.type, status: r.status, city: r.city, state: r.state }));
   const [nonprofits, registrations, found, read] = await Promise.all([
-    record("records.nonprofits", "IRS tax-exempt organizations", "organization.findNonprofits",
-      { state: state || "CO", ...(city && { city }), ...(ntee && { ntee }), ...(query && { keyword: query.slice(0, 100) }), limit }, "organizations",
+    !local ? national() : record("records.nonprofits", "IRS tax-exempt organizations", "organization.findNonprofits",
+      { state, ...(city && { city }), ...(ntee && { ntee }), ...(query && { keyword: query.slice(0, 100) }), limit }, "organizations",
       records ? undefined : notRecords),
-    record("records.registrations", "Secretary of State register", "organization.search",
-      { name: query.slice(0, 200), jurisdiction: "US-" + (state || "CO"), limit: Math.min(limit, 50) }, "candidates",
+    !local ? register() : record("records.registrations", "Secretary of State register", "organization.search",
+      { name: query.slice(0, 200), jurisdiction: "US-CO", limit: Math.min(limit, 50) }, "candidates",
       !records ? notRecords : query.length >= 2 ? undefined : "not searched (it needs keywords from the name)"),
     (async () => {
       if (!webQuery) return skipped("web", "Web search", "not searched (no query)") as WebResult[];
@@ -211,7 +236,7 @@ export async function search(deps: Deps, input: unknown) {
     (async () => {
       if (!pages.length) return [];
       const bytes = Math.min(Math.max(Number(a.maxPageBytes) || 512 * 1024, 1024), 1024 * 1024);
-      const out = await Promise.all(pages.map((p) => page(deps, publicPage(p)!, bytes)));
+      const out = await Promise.all(pages.map((p) => page(deps, publicPage(p)!, bytes, a.partialPages !== true, a.followRedirects === true)));
       const ok = out.filter((p) => p.outcome === "ok").length;
       sources.push({ id: "pages", label: "Official pages", provider: "Official page", status: ok ? "ok" : "unavailable", detail: ok + " of " + out.length + " read" });
       return out;
@@ -235,12 +260,14 @@ export const tool = {
       query: { type: "string", maxLength: 240, description: "Words to look for: a name, keywords, or a web query." },
       kind: { type: "string", enum: ["organization", "person", "any"], description: "What is being looked for. Left out, it is inferred: a city or NTEE code means organizations." },
       city: { type: "string", maxLength: 80 },
-      state: { type: "string", description: "Two-letter state. Colorado is the synced register today." },
+      state: { type: "string", description: "Two-letter state. Left out, nonprofits are searched by name in every state." },
       ntee: { type: "string", maxLength: 4, description: "An NTEE major group letter or a longer code prefix: what the organization does." },
       limit: { type: "integer", minimum: 1, maximum: 100, default: 25, description: "Rows from each public record source." },
       max: { type: "integer", minimum: 1, maximum: 20, default: 8, description: "Web results." },
       web: { type: "boolean", default: true, description: "false: the web may not be searched for this request." },
-      pages: { type: "array", maxItems: 4, items: { type: "string" }, description: "Official https pages to read as served, with no redirect followed." },
+      pages: { type: "array", maxItems: 4, items: { type: "string" }, description: "Official https pages to read as served." },
+      followRedirects: { type: "boolean", default: false, description: "true: follow up to three redirects, each to a public https address. url says where the page was read." },
+      partialPages: { type: "boolean", default: false, description: "true: return the part of a long page that fits maxPageBytes." },
       maxPageBytes: { type: "integer", minimum: 1024, maximum: 1048576, default: 524288 },
     },
   },

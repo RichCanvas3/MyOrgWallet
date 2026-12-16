@@ -2,7 +2,7 @@
 // federal registries. Every tool is read-only; syncing runs only on the Worker's schedule.
 import { searchAuthorities } from "./authorities";
 import { findNonprofits } from "./store";
-import { readPublicSource } from "./public-source";
+import { PUBLIC_SOURCES, readPublicSource } from "./public-source";
 import {
   RefError,
   filingHistory,
@@ -79,9 +79,11 @@ const tools = [
   ),
   tool(
     "organization.readPublicSource",
-    "One exact read of a named public record source by a key the caller already holds. colorado-open-data: rows of a Colorado Secretary of State dataset (business register 4ykn-tg5h, charity disclosures 37wu-kn3g, charitable purpose 7jm9-f28m, reported officers mr4v-jz8u, transaction history casm-dbbj, trade names u7sb-g482) by select, where, order and limit. irs-exempt-organizations: the IRS Business Master File row for an EIN, or for a legal name and mailing city. propublica-nonprofit-explorer: the filing summary for an EIN. Returns the source's URL, when it was read and an outcome (ok, not_found_in_source, ambiguous_match, rate_limited, access_required, source_unavailable, parse_failed).",
+    "One exact read of a named public record source by a key the caller already holds. colorado-open-data: rows of a Colorado Secretary of State dataset (business register 4ykn-tg5h, charity disclosures 37wu-kn3g, charitable purpose 7jm9-f28m, reported officers mr4v-jz8u, transaction history casm-dbbj, trade names u7sb-g482) by select, where, order and limit. irs-exempt-organizations: the IRS Business Master File row for an EIN, or for a legal name and mailing city. propublica-nonprofit-explorer: the filing summary for an EIN, any state. nonprofit-search: IRS tax-exempt organizations in any state by name. irs-form-990: what the newest open Form 990 for an EIN says: mission, website, office phone, officers and programs. state-business-register: businesses with this legal name on the Connecticut, New York, Oregon, Pennsylvania or Texas register. Returns the source's URL, when it was read and an outcome (ok, not_found_in_source, ambiguous_match, rate_limited, access_required, source_unavailable, parse_failed).",
     {
-      source: { type: "string", enum: ["colorado-open-data", "irs-exempt-organizations", "propublica-nonprofit-explorer"] },
+      source: { type: "string", enum: PUBLIC_SOURCES },
+      state: { type: "string", description: "nonprofit-search (optional) and state-business-register: a two-letter state." },
+      number: { type: "string", description: "state-business-register: the registration number, in place of a name." },
       dataset: { type: "string", description: "colorado-open-data: the dataset ID." },
       select: { type: "string", description: "colorado-open-data: comma-separated columns." },
       where: { type: "string", description: "colorado-open-data: the SoQL filter." },
@@ -89,7 +91,7 @@ const tools = [
       limit: { type: "integer", minimum: 1, maximum: 2000, default: 2 },
       maxBytes: { type: "integer", minimum: 1000, maximum: 4000000, default: 250000 },
       ein: { type: "string", description: "Nine digits, with or without the hyphen." },
-      name: { type: "string", description: "irs-exempt-organizations: a legal name, with city, when no EIN is known." },
+      name: { type: "string", description: "A name: irs-exempt-organizations (with city), nonprofit-search or state-business-register." },
       city: { type: "string" },
     },
     ["source"],

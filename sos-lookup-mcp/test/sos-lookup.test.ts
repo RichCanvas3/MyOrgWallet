@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { readPublicSource } from "../src/public-source";
 import { testDb } from "./d1.ts";
 import { colorado, coloradoEntity } from "../src/colorado.ts";
 import { matchKey, nameKey, nonprofitByEin } from "../src/store.ts";
@@ -320,4 +321,38 @@ test("organization.readPublicSource reads only named sources and reports how eac
   const pp = (ein: string) => readPublicSource(ctx, { source: "propublica-nonprofit-explorer", ein });
   assert.equal((await pp("84-0000999")).outcome, "ok");
   assert.equal((await pp("84-0000222")).outcome, "not_found_in_source");
+});
+
+test("other states: nonprofits by name, a filed Form 990 and state business registers", async () => {
+  const asked: string[] = [];
+  const file = "https://gt990datalake-rawdata.s3.amazonaws.com/EfileData/XmlFiles/";
+  const xml = `<Return><TaxPeriodEndDt>2024-06-30</TaxPeriodEndDt><ReturnTypeCd>990</ReturnTypeCd><PreparerPersonGrp><PhoneNum>5550000000</PhoneNum></PreparerPersonGrp>
+    <Filer><EIN>030000001</EIN><BusinessName><BusinessNameLine1Txt>Lantern &amp; Harbor</BusinessNameLine1Txt></BusinessName><PhoneNum>4015550100</PhoneNum><USAddress><AddressLine1Txt>1 Elm St</AddressLine1Txt><CityNm>Providence</CityNm><StateAbbreviationCd>RI</StateAbbreviationCd></USAddress></Filer>
+    <WebsiteAddressTxt>LANTERN.ORG</WebsiteAddressTxt><MissionDesc>Safe harbor for children.</MissionDesc>
+    <Form990PartVIISectionAGrp><PersonNm>ANA REED</PersonNm><TitleTxt>EXECUTIVE DIRECTOR</TitleTxt><ReportableCompFromOrgAmt>90000</ReportableCompFromOrgAmt></Form990PartVIISectionAGrp></Return>`;
+  const ctx = { fetch: (async (url: RequestInfo | URL) => {
+    const u = decodeURIComponent(String(url)); asked.push(u);
+    if (u.includes("search.json")) return Response.json({ organizations: [{ ein: 30000001, name: "Lantern & Harbor", city: "Providence", state: "RI", ntee_code: "P30", subseccd: 3 }] });
+    // The newest return is a 990-T, which names nobody.
+    if (u.includes("efilexml")) return Response.json({ body: { results: [{ EIN: "030000001", FormType: "990", TaxPeriod: "2024-06-30", URL: file + "202400000000000001_public.xml" },
+      { EIN: "030000001", FormType: "990T", TaxPeriod: "2025-06-30", URL: file + "202500000000000001_public.xml" }, { EIN: "030000001", FormType: "990", TaxPeriod: "2026-06-30", URL: "https://elsewhere.example/x_public.xml" }] } });
+    if (u.startsWith(file)) return new Response(xml);
+    if (u.includes("xvd7-5r2c")) return Response.json([["Kush", "Treasurer"], ["Arter", "President"]].map(([last_name, party_type]) =>
+      ({ filing_number: "0001", business_name: "Lantern & Harbor, Inc.", city: "Erie", state: "PA", address_line1: "2 Oak St", first_name: "Jo", last_name, party_type })).concat([{ filing_number: "0002", business_name: "Lantern & Harbor Boats" } as never]));
+    return new Response("", { status: 500 });
+  }) as typeof fetch };
+  const read = (args: object) => readPublicSource(ctx, args as Record<string, unknown>) as Promise<any>;
+  assert.deepEqual((await read({ source: "nonprofit-search", name: "Lantern & Harbor" })).rows[0], { EIN: "030000001", NAME: "Lantern & Harbor", CITY: "Providence", STATE: "RI", NTEE_CD: "P30", SUBSECTION: "3" });
+  const filed = await read({ source: "irs-form-990", ein: "03-0000001" });
+  assert.equal(filed.url, file + "202400000000000001_public.xml");
+  assert.deepEqual(filed.record.people, [{ name: "ANA REED", role: "EXECUTIVE DIRECTOR", former: false }]);
+  assert.deepEqual([filed.record.name, filed.record.phone, filed.record.website], ["Lantern & Harbor", "4015550100", "LANTERN.ORG"]);
+  assert.doesNotMatch(JSON.stringify(filed), /90000|Elm St|5550000000/);
+  const pa = await read({ source: "state-business-register", state: "PA", name: "Lantern & Harbor" });
+  assert.equal(pa.rows.length, 1);
+  assert.deepEqual(pa.rows[0].people.map((p: any) => p.name + " " + p.role), ["Jo Kush Treasurer", "Jo Arter President"]);
+  assert.doesNotMatch(JSON.stringify(pa.rows), /Oak St/);
+  assert.equal((await read({ source: "state-business-register", state: "UT", name: "Lantern & Harbor" })).outcome, "unsupported_record_type");
+  assert.equal((await read({ source: "state-business-register", state: "NY", name: "Lantern & Harbor" })).outcome, "source_unavailable");
+  await assert.rejects(read({ source: "state-business-register", state: "PA", number: "1' OR '1'='1" }), /registration number/);
 });

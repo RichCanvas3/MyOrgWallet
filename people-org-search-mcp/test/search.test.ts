@@ -95,3 +95,32 @@ test("the tool is listed anywhere and called only over the service binding", asy
   assert.equal((await post(INTERNAL, call)).result.structuredContent.kind, "any");
   assert.equal((await post(INTERNAL, { method: "tools/call", params: { name: "web.search", arguments: {} } })).error.code, -32602);
 });
+
+test("no state is assumed, and other states are asked by name", async () => {
+  const calls: string[] = [];
+  const deps: Deps = { lookup: { async fetch(_u, init) {
+    const { name, arguments: a } = JSON.parse(String(init!.body)).params; calls.push(name + " " + a.source + " " + (a.state ?? "any"));
+    return Response.json({ result: { structuredContent: { rows: a.source === "nonprofit-search" ? [{ EIN: "030000001", NAME: "Lantern", CITY: "Providence", STATE: "RI" }] : [{ authority: "RA000628", number: "77", name: "Lantern" }] } } });
+  } } };
+  const any = await search(deps, { query: "Lantern", kind: "organization", web: false });
+  assert.deepEqual([calls, any.nonprofits[0]!.ein, any.nonprofits[0]!.state], [["organization.readPublicSource nonprofit-search any"], "03-0000001", "RI"]);
+  assert.equal((await search(deps, { query: "Lantern", state: "NY", kind: "organization", web: false })).registrations[0]!.ref, "RA000628:77");
+});
+
+test("a page that moved is followed to public addresses only, and a long page can be read in part", async () => {
+  const site = (async (url: RequestInfo | URL) => {
+    const u = String(url);
+    if (u === "https://lantern.org/") return new Response("", { status: 301, headers: { location: "http://www.lantern.org/" } });
+    if (u === "https://inside.org/") return new Response("", { status: 302, headers: { location: "https://10.0.0.1/" } });
+    if (u === "https://loop.org/") return new Response("", { status: 302, headers: { location: "/" } });
+    return new Response("x".repeat(3000));
+  }) as typeof fetch;
+  const read = async (url: string, more = {}) => (await search({ fetch: site }, { pages: [url], followRedirects: true, ...more })).pages[0]!;
+  assert.deepEqual([(await read("https://lantern.org/")).url, (await read("https://lantern.org/")).outcome], ["https://www.lantern.org/", "ok"]);
+  assert.equal((await read("https://lantern.org/", { followRedirects: false })).outcome, "parse_failed");
+  assert.equal((await read("https://inside.org/")).outcome, "parse_failed");
+  assert.equal((await read("https://loop.org/")).outcome, "parse_failed");
+  assert.equal((await read("https://www.lantern.org/", { maxPageBytes: 1024 })).outcome, "parse_failed");
+  const part = await read("https://www.lantern.org/", { maxPageBytes: 1024, partialPages: true });
+  assert.deepEqual([part.outcome, part.body.length, part.truncated], ["ok", 1024, true]);
+});
