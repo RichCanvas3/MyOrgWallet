@@ -107,18 +107,25 @@ export async function getEntity(db: D1Database, state: string, entityId: string)
     .first<Stored>();
 }
 
+/** Names that start with the key, with or without "THE". Two reads of one index: written as a single OR, SQLite reads
+ *  every row the state has, which for Florida is millions. */
+export const named = (index: "entities_names" | "entities_homes", column: "state" | "home") => {
+  const range = `SELECT * FROM entities INDEXED BY ${index} WHERE ${column} = ? AND name_key >= ? AND name_key < ?`;
+  return `SELECT * FROM (${range} UNION ALL ${range})`;
+};
+// Keys hold only A-Z, 0-9 and spaces, so "~" sorts after every key that starts with the query.
+const ranges = (within: string, key: string) => [within, key, key + "~", within, "THE " + key, "THE " + key + "~"];
+
 /** Exact name matches first, then names that start with the query; good standing before other statuses. */
 export async function searchEntities(db: D1Database, state: string, name: string, limit: number) {
   const key = nameKey(name);
   if (key.length < 2) return [];
   const { results } = await db
     .prepare(
-      `SELECT * FROM entities WHERE state = ? AND ((name_key >= ? AND name_key < ?) OR (name_key >= ? AND name_key < ?))
+      `${named("entities_names", "state")}
        ORDER BY (name_key IN (?, ?)) DESC, (status IN ('Good Standing', 'Active')) DESC, length(name_key), entity_id LIMIT ?`,
     )
-    // Keys hold only A-Z, 0-9 and spaces, so "~" sorts after every key that starts with the query. Names that
-    // begin with "THE" are found without it.
-    .bind(state, key, key + "~", "THE " + key, "THE " + key + "~", key, "THE " + key, limit)
+    .bind(...ranges(state, key), key, "THE " + key, limit)
     .all<Stored>();
   return results;
 }
@@ -128,8 +135,8 @@ export async function formedIn(db: D1Database, home: string, name: string, limit
   const key = nameKey(name);
   if (key.length < 4) return [];
   const { results } = await db
-    .prepare(`SELECT * FROM entities WHERE home = ? AND ((name_key >= ? AND name_key < ?) OR (name_key >= ? AND name_key < ?)) ORDER BY length(name_key), state, entity_id LIMIT ?`)
-    .bind(home, key, key + "~", "THE " + key, "THE " + key + "~", limit)
+    .prepare(`${named("entities_homes", "home")} ORDER BY length(name_key), state, entity_id LIMIT ?`)
+    .bind(...ranges(home, key), limit)
     .all<Stored>();
   return results;
 }

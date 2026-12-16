@@ -95,12 +95,15 @@ type Stored = { charity_id: string; name: string; ein: string | null; register_n
 export async function charitiesOf(db: D1Database, state: string, w: { name?: string; number?: string; eins?: string[] }): Promise<CharityRow[]> {
   const registry = registryOf(state);
   if (!registry) return [];
-  const where: string[] = [], args: string[] = [];
-  if (w.number) { where.push("(state = ? AND register_number = ?)"); args.push(state, w.number); }
-  else if (w.name) { where.push("(state = ? AND match_key = ?)"); args.push(state, matchKey(w.name)); }
-  for (const ein of w.eins ?? []) { where.push("(state = ? AND ein = ?)"); args.push(state, ein); }
-  if (!where.length) return [];
-  const { results } = await db.prepare(`SELECT * FROM charities WHERE ${where.join(" OR ")} LIMIT 25`).bind(...args).all<Stored>();
+  // One indexed read for each, in one request. As a single OR, SQLite reads the state's whole registry.
+  const by = (index: string, column: string, value: string) => db.prepare(`SELECT * FROM charities INDEXED BY ${index} WHERE state = ? AND ${column} = ? LIMIT 25`).bind(state, value);
+  const reads = [
+    ...(w.number ? [by("charities_register", "register_number", w.number)] : w.name ? [by("charities_match", "match_key", matchKey(w.name))] : []),
+    ...(w.eins ?? []).map((ein) => by("charities_ein", "ein", ein)),
+  ];
+  if (!reads.length) return [];
+  const found = new Map((await db.batch<Stored>(reads)).flatMap((r) => r.results).map((c) => [c.charity_id, c]));
+  const results = [...found.values()].slice(0, 25);
   return results.map((c) => ({ registry: registry.label, number: c.charity_id.includes(":") ? "" : c.charity_id, name: c.name, ein: c.ein ?? "", registerNumber: c.register_number ?? "", status: c.status ?? "",
     maySolicit: c.may_solicit === null ? null : !!c.may_solicit, city: c.city ?? "", state: c.region ?? "", asOf: c.as_of, url: registry.page }));
 }

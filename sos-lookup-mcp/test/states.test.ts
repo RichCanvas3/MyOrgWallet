@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mcpResponse } from "../src/mcp.ts";
-import { writeEntities } from "../src/store.ts";
+import { named, writeEntities } from "../src/store.ts";
 import { syncAllNonprofits } from "../src/irs.ts";
 import { registries, syncRegistry } from "../src/states/charities.ts";
 import { csv, florida, floridaRole, iowa, newYork, syncFile, files, zipStart } from "../src/states/files.ts";
@@ -232,4 +232,14 @@ test("an organization formed in one state and registered in another is found fro
   assert.deepEqual(a.rows, []);
   assert.deepEqual(a.registeredElsewhere.map((r) => [r.authority, r.number, r.formedIn]), [["RA000599", "19871234567", "DE"], ["RA000628", "3688831", "DE"]]);
   assert.deepEqual((await readRegister({ ...none, db }, "NV", { name: "Lantern House" })).registeredElsewhere, []);
+});
+
+test("a lookup by name reads only the names that start with it, never a whole state", async () => {
+  const db = testDb();
+  for (const [index, column] of [["entities_names", "state"], ["entities_homes", "home"]] as const) {
+    const { results } = await db.prepare("EXPLAIN QUERY PLAN " + named(index, column)).bind("FL", "A", "A~", "FL", "THE A", "THE A~").all<{ detail: string }>();
+    const reads = results.map((r) => r.detail).filter((d) => /entities/.test(d));
+    assert.equal(reads.length, 2);
+    for (const d of reads) assert.match(d, new RegExp(`${index} \\(${column}=\\? AND name_key>\\? AND name_key<\\?\\)`));
+  }
 });
