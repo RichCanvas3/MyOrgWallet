@@ -21,7 +21,7 @@ async function copied(ctx: ReadContext, info: RegisterInfo, w: Wanted): Promise<
   const sync = ctx.db && await readSync(ctx.db, info.state);
   if (!ctx.db || sync?.phase !== "incremental") throw new Failed("source_unavailable");
   const one = w.number ? await getEntity(ctx.db, info.state, w.number) : undefined;
-  const rows = w.number ? (one ? [one] : []) : await searchEntities(ctx.db, info.state, w.name!.replace(/^the\s+/i, ""), 50);
+  const rows = w.number ? (one ? [one] : []) : await searchEntities(ctx.db, info.state, bare(w.name!), 50);
   return { label: info.name + " " + info.office, url: info.page, ...(sync.high_water && { date: sync.high_water.slice(0, 10) }), rows: rows.map((r) => storedRow(info, r)) };
 }
 

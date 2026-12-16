@@ -125,6 +125,7 @@ test("a register file replaces what is held, and a short one changes nothing", a
   const a = await readRegister({ db }, "IA", { name: "Lantern 5" });
   assert.deepEqual([a.outcome, a.rows[0]!.number, a.rows[0]!.type, a.date], ["ok", "105", "REVISED DOMESTIC NON-PROFIT", "2026-12-09"]);
   assert.doesNotMatch(JSON.stringify(a), /SECRET/);
+  assert.equal((await readRegister({ db }, "IA", { name: "The Lantern 5, Inc." })).rows[0]!.number, "105"); // filed without the suffix
   assert.equal(iowa({ corp_number: "PK", legal_name: "x" }, "t"), null);
   assert.equal((await readRegister({ db }, "AK", { name: "Lantern 5" })).outcome, "source_unavailable"); // never loaded: not the same as not listed
 });
