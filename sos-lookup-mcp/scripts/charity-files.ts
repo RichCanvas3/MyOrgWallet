@@ -271,17 +271,45 @@ async function louisiana(path: string): Promise<Read> {
   }
   return read;
 }
+/** What the Attorney General's public filing search answered, one JSON record a line. It prints no town. */
+async function massachusetts(path: string): Promise<Read> {
+  const read: Read = { rows: [], skipped: [] }, asOf = fileDay(path);
+  for (const r of lines(path) as Record<string, string | boolean | undefined>[]) {
+    const id = t(r.AGO_Charity_Number__c), name = t(r.Organization_Name__c), said = t(r.Charity_Status__c), application = t(r.Application_Status__c), ein = t(r.Employer_Idendification_Number_EIN__c).replace(/\D/g, "");
+    // The office marks some records as not for the public, and closes those entered twice or refused.
+    if (r.Show_Record_to_Public__c !== true || application === "Rejected" || /^(Closed-Duplicate|Not a Charity)$/.test(said) || /REFER TO AG/i.test(name)) continue;
+    if (!/^\d+$/.test(id) || !name) { read.skipped.push(id + " | " + name); continue; }
+    // "In-Progress" is the office's word for nearly every charity it accepted, so whether it was accepted says more.
+    const status = said && said !== "In-Progress" ? said.replace("Deacivated", "deactivated") : application === "Accepted" ? "Registration accepted" : application;
+    read.rows.push({ state: "MA", id, name: inOrder(name), ein: /^\d{9}$/.test(ein) && !/^(\d)\1{8}$/.test(ein) ? ein : null, register: null, status: status || null, maySolicit: /^(Dissolved|Merged, Closed|Trust Terminated)$/.test(said) ? false : null, city: null, region: null, asOf });
+  }
+  return read;
+}
+/** What the state's charity search answered, one JSON record a line. Paid fundraisers are in the same search and are not charities. */
+async function washington(path: string): Promise<Read> {
+  const read: Read = { rows: [], skipped: [] }, asOf = fileDay(path);
+  for (const r of lines(path) as Record<string, string | null>[]) {
+    const id = t(r.id), name = t(r.name), ein = t(r.ein).replace(/\D/g, ""), ubi = t(r.ubi).replace(/\D/g, ""), status = t(r.status);
+    if (!/^(Charity|Trust)/i.test(t(r.type))) continue;
+    if (!/^\d+$/.test(id) || !name) { read.skipped.push(id + " | " + name); continue; }
+    read.rows.push({ state: "WA", id, name: inOrder(name), ein: /^\d{9}$/.test(ein) && !/^(\d)\1{8}$/.test(ein) ? ein : null, register: /^\d{9}$/.test(ubi) && !/^0+$/.test(ubi) ? ubi : null, status: status || null,
+      maySolicit: status === "Active" ? true : /^(Closed|Involuntarily Closed|Merged)$/.test(status) ? false : null, city: t(r.city) || null, region: region(r.state), asOf });
+  }
+  return read;
+}
 const fileDay = (path: string) => statSync(path).mtime.toISOString().slice(0, 10);
 
 export const charityFiles: Record<string, { read: (path: string) => Promise<Read>; least: number }> = {
   KS: { read: kansas, least: 5000 },
   KY: { read: kentucky, least: 5000 },
   LA: { read: louisiana, least: 300 },
+  MA: { read: massachusetts, least: 40000 },
   MD: { read: maryland, least: 15000 },
   MS: { read: mississippi, least: 10000 },
   ND: { read: northDakota, least: 200 },
   NH: { read: newHampshire, least: 10000 },
   OH: { read: ohio, least: 80000 },
   OR: { read: oregon, least: 20000 },
+  WA: { read: washington, least: 15000 },
   WV: { read: westVirginia, least: 8000 },
 };

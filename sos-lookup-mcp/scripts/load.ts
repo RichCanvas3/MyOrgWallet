@@ -3,7 +3,7 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MD|MS|ND|NH|OH|OR|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards <path> | revoked <data-download-revocation.txt> | filings | audits [general.csv] | counts
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MA|MD|MS|ND|NH|OH|OR|WA|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards <path> | revoked <data-download-revocation.txt> | filings | audits [general.csv] | counts
 // Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:

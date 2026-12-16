@@ -70,12 +70,14 @@ export const registries: Registry[] = [
   { state: "KS", label: "Kansas Attorney General, Charitable Organizations", page: "https://www.ag.ks.gov/divisions/public-protection/resources/registration-directory-for-charitable-organizations", lists: [] },
   { state: "KY", label: "Kentucky Attorney General, Charities", page: "https://www.ag.ky.gov/Resources/Consumer-Resources/charity/Documents/charity.pdf", lists: [] },
   { state: "LA", label: "Louisiana Department of Justice, Charities", page: "https://www.ag.louisiana.gov/Charity/Registration/Listing", lists: [] },
+  { state: "MA", label: "Massachusetts Attorney General, Public Charities", page: "https://masscharities.my.site.com/FilingSearch/s/", lists: [] },
   { state: "MD", label: "Maryland Secretary of State, Charities", page: "https://onestop.md.gov/list_views/62f3e1797f7e3200016a3dab", lists: [] },
   { state: "MS", label: "Mississippi Secretary of State, Report on Charitable Organizations", page: "https://www.sos.ms.gov/content/documents/sec_char/2025Charitable%20Giving%20Annual%20Report2%204.pdf", lists: [] },
   { state: "ND", label: "North Dakota Attorney General, Gaming Organizations", page: "https://attorneygeneral.nd.gov/gaming-licensees/", lists: [] },
   { state: "NH", label: "New Hampshire Department of Justice, Charitable Trusts Unit", page: "https://doj.nh.gov/charitable-trusts/registered-charities.htm", lists: [] },
   { state: "OH", label: "Ohio Attorney General, Charities", page: "https://charitable.ohioago.gov/Research-Charities/View-Charity-Annual-Report-Filings", lists: [] },
   { state: "OR", label: "Oregon Department of Justice, Charities", page: "https://justice.oregon.gov/charities", lists: [] },
+  { state: "WA", label: "Washington Secretary of State, Charities", page: "https://ccfs.sos.wa.gov/#/cftSearch", lists: [] },
   { state: "WV", label: "West Virginia Secretary of State, Charities", page: "https://erls.wvsos.gov/OnlineCharitiesSearch/Search", lists: [] },
 ];
 export const registryOf = (state: string) => registries.find((r) => r.state === state);

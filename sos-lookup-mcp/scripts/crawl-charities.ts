@@ -1,8 +1,11 @@
-// Reads two charity registries that publish a search and no file, a page at a time, for `npm run load -- charity-file`.
-// Both sites allow it: no robots.txt rule, sign-in, CAPTCHA or terms against it. It waits between pages, says what it is,
+// Reads three charity registries that publish a search and no file, a page at a time, for `npm run load -- charity-file`.
+// The sites allow it: no robots.txt rule, sign-in, CAPTCHA or terms against it. It waits between pages, says what it is,
 // and stops when a page does not come back.
 //
-//   npx tsx scripts/crawl-charities.ts MD|WV <out.jsonl>
+//   npx tsx scripts/crawl-charities.ts MD|WA|WV <out.jsonl>
+//
+// Massachusetts answers only its own page (https://masscharities.my.site.com/FilingSearch/s/), so its list is read with a
+// browser: one search for each common part of a name, one record of the answer on each line.
 import { appendFileSync, writeFileSync } from "node:fs";
 import { cells, cookies, plain, tableRows } from "../src/states/read";
 
@@ -47,6 +50,25 @@ async function westVirginia() {
     await wait(400);
   }
 }
-if (!out || (state !== "MD" && state !== "WV")) throw Error("Say which state and where to write: MD|WV <out.jsonl>");
+/** One county, then one state, at a time: the state asks for narrow searches. Officers and streets in the answer are not kept. */
+async function washington() {
+  const api = "https://ccfs-api.prod.sos.wa.gov/api/", seen = new Set<string>(), json = async <T>(path: string, init?: RequestInit) => (await ask(api + path, { ...init, headers: { accept: "application/json", "content-type": "application/x-www-form-urlencoded" } })).json() as Promise<T>;
+  type Found = { RegistrationNumber: string; EntityName: string; FEINNumber: string; UBINumber: string; BusinessType: string; Status: string; EntityMailingAddress?: { City?: string; State?: string }; Criteria?: { TotalRowCount?: number } };
+  const places = [["County", "LookUp/GetCFTLookUps?name=COUNTY"], ["State", "Lookup/GetLookUpData?name=STATE"]] as const;
+  for (const [field, list] of places) for (const place of await json<{ Key: string; Value: string }[]>(list)) {
+    for (let page = 1, total = 0; page === 1 || (page - 1) * 100 < total; page++) {
+      const found = await json<Found[]>("CFTPublicSearch/GetCFPublicSearchList", { method: "POST", body: new URLSearchParams({ Type: "RegistrationNumber", PageID: String(page), PageCount: "100", IsSearch: "true", "PrincipalAddress[ID]": "0", "PrincipalAddress[Country]": "USA", [`PrincipalAddress[${field}]`]: place.Key, SortBy: "RegistrationNumber", SortType: "ASC" }) });
+      if (!found.length) break;
+      total = Math.max(total, found[0]!.Criteria?.TotalRowCount ?? 0); // only the first page says
+      const fresh = found.filter((e) => !seen.has(e.RegistrationNumber));
+      for (const e of fresh) seen.add(e.RegistrationNumber);
+      keep(fresh.map((e) => ({ id: e.RegistrationNumber, name: e.EntityName, ein: e.FEINNumber, ubi: e.UBINumber, type: e.BusinessType, status: e.Status, city: e.EntityMailingAddress?.City, state: e.EntityMailingAddress?.State })));
+      await wait(1500);
+    }
+    console.log(place.Value + ": " + seen.size);
+  }
+}
+const readers: Record<string, () => Promise<void>> = { MD: maryland, WA: washington, WV: westVirginia };
+if (!out || !readers[state ?? ""]) throw Error("Say which state and where to write: MD|WA|WV <out.jsonl>");
 writeFileSync(out, "");
-await (state === "MD" ? maryland() : westVirginia());
+await readers[state!]!();

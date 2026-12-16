@@ -27,7 +27,7 @@ Out-of-state registrants name the state they were formed in. `entities.home` hol
 - **Ended exemptions** (`revocations`): organizations the IRS took off its list for filing nothing for three years. Some closed and some did not, so they are never called dissolved. Download and unzip https://apps.irs.gov/pub/epostcard/data-download-revocation.zip, then `npm run load -- revoked <txt>`.
 - **Places of worship and religious schools** (`faith_places`, `scripts/places.ts`): Overture Maps and the federal survey of private schools.
 - **Websites** (`websites`): from the IRS's 990-N list, charity registries, Overture Maps and what stewards' visits found. Searching by website puts its organizations first and hides nothing.
-- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA, CO and CT from their files; MN and SC live; KS, KY, LA, MD, MS, ND, NH, OH, OR and WV from files. Their status is standing to ask for donations, not whether the organization exists.
+- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA, CO and CT from their files; MN and SC live; KS, KY, LA, MA, MD, MS, ND, NH, OH, OR, WA and WV from files. Their status is standing to ask for donations, not whether the organization exists.
 
 ## Kind, cause and faith
 
@@ -39,7 +39,7 @@ The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC on
 
 **By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach. It is 1.8 GB and takes about two hours to download and load.
 
-**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|KY|LA|MD|MS|ND|NH|OH|OR|WV <path>` (`--check` only reads it). The sites of KS, KY, MS, NH and OR refuse automated requests, so nothing here fetches them. Maryland and West Virginia have a search and no file: `npx tsx scripts/crawl-charities.ts MD|WV <out>` reads them slowly. Louisiana's is its registry page saved as HTML. `scripts/charity-files.ts` has one reader for each state's file. KS, KY, MS, ND and NH print no EIN; OR does. ND is only the 300 or so nonprofits licensed for charitable gaming. MS prints no number either, so a charity's name and city stand in for one. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
+**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|KY|LA|MA|MD|MS|ND|NH|OH|OR|WA|WV <path>` (`--check` only reads it). The sites of KS, KY, MS, NH and OR refuse automated requests, so nothing here fetches them. Maryland and West Virginia have a search and no file: `npx tsx scripts/crawl-charities.ts MD|WV <out>` reads them slowly. Louisiana's is its registry page saved as HTML. `scripts/charity-files.ts` has one reader for each state's file. KS, KY, MS, ND and NH print no EIN; OR does. ND is only the 300 or so nonprofits licensed for charitable gaming. MS prints no number either, so a charity's name and city stand in for one. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
 
 **Now and then:** `npm run load -- nonprofits FL VA`, `faith <places.csv> <pss.csv>` (make the first with `scripts/overture-places.sql`), `websites postcards <990-N file>`, `filings` (monthly, when the IRS adds an archive) and `audits`.
 
