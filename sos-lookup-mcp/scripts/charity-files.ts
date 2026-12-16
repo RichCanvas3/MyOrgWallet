@@ -1,7 +1,7 @@
 // Charity lists a person downloaded from a state whose site refuses automated requests. Each state's file has its own
 // shape, so each has its own reader. Streets and postal codes in the files are dropped here.
 import { execFileSync } from "node:child_process";
-import { chmodSync, readFileSync } from "node:fs";
+import { chmodSync, readFileSync, statSync } from "node:fs";
 import sevenZip from "7zip-bin";
 import { irsFile } from "../src/irs";
 import { csv, text } from "../src/states/files";
@@ -9,7 +9,8 @@ import { matchKey } from "../src/store";
 import readXlsx from "read-excel-file/node";
 import { getDocumentProxy } from "unpdf";
 import type { Charity } from "../src/states/charities";
-import { inOrder } from "../src/states/read";
+import { cells, decode, inOrder, plain, tableRows } from "../src/states/read";
+import { usAreas } from "../src/countries";
 
 type Read = { rows: Charity[]; skipped: string[] };
 const t = (v: unknown) => String(v ?? "").replace(/\s+/g, " ").trim();
@@ -210,11 +211,77 @@ async function northDakota(path: string): Promise<Read> {
   return read;
 }
 
+const months = "January February March April May June July August September October November December".split(" ");
+/** The Attorney General's report on annual filings: every charitable trust and organization, with an EIN and a cause but no town. */
+async function ohio(path: string): Promise<Read> {
+  const table = await readXlsx(path) as unknown as unknown[][] | { data: unknown[][] }[], rows = (Array.isArray(table[0]) ? table : (table[0] as { data: unknown[][] }).data) as unknown[][];
+  const top = rows.findIndex((r) => t(r[0]) === "EIN"), made = /as of (\w+) (\d+), (\d{4})/.exec(rows.slice(0, top).flat().map(t).join(" "));
+  if (top < 0 || !made || !months.includes(made[1]!)) throw Error("The Ohio file's first rows have changed.");
+  const at = Object.fromEntries(["EIN", "Organization Name", "Purpose Category", "Registration Required, Not Required, or Exempt"].map((c) => [c, rows[top]!.map(t).indexOf(c)])), read: Read = { rows: [], skipped: [] };
+  if (Object.values(at).some((i) => i < 0)) throw Error("The Ohio file's columns have changed: " + rows[top]!.map(t).join(", "));
+  const asOf = day(made[3]!, months.indexOf(made[1]!) + 1, made[2]!.padStart(2, "0"));
+  for (const r of rows.slice(top + 1)) {
+    const ein = t(r[at.EIN!]).replace(/\D/g, ""), name = t(r[at["Organization Name"]!]), status = t(r[at["Registration Required, Not Required, or Exempt"]!]);
+    if (!r.some((c) => t(c))) continue;
+    if (!/^\d{9}$/.test(ein) || !name) { read.skipped.push(r.slice(0, 4).map(t).join(" | ")); continue; }
+    // Whether it must file says nothing about whether it may ask for donations.
+    read.rows.push({ state: "OH", id: "EIN:" + ein, name: inOrder(name), ein, register: null, status: status || null, maySolicit: status === "Dissolved" ? false : null, city: null, region: null, asOf, cause: /^([A-Y]) /.exec(t(r[at["Purpose Category"]!]))?.[1] ?? null });
+  }
+  return read;
+}
+const lines = (path: string) => readFileSync(path, "utf8").split("\n").filter(Boolean).map((l) => JSON.parse(l) as unknown);
+const places = Object.fromEntries(Object.entries(usAreas).map(([code, name]) => [name.toUpperCase(), code]));
+/** What scripts/crawl-charities.ts read from OneStop: one entry for each year a charity reported. The latest year is kept. */
+async function maryland(path: string): Promise<Read> {
+  const read: Read = { rows: [], skipped: [] }, newest = new Map<string, number>(), asOf = fileDay(path);
+  for (const e of lines(path) as { name: string; c: unknown[] }[]) {
+    const said = Object.fromEntries(e.c.flatMap((v) => [...String(v).matchAll(/<strong>([^<]+):<\/strong>\s*<var>([^<]*)<\/var>/g)].map((m) => [m[1]!.trim(), t(decode(m[2]!))])));
+    const id = said["Charity ID"] ?? "", name = t(e.name), status = said["Registration Status"] ?? "", year = Number(said["Year Represented"]) || 0, ein = (said["Charity EIN"] ?? "").replace(/\D/g, "");
+    if (!/^\d+$/.test(id) || !name) { read.skipped.push(id + " | " + name); continue; }
+    if ((newest.get(id) ?? -1) > year) continue;
+    newest.set(id, year);
+    // "4825 Cordell Avenue, Suite 204, Bethesda, Maryland, 20814": only the town and state are kept.
+    const address = (said["Charity Address"] ?? "").split(",").map(t), full = address.length >= 4;
+    read.rows.unshift({ state: "MD", id, name: inOrder(name), ein: /^\d{9}$/.test(ein) ? ein : null, register: null, status: status || null, maySolicit: status === "Current" ? true : null,
+      city: full ? address.at(-3) || null : null, region: full ? places[address.at(-2)!.toUpperCase()] ?? region(address.at(-2)) : null, asOf });
+  }
+  // The load keeps the first row it meets for a number, and newer years were put first.
+  return read;
+}
+/** What scripts/crawl-charities.ts read from the online charities search. Fundraising companies are in the same search and are not charities. */
+async function westVirginia(path: string): Promise<Read> {
+  const read: Read = { rows: [], skipped: [] }, asOf = fileDay(path);
+  for (const [id = "", name = "", address = "", kind, status = ""] of lines(path) as string[][]) {
+    if (kind !== "Charitable Organizations") continue;
+    if (!/^[A-Z]?\d+$/.test(id) || !t(name)) { read.skipped.push(id + " | " + name); continue; }
+    const parts = address.split(",").map(t), us = /^USA?$/.test(parts.at(-1) ?? "") && parts.length >= 4;
+    read.rows.push({ state: "WV", id, name: inOrder(t(name)), ein: null, register: null, status: status || null, maySolicit: /^(Active|Exempt)$/.test(status) ? true : /^(Closed|Canceled)$/.test(status) ? false : null, city: us ? parts.at(-4) || null : null, region: us ? region(parts.at(-3)) : null, asOf });
+  }
+  return read;
+}
+/** The registry's page of charities that use paid fundraisers, saved as HTML: a name and the date it is registered through. */
+async function louisiana(path: string): Promise<Read> {
+  const read: Read = { rows: [], skipped: [] }, asOf = fileDay(path);
+  for (const tr of tableRows(readFileSync(path, "utf8"))) {
+    const [name = "", through = ""] = cells(tr).map(plain), d = /^(\d+)\/(\d+)\/(\d{4})$/.exec(through);
+    if (!name) continue;
+    if (!d) { read.skipped.push(name); continue; }
+    const until = day(d[3]!, d[1]!, d[2]!.padStart(2, "0"));
+    read.rows.push({ state: "LA", id: "NAME:" + matchKey(name), name: inOrder(name), ein: null, register: null, status: "Registered through " + until, maySolicit: until >= asOf || null, city: null, region: null, asOf });
+  }
+  return read;
+}
+const fileDay = (path: string) => statSync(path).mtime.toISOString().slice(0, 10);
+
 export const charityFiles: Record<string, { read: (path: string) => Promise<Read>; least: number }> = {
   KS: { read: kansas, least: 5000 },
   KY: { read: kentucky, least: 5000 },
+  LA: { read: louisiana, least: 300 },
+  MD: { read: maryland, least: 15000 },
   MS: { read: mississippi, least: 10000 },
   ND: { read: northDakota, least: 200 },
   NH: { read: newHampshire, least: 10000 },
+  OH: { read: ohio, least: 80000 },
   OR: { read: oregon, least: 20000 },
+  WV: { read: westVirginia, least: 8000 },
 };

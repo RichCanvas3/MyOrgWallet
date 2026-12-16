@@ -26,6 +26,7 @@ type Query = {
   country?: string;
   source?: DirectorySource;
   name?: string;
+  website?: string;
   cursor?: string;
   filters?: DirectoryFilters;
 };
@@ -35,7 +36,11 @@ type Results = Partial<Pick<DirectoryPage, "next">> & {
   sources?: { source: string; status: string }[];
   otherRegistries?: { name: string; url: string; source?: string; scheme?: string; value?: string; registrationNumber?: string }[];
 };
-const sourceNames = { business: "Business registers", nonprofit: "IRS nonprofits", charity: "Charity registries", added: "Added organizations" };
+const sourceNames: Record<DirectorySource, string> = { business: "Business registers", state: "State nonprofits", nonprofit: "IRS nonprofits", charity: "Charity registries", faith: "Churches and faith places", added: "Added organizations" };
+const websiteMatches = { same: "Website match", similar: "Similar website", likely: "Name fits the website" };
+/** Says when a cause or kind is only a reading of the name. */
+const readAs = (value?: string | null, from?: string | null) => value && value + (from === "name" ? " (read from the name)" : from === "irs" ? " (IRS)" : "");
+const shortAddress = (url: string) => url.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "");
 type Found = { candidates: DirectoryEntry[]; searched: { web: boolean; note?: string } };
 /** One value for the location select: "US-CO" for a state, "CH" for a country, "" for everywhere. */
 const inPlace = (place: string) => place.startsWith("US-") ? { state: place.slice(3) } : { country: place || undefined };
@@ -68,6 +73,7 @@ function useAdminRequest<T extends Record<string, unknown>>(input: Record<string
 
 function identifier(row: DirectoryEntry) {
   if (row.record?.kind === "charity" && row.record.id && !row.record.id.includes(":")) return "Charity ID " + row.record.id;
+  if (row.record?.kind === "faith") return row.ein ? "EIN " + row.ein : "";
   if (row.ref?.startsWith("RA")) return "State ID " + row.ref.split(":")[1];
   if (row.ein) return "EIN " + row.ein;
   if (row.ref?.startsWith("lei:")) return "LEI " + row.ref.slice(4);
@@ -82,7 +88,9 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
   const [removing, setRemoving] = useState<"" | "busy" | "failed">("");
   const extra = [
     stored?.dba && "Also listed as " + stored.dba,
-    stored?.cause && "Cause: " + stored.cause,
+    stored?.nature && "Kind: " + readAs(stored.nature, stored.natureFrom),
+    stored?.cause && "Cause: " + readAs(stored.cause, stored.causeFrom),
+    stored?.faith && "Faith: " + stored.faith,
     stored?.ntee && "NTEE " + stored.ntee,
     stored?.ruling && "IRS ruling " + stored.ruling.replace(/^(\d{4})(\d{2})$/, "$1-$2"),
     stored?.maySolicit != null && (stored.maySolicit ? "May solicit donations" : "May not solicit donations"),
@@ -101,7 +109,7 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2} sx={{ overflowWrap: "anywhere" }}>
-          {(!data || stored?.kind === "charity" || stored?.kind === "nonprofit" || data.organization.legalName !== row.name) && (
+          {(!data || (stored && stored.kind !== "business") || data.organization.legalName !== row.name) && (
             <Box>
               <Typography variant="body2">
                 {[identifier(row), row.status, row.entityType, row.formed && (row.formed.length === 4 ? "Founded " + row.formed : row.formed), stored?.jurisdiction, row.address].filter(Boolean).join(" · ")}
@@ -113,7 +121,13 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
             </Box>
           )}
           {row.why && <Typography variant="body2">{row.why}</Typography>}
-          {row.website && <Typography variant="body2"><RegistryLink url={row.website}>{row.website}</RegistryLink></Typography>}
+          {row.website && (
+            <Box>
+              <Typography variant="subtitle2">Website</Typography>
+              <Typography variant="body2"><RegistryLink url={row.website}>{shortAddress(row.website)}</RegistryLink></Typography>
+              {(row.websiteMatch || row.websiteSource) && <Typography variant="caption" color="text.secondary">{[row.websiteMatch && websiteMatches[row.websiteMatch], row.websiteSource && "From " + row.websiteSource].filter(Boolean).join(" · ")}</Typography>}
+            </Box>
+          )}
           {!!row.sources?.length && (
             <Box>
               <Typography variant="subtitle2">Sources</Typography>
@@ -182,8 +196,14 @@ function ResultsList({ results, choose, add, empty }: { results: Results; choose
                 <Box component="span">
                   <Typography component="span" display="block" fontWeight={600} color="text.primary">{row.name}</Typography>
                   <Typography component="span" display="block" variant="body2" color="text.secondary">
-                    {[identifier(row), row.entityType, row.record?.cause, row.address].filter(Boolean).join(" · ")}
+                    {[identifier(row), row.entityType, row.record?.cause, row.record?.faith, row.address].filter(Boolean).join(" · ")}
                   </Typography>
+                  {(row.website || row.websiteMatch) && (
+                    <Typography component="span" variant="body2" color="text.secondary" sx={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 0.75 }}>
+                      {row.website && shortAddress(row.website)}
+                      {row.websiteMatch && <Chip component="span" size="small" color={row.websiteMatch === "same" ? "success" : "info"} variant="outlined" label={websiteMatches[row.websiteMatch]} sx={{ height: 20 }} />}
+                    </Typography>
+                  )}
                   <Typography component="span" variant="body2" color="text.secondary" sx={{ display: { md: "none" } }}>
                     {[registry, row.status].filter(Boolean).join(" · ")}
                   </Typography>
@@ -217,10 +237,10 @@ function ResultsList({ results, choose, add, empty }: { results: Results; choose
 }
 
 /** One select for each concept scheme in the MyOrgWallet ontology. Counts are what each choice would leave. */
-function Filters({ list, filters, choose }: { list?: FilterList; filters: DirectoryFilters; choose: (id: keyof DirectoryFilters, value: string, source: DirectorySource) => void }) {
+function Filters({ list, filters, choose }: { list?: FilterList; filters: DirectoryFilters; choose: (id: keyof DirectoryFilters, value: string, source?: DirectorySource) => void }) {
   if (!list?.groups.length) return null;
   return (
-    <Box role="group" aria-label="Filters" sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: `repeat(${Math.max(3, list.groups.length)}, minmax(0, 1fr))` } }}>
+    <Box role="group" aria-label="Filters" sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: `repeat(${Math.min(4, Math.max(3, list.groups.length))}, minmax(0, 1fr))` } }}>
       {list.groups.map((group) => (
         <TextField key={group.id} select size="small" label={group.label} value={filters[group.id] ?? "any"} title={group.note}
           slotProps={{ inputLabel: { shrink: true }, select: { MenuProps: { slotProps: { paper: { sx: { maxHeight: 420 } } } },
@@ -242,6 +262,7 @@ function Filters({ list, filters, choose }: { list?: FilterList; filters: Direct
 export function AdminOrganizations() {
   const [mode, setMode] = useState<Query["action"]>("browse");
   const [name, setName] = useState("");
+  const [website, setWebsite] = useState("");
   const [place, setPlace] = useState("");
   const [source, setSource] = useState<DirectorySource | "">("");
   const [filters, setFilters] = useState<DirectoryFilters>({});
@@ -276,19 +297,21 @@ export function AdminOrganizations() {
   const found = useAdminRequest<Found>(wide);
   const register = state && registers[state];
   const min = minimumLength(mode, state);
-  const valid = name.trim().length >= min || (browse && !name.trim());
-  const submit = (action: Query["action"], where: string, filter: DirectorySource | "", term: string, chosen: DirectoryFilters = filters) => {
+  const siteValid = !website.trim() || website.trim().length >= 3;
+  const valid = (name.trim().length >= min || (browse && !name.trim())) && (!browse || siteValid);
+  const submit = (action: Query["action"], where: string, filter: DirectorySource | "", term: string, chosen: DirectoryFilters = filters, site = website) => {
     setPrevious([]); setNotice("");
     const trimmed = term.trim(), region = inPlace(where);
     setQuery((action === "search" || trimmed) && trimmed.length < minimumLength(action, region.state ?? "") ? null : {
       action, ...region, name: trimmed || undefined, source: filter || undefined,
+      ...(action === "browse" && site.trim() && { website: site.trim() }),
       ...(action === "browse" && Object.values(chosen).some(Boolean) && { filters: chosen }),
     });
   };
-  // A filter belongs to one kind of record, so choosing one also chooses that source.
-  const filterBy = (id: keyof DirectoryFilters, value: string, from: DirectorySource) => {
+  // A filter only one kind of record has also chooses that source. One that several have, such as cause or faith, reads them all.
+  const filterBy = (id: keyof DirectoryFilters, value: string, from?: DirectorySource) => {
     const { [id]: _was, ...rest } = filters, next = value ? { ...rest, [id]: value } : rest;
-    const kind = value ? from : source;
+    const kind = (value && from) || source;
     setFilters(next); setSource(kind);
     submit("browse", place, kind, name, next);
   };
@@ -324,11 +347,13 @@ export function AdminOrganizations() {
           onSubmit={(e) => { e.preventDefault(); if (valid) submit(mode, place, source, name); }}>
           <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: {
             xs: "minmax(0, 1fr) minmax(0, 1fr)",
-            md: browse ? "minmax(0, 1fr) 185px 195px auto" : "minmax(0, 1fr) 220px auto",
+            md: browse ? "minmax(0, 1.3fr) minmax(0, 1fr) 180px 195px auto" : "minmax(0, 1fr) 220px auto",
           } }}>
             <TextField label="Organization name" size="small" type="search" value={name}
               onChange={(e) => setName(e.target.value)} sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }}
               slotProps={{ htmlInput: { maxLength: 200 }, input: { startAdornment: <InputAdornment position="start"><Search /></InputAdornment> } }} />
+            {browse && <TextField label="Website" size="small" type="search" value={website} onChange={(e) => setWebsite(e.target.value)} sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }}
+              placeholder="example.org" slotProps={{ htmlInput: { maxLength: 200, inputMode: "url", autoCapitalize: "none" } }} />}
             <TextField select label={browse ? "State or country" : "State"} size="small" value={place || "all"}
               slotProps={{ select: { renderValue: (value) => placeLabel(value === "all" ? "" : value as string), MenuProps: { slotProps: { paper: { sx: { maxHeight: 480 } } } } } }} onChange={(e) => {
               const where = e.target.value === "all" ? "" : e.target.value, abroad = !!inPlace(where).country;
@@ -369,7 +394,7 @@ export function AdminOrganizations() {
                 <RegistryLink url={register.page}>Open the {register.name} register</RegistryLink>
               </>}
           </Typography>
-          {!valid && <Typography variant="body2" color="text.secondary">Enter at least {min} characters to search.</Typography>}
+          {!valid && <Typography variant="body2" color="text.secondary">{browse && !siteValid ? "Enter at least 3 characters of the website." : `Enter at least ${min} characters to search.`}</Typography>}
         </Stack>
         {notice && <Alert severity="success" onClose={() => setNotice("")}>{notice}</Alert>}
         {loading && <LinearProgress aria-label="Loading organizations" />}
@@ -383,14 +408,17 @@ export function AdminOrganizations() {
                 {browse && !query?.name && options.data && " of " + amount(options.data.total)}
                 {browse && " · Page " + (previous.length + 1)}
               </Typography>
-              {(query?.name || (browse && (source || place || filtered))) && (
+              {(query?.name || query?.website || (browse && (source || place || filtered))) && (
                 <Button size="small" onClick={() => {
-                  setName(""); setSource(""); setFilters({});
+                  setName(""); setWebsite(""); setSource(""); setFilters({});
                   if (browse) setPlace("");
-                  submit(mode, browse ? "" : place, "", "", {});
+                  submit(mode, browse ? "" : place, "", "", {}, "");
                 }}>Clear</Button>
               )}
             </Stack>
+            {query?.website && !query.cursor && <Typography variant="body2" color="text.secondary" sx={{ px: { xs: 2, md: 3 }, pb: 1.25 }}>
+              {data.candidates.some((c) => c.websiteMatch) ? "Organizations that match the website come first. The rest of the list follows." : "No organization here has this website. The list is as it would be without it."}
+            </Typography>}
             <ResultsList results={data} choose={setSelected} add={setAdding}
               empty={wider ? "Not in the registries searched." : "No matching records. Try a shorter name, another place or fewer filters."} />
             {canWiden && !wider && (

@@ -2,8 +2,9 @@ import { Failure, home } from "./authority";
 import { organizationTool, type Fetcher } from "./sos-lookup";
 import { schemes } from "../../sos-lookup-mcp/src/concepts";
 import { findOrganization, type FindEnv } from "./find";
+import { likelyOwners } from "./website";
 import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
-import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, FilterList, NewOrganization, Profile } from "../../sos-lookup-mcp/src/records";
+import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectoryQuery, type DirectorySource, type FilterList, type NewOrganization, type Profile } from "../../sos-lookup-mcp/src/records";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 
 type Person = { address: string; token: string };
@@ -79,6 +80,9 @@ function newOrganization(value: unknown): NewOrganization {
   };
 }
 
+const sourceKinds: Record<DirectorySource, true> = { business: true, nonprofit: true, charity: true, state: true, faith: true, added: true };
+const isSource = (value: unknown): value is DirectorySource => typeof value === "string" && Object.hasOwn(sourceKinds, value);
+
 function chosenFilters(value: unknown): DirectoryFilters | undefined {
   if (value === undefined) return undefined;
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Failure(400, "Choose filters from the lists.");
@@ -127,7 +131,7 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
     request = env.SOS_DIRECTORY.remove(id);
   } else if (input.action === "browse" || input.action === "filters") {
     const source = input.source;
-    if (source !== undefined && source !== "business" && source !== "nonprofit" && source !== "charity" && source !== "added")
+    if (source !== undefined && !isSource(source))
       throw new Failure(400, "Choose a directory source.");
     const query: DirectoryQuery = {
       source,
@@ -136,7 +140,17 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
       name: input.name === undefined ? undefined : field(input.name, "a name", 200, 2),
       cursor: input.cursor === undefined ? undefined : field(input.cursor, "a page reference", 2048),
       filters: chosenFilters(input.filters),
+      ...(input.website !== undefined && { website: field(input.website, "a website", 200, 3) }),
     };
+    if (input.action === "browse" && query.website && !query.cursor) {
+      const page = await env.SOS_DIRECTORY.browse(query).catch(() => { throw new Failure(503, "The SOS directory is unavailable. Try again."); });
+      if ("error" in page) throw new Failure(400, page.error);
+      if (page.candidates.some((c) => c.websiteMatch === "same")) return page;
+      // No record has this website. Names that fit it go above the list, under any website that starts the same way.
+      const likely = await likelyOwners(env, query.website, query.state && usAreas[query.state], async (name) => { const found = await env.SOS_DIRECTORY.browse({ ...query, name }); return "error" in found ? [] : found.candidates; });
+      const keys = new Set(likely.map(entryKey)), rest = page.candidates.filter((c) => !keys.has(entryKey(c)));
+      return { ...page, candidates: [...rest.filter((c) => c.websiteMatch), ...likely, ...rest.filter((c) => !c.websiteMatch)] };
+    }
     request = input.action === "filters" ? env.SOS_DIRECTORY.filters(query) : env.SOS_DIRECTORY.browse(query);
   } else {
     throw new Failure(400, "Choose a directory action.");
