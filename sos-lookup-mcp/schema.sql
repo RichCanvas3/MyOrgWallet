@@ -13,9 +13,11 @@ CREATE TABLE IF NOT EXISTS entities (
   source_updated TEXT NOT NULL,   -- the dataset's own update time for this row
   ein TEXT,                       -- nine digits, where the register prints it (Florida)
   people TEXT,                    -- JSON [{ name, role }]: officers the register names (Florida)
+  home TEXT,                      -- two letters: the state an out-of-state registrant was formed in. Null when formed at home
   PRIMARY KEY (state, entity_id)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS entities_name ON entities (state, name_key);
+CREATE INDEX IF NOT EXISTS entities_home ON entities (home, name_key) WHERE home IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sync_state (
   state TEXT PRIMARY KEY,

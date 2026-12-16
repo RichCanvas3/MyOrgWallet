@@ -1,5 +1,5 @@
 // States that publish their register as a file: Alaska (a daily CSV), Iowa (a zipped CSV) and Florida (a quarterly
-// fixed-width file of active nonprofit corporations). Rows go into the same D1 table as Colorado. Alaska and Iowa are
+// fixed-width file of every corporation and LLC). Rows go into the same D1 table as Colorado. Alaska and Iowa are
 // pulled by this Worker once a week. Florida is on an SFTP server, which a Worker cannot reach, so
 // scripts/load.ts loads it after each quarterly release.
 //
@@ -58,18 +58,24 @@ export function floridaRole(code: string) {
   const read = parts.map((p) => titles[p]);
   return read.length && read.every(Boolean) ? [...new Set(read)].join(", ") : "Officer or director";
 }
-/** One 1,440-character record of npcordata, laid out as the state's corporate file definition says. */
+/** The state's filing types. A type not listed here is kept as the state codes it. */
+const floridaKinds: Record<string, string> = { DOMP: "Profit corporation", DOMNP: "Nonprofit corporation", FORP: "Foreign profit corporation", FORNP: "Foreign nonprofit corporation", FLAL: "Limited liability company", FORL: "Foreign limited liability company",
+  DOMLP: "Limited partnership", FORLP: "Foreign limited partnership", NPREG: "Nonprofit registration", TRUST: "Declaration of trust", AGENT: "Agent designation" };
+const nonprofitKinds = new Set(["DOMNP", "FORNP", "NPREG"]);
+/** One 1,440-character record of cordata or npcordata, laid out as the state's corporate file definition says. */
 export function florida(line: string, at: string): Entity | null {
   const f = (from: number, to: number) => line.slice(from - 1, to).trim();
   const id = f(1, 12), name = f(13, 204), kind = f(206, 220);
-  if (line.length < 1400 || !/^[A-Z0-9]{5,12}$/.test(id) || !name) return null;
+  // An agent designation names an agent for service. It is not an organization.
+  if (line.length < 1400 || !/^[A-Z0-9]{5,12}$/.test(id) || !name || kind === "AGENT") return null;
+  // Officers are kept for nonprofits, whose people this service is asked about. A company's owners are not.
   const people: { name: string; role: string }[] = [];
-  for (let o = 669; o < 669 + 6 * 128; o += 128) {
+  if (nonprofitKinds.has(kind)) for (let o = 669; o < 669 + 6 * 128; o += 128) {
     const middle = f(o + 39, o + 46), who = join(f(o + 25, o + 38), middle.length === 1 ? middle : "", f(o + 5, o + 24));
     if (f(o + 4, o + 4) === "P" && who.includes(" ")) people.push({ name: who, role: floridaRole(f(o, o + 3)) });
   }
   const ein = f(481, 494).replace(/\D/g, "");
-  return { ...blank, state: "FL", entityId: id, name: inOrder(name), status: f(205, 205) === "A" ? "Active" : "Inactive", type: kind === "DOMNP" ? "Nonprofit corporation" : kind === "FORNP" ? "Foreign nonprofit corporation" : "Nonprofit registration",
+  return { ...blank, state: "FL", entityId: id, name: inOrder(name), status: f(205, 205) === "A" ? "Active" : "Inactive", type: floridaKinds[kind] ?? or(kind),
     jurisdiction: or(f(504, 505)), formed: day(f(473, 480)) || null, city: or(f(305, 332)), region: or(f(333, 334)), agent: or(f(545, 586).replace(/\s+/g, " ")),
     sourceUpdated: at, ein: /^\d{9}$/.test(ein) && !/^(\d)\1{8}$/.test(ein) ? ein : null, people };
 }
@@ -99,10 +105,22 @@ export function zipStart(b: Uint8Array) {
   return 30 + v.getUint16(26, true) + v.getUint16(28, true);
 }
 
+// New York, Oregon and Connecticut answer live. Only their out-of-state registrants are copied, so that a lookup in the
+// state where one was formed finds it. These rows are not the register: live.ts and socrata.ts still answer for the state.
+const outside = (state: string, id?: string, name?: string, rest: Partial<Entity> = {}, at = ""): Entity | null =>
+  /^[A-Za-z0-9-]{1,20}$/.test(id?.trim() ?? "") && name?.trim() ? { ...blank, state, entityId: id!.trim(), name: inOrder(name), status: "Active", type: null, jurisdiction: null, formed: null, city: null, region: null, agent: null, ...rest, sourceUpdated: at } : null;
+export const newYork = (r: Row, at: string) => outside("NY", r.dos_id, r.current_entity_name, { type: or(r.entity_type), jurisdiction: or(r.jurisdiction), formed: day(r.initial_dos_filing_date) || null, city: or(r.location_city), region: or(r.location_state) }, at);
+export const oregon = (r: Row, at: string) => outside("OR", r.registry_number, r.business_name, { type: or(r.entity_type), jurisdiction: or(r.jurisdiction), formed: day(r.registry_date) || null, city: or(r.city), region: or(r.state) }, at);
+export const connecticut = (r: Row, at: string) => outside("CT", r.accountnumber, r.name, { status: or(r.status), type: or(r.business_type), jurisdiction: or(r.state_or_territory_formation) ?? or(r.formation_place), formed: day(r.date_registration) || null, city: or(r.billingcity), region: or(r.billingstate) }, at);
+const portal = (url: string, select: string, where: string) => url + "?" + new URLSearchParams({ $select: select, $where: where, $limit: "3000000" });
+
 const WEEK = 6.5 * 86400_000;
-export const files = [
+export const files: { state: string; url: string; read: (r: Row, at: string) => Entity | null; least: number; zip?: boolean }[] = [
   { state: "AK", url: "https://www.commerce.alaska.gov/cbp/DBDownloads/CorporationsDownload.CSV", read: alaska, least: 50_000 },
   { state: "IA", url: "https://idh-be.iowa.gov/api/v1/datasets/554/rows.csv", read: iowa, zip: true, least: 200_000 },
+  { state: "NY", read: newYork, least: 250_000, url: portal("https://data.ny.gov/resource/n9v6-gdp6.csv", "dos_id,current_entity_name,entity_type,jurisdiction,initial_dos_filing_date,location_city,location_state", "jurisdiction is not null and jurisdiction != 'New York'") },
+  { state: "OR", read: oregon, least: 40_000, url: portal("https://data.oregon.gov/resource/tckn-sxa6.csv", "registry_number,business_name,entity_type,jurisdiction,registry_date,city,state", "associated_name_type = 'PRINCIPAL PLACE OF BUSINESS' and jurisdiction is not null and jurisdiction != 'OR'") },
+  { state: "CT", read: connecticut, least: 40_000, url: portal("https://data.ct.gov/resource/n7gp-d28j.csv", "accountnumber,name,business_type,status,date_registration,state_or_territory_formation,formation_place,billingcity,billingstate", "citizenship = 'Foreign'") },
 ];
 export async function syncFile(db: D1Database, file: (typeof files)[number], { fetcher = fetch as typeof fetch, now = () => new Date(), force = false } = {}) {
   const last = await readSync(db, file.state);

@@ -4,10 +4,10 @@ import { mcpResponse } from "../src/mcp.ts";
 import { writeEntities } from "../src/store.ts";
 import { syncAllNonprofits } from "../src/irs.ts";
 import { registries, syncRegistry } from "../src/states/charities.ts";
-import { csv, florida, floridaRole, iowa, syncFile, files, zipStart } from "../src/states/files.ts";
+import { csv, florida, floridaRole, iowa, newYork, syncFile, files, zipStart } from "../src/states/files.ts";
 import { liveCharities } from "../src/states/charity-search.ts";
 import { readRegister } from "../src/states/index.ts";
-import { byAuthority, registers } from "../src/states/registers.ts";
+import { byAuthority, homeOf, registers, stateCode } from "../src/states/registers.ts";
 import { day } from "../src/states/read.ts";
 import { testDb } from "./d1.ts";
 
@@ -218,4 +218,18 @@ test("live charity registries: the entry of that name, its own words for standin
   // A registry that is down leaves the register's own answer as it was.
   const down = await readRegister(transport((url) => url.includes("gleif") ? Response.json({ data: [] }) : new Response("", { status: 503 })), "OH", { name: "Lantern House" });
   assert.deepEqual([down.outcome, down.charities, down.unread], ["access_required", [], ["charities"]]);
+});
+
+test("an organization formed in one state and registered in another is found from its home state, as the other state's record", async () => {
+  assert.deepEqual(["DE", "Delaware", "State of Delaware", "WASHINGTON STATE", "NEW YORK", "DC", "Canada", "CANADA", "", null].map(stateCode), ["DE", "DE", "DE", "WA", "NY", null, null, null, null, null]);
+  assert.equal(homeOf({ state: "CO", jurisdiction: "Colorado" }), null);
+  const db = testDb(), at = "2026-12-16T00:00:00.000Z", base = { address1: null, address2: null, city: "Denver", region: "CO", postal: null, country: null, agent: null, formed: "2001-02-03", type: "FLLC", sourceUpdated: at };
+  await writeEntities(db, [{ ...base, state: "CO", entityId: "19871234567", name: "Lantern House LLC", status: "Good Standing", jurisdiction: "DELAWARE" }, { ...base, state: "CO", entityId: "2", name: "Lantern House LLC", status: "Good Standing", jurisdiction: "CO" },
+    { ...base, state: "CO", entityId: "3", name: "Lantern House North LLC", status: "Good Standing", jurisdiction: "DE" }, newYork({ dos_id: "3688831", current_entity_name: "LANTERN HOUSE, LLC", jurisdiction: "Delaware", location_city: "ALBANY", location_state: "NY" }, at)!]);
+  const none = transport(() => Response.json({ data: [] }));
+  const a = await readRegister({ ...none, db }, "DE", { name: "The Lantern House LLC" });
+  assert.equal(a.outcome, "access_required"); // another state's record is not Delaware's answer
+  assert.deepEqual(a.rows, []);
+  assert.deepEqual(a.registeredElsewhere.map((r) => [r.authority, r.number, r.formedIn]), [["RA000599", "19871234567", "DE"], ["RA000628", "3688831", "DE"]]);
+  assert.deepEqual((await readRegister({ ...none, db }, "NV", { name: "Lantern House" })).registeredElsewhere, []);
 });

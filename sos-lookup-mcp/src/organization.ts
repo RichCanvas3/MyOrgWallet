@@ -497,6 +497,11 @@ export async function searchOrganizations(ctx: Context, name: string, jurisdicti
     out.push({ ref: rowRef(r), name: r.name, status: r.status || null, entityType: r.type || null, formed: r.formed || null, address: rowPlace(r),
       ein: r.ein ? formatEin(r.ein) : null, einSource: r.ein ? registers[state]!.name + " register" : null, source: registers[state]!.name + " " + registers[state]!.office + (r.via ? " (from " + r.via + ")" : "") });
   }
+  for (const r of entry?.registeredElsewhere ?? []) {
+    const host = registers[Object.values(registers).find((x) => x.authority === r.authority)!.state]!;
+    out.push({ ref: rowRef(r), name: r.name, status: r.status || null, entityType: r.type || null, formed: r.formed || null, address: rowPlace(r), ein: r.ein ? formatEin(r.ein) : null, einSource: r.ein ? host.name + " register" : null,
+      source: `${host.name} ${host.office} (registered there; formed in ${registers[state]!.name})` });
+  }
   for (const c of charities ?? [])
     if (!usedCharities.has(c.charityId) && !(c.ein && usedEins.has(einDigits(c.ein)))) {
       if (c.ein) usedEins.add(einDigits(c.ein));

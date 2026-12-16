@@ -3,19 +3,21 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/npcordata.zip] | alaska | iowa | colorado | charities | irs [AL CA ...]
+//   npm run load -- florida [path/to/cordata.zip] | alaska | iowa | outside [NY OR CT] | colorado | charities | irs [AL CA ...]
 //
 // Florida publishes its file, and this login, for public use:
 // https://dos.fl.gov/sunbiz/other-services/data-downloads/quarterly-data
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, createReadStream, mkdtempSync, openSync, readSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { inflateRawSync } from "node:zlib";
+import { createInterface } from "node:readline";
+import { createInflateRaw } from "node:zlib";
 import { colorado } from "../src/colorado";
 import { IRS_STATES, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
 import { columns as charityColumns, readRegistry, registries, values as charityValues } from "../src/states/charities";
 import { csv, files, florida, text, zipStart } from "../src/states/files";
+import { homeOf } from "../src/states/registers";
 import { nameKey } from "../src/store";
 import type { Entity } from "../src/types";
 
@@ -46,8 +48,8 @@ function writer(table: string, columns: string, what: string) {
   };
   return { add(v: Value[]) { rows.push("(" + v.map(q).join(",") + ")"); if (rows.length >= 80_000) flush(); }, flush, get written() { return written + rows.length; } };
 }
-const entityColumns = "state, entity_id, name, name_key, status, type, jurisdiction, formed, address1, address2, city, region, postal, country, agent, source_updated, ein, people";
-const entityValues = (e: Entity): Value[] => [e.state, e.entityId, e.name, nameKey(e.name), e.status, e.type, e.jurisdiction, e.formed, e.address1, e.address2, e.city, e.region, e.postal, e.country, e.agent, e.sourceUpdated, e.ein, e.people?.length ? JSON.stringify(e.people) : null];
+const entityColumns = "state, entity_id, name, name_key, status, type, jurisdiction, formed, address1, address2, city, region, postal, country, agent, source_updated, ein, people, home";
+const entityValues = (e: Entity): Value[] => [e.state, e.entityId, e.name, nameKey(e.name), e.status, e.type, e.jurisdiction, e.formed, e.address1, e.address2, e.city, e.region, e.postal, e.country, e.agent, e.sourceUpdated, e.ein, e.people?.length ? JSON.stringify(e.people) : null, homeOf(e)];
 const state = (key: string, high: string, rows: number) => `INSERT OR REPLACE INTO sync_state (state, phase, high_water, rows_written, last_run) VALUES (${q(key)}, 'incremental', ${q(high)}, ${rows}, ${q(new Date().toISOString())});`;
 
 async function register(code: string) {
@@ -103,42 +105,46 @@ async function coloradoRest() {
     if (last) return;
   }
 }
-function floridaFile(given?: string) {
+async function floridaFile(given?: string) {
   let file = given;
   if (!file) {
     const pass = join(dir, "ask.sh");
     writeFileSync(pass, "#!/bin/sh\necho 'PubAccess1845!'\n", { mode: 0o700 });
-    execFileSync("sftp", ["-p", "-o", "StrictHostKeyChecking=accept-new", "-o", "PubkeyAuthentication=no", "Public@sftp.floridados.gov:doc/quarterly/Non-Profit/npcordata.zip", dir],
+    execFileSync("sftp", ["-p", "-o", "StrictHostKeyChecking=accept-new", "-o", "PubkeyAuthentication=no", "Public@sftp.floridados.gov:doc/quarterly/Cor/cordata.zip", dir],
       { env: { ...process.env, SSH_ASKPASS: pass, SSH_ASKPASS_REQUIRE: "force", DISPLAY: "none" }, stdio: "inherit" });
-    file = join(dir, "npcordata.zip");
+    file = join(dir, "cordata.zip");
   }
   // -p keeps the state's own date on the file: that is how old the answer is.
-  const at = statSync(file).mtime.toISOString(), zip = readFileSync(file), rows = new Map<string, Entity>();
-  let end = zip.length - 22;
-  while (end >= 0 && zip.readUInt32LE(end) !== 0x06054b50) end--;
+  const at = statSync(file).mtime.toISOString(), size = statSync(file).size, fd = openSync(file, "r");
+  const read = (from: number, length: number) => { const b = Buffer.alloc(length); readSync(fd, b, 0, length, from); return b; };
+  const tail = read(size - 65_557, 65_557), end = tail.lastIndexOf(Buffer.from("PK\x05\x06", "latin1"));
   if (end < 0) throw Error("The file is not a complete zip.");
-  for (let i = 0, p = zip.readUInt32LE(end + 16); i < zip.readUInt16LE(end + 10); i++) {
-    const method = zip.readUInt16LE(p + 10), size = zip.readUInt32LE(p + 20), local = zip.readUInt32LE(p + 42);
-    const start = local + 30 + zip.readUInt16LE(local + 26) + zip.readUInt16LE(local + 28), raw = zip.subarray(start, start + size);
-    for (const line of (method === 8 ? inflateRawSync(raw) : raw).toString("latin1").split(/\r?\n/)) { const e = florida(line, at); if (e) rows.set(e.entityId, e); }
-    p += 46 + zip.readUInt16LE(p + 28) + zip.readUInt16LE(p + 30) + zip.readUInt16LE(p + 32);
+  const parts = tail.readUInt16LE(end + 10), central = read(tail.readUInt32LE(end + 16), tail.readUInt32LE(end + 12)), w = writer("entities", entityColumns, "FL");
+  for (let i = 0, p = 0; i < parts; i++) {
+    const method = central.readUInt16LE(p + 10), length = central.readUInt32LE(p + 20), local = central.readUInt32LE(p + 42);
+    if (length === 0xffffffff || local === 0xffffffff) throw Error("The zip has grown past 4 GB, which this reader does not handle.");
+    const head = read(local, 30), start = local + 30 + head.readUInt16LE(26) + head.readUInt16LE(28);
+    const raw = createReadStream(file, { start, end: start + length - 1 }), lines = createInterface({ input: (method === 8 ? raw.pipe(createInflateRaw()) : raw).setEncoding("latin1"), crlfDelay: Infinity });
+    for await (const line of lines) { const e = florida(line, at); if (e) w.add(entityValues(e)); }
+    p += 46 + central.readUInt16LE(p + 28) + central.readUInt16LE(p + 30) + central.readUInt16LE(p + 32);
   }
-  if (rows.size < 150_000) throw Error(`Only ${rows.size} records were read. Nothing was loaded.`);
-  const w = writer("entities", entityColumns, "FL");
-  for (const e of rows.values()) w.add(entityValues(e));
+  closeSync(fd);
+  // Rows replace what is held as they load. Only a complete file may remove what it no longer lists.
+  if (w.written < 2_000_000) throw Error(`Only ${w.written} records were read. The older rows were kept.`);
   w.flush();
-  run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';\n` + state("FL", at, rows.size));
+  run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';\n` + state("FL", at, w.written));
 }
 
 const [what, ...rest] = process.argv.slice(2);
 try {
-  if (what === "florida") floridaFile(rest[0]);
+  if (what === "florida") await floridaFile(rest[0]);
   else if (what === "alaska") await register("AK");
   else if (what === "iowa") await register("IA");
+  else if (what === "outside") for (const s of rest.length ? rest : ["NY", "OR", "CT"]) await register(s.toUpperCase());
   else if (what === "colorado") await coloradoRest();
   else if (what === "charities") await charities();
   else if (what === "irs") await irs(rest.map((s) => s.toUpperCase()));
-  else throw Error("Say what to load: florida, alaska, iowa, colorado, charities or irs.");
+  else throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities or irs.");
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

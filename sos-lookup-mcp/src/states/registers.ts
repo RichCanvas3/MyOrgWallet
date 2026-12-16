@@ -83,6 +83,8 @@ export interface RegisterRow {
   agent: string; people: { name: string; role: string }[]; url: string;
   /** Nine digits, where the register itself prints it. */
   ein?: string;
+  /** Two letters: the state it was formed in, where that is another state. */
+  formedIn?: string;
   /** The business is on the register but this answer came through another directory. */
   via?: string;
 }
@@ -91,3 +93,12 @@ export const NUMBER = /^[A-Za-z0-9](?:[A-Za-z0-9 .-]{0,28}[A-Za-z0-9])?$/;
 /** What to look for: a number, a name, or both when the register answers by name and the number picks the entry. */
 export interface Wanted { name?: string; number?: string }
 export interface Found { label: string; url: string; date?: string; rows: RegisterRow[] }
+
+const stateCodes = new Map(Object.values(registers).flatMap((r) => [[r.state, r.state], [r.name.toUpperCase(), r.state]] as [string, string][]));
+/** "DE", "Delaware", "State of Delaware" or "Washington State" as two letters. A territory or another country is null. */
+export const stateCode = (v?: string | null) => {
+  const t = (v ?? "").toUpperCase().replace(/[^A-Z]+/g, " ").trim().replace(/^STATE OF /, "");
+  return stateCodes.get(t) ?? stateCodes.get(t.replace(/ STATE$/, "")) ?? null;
+};
+/** Where an out-of-state registrant was formed. Null when that is the registering state itself, or is not known. */
+export const homeOf = (e: { state: string; jurisdiction: string | null }) => { const home = stateCode(e.jurisdiction); return home === e.state ? null : home; };

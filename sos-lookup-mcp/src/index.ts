@@ -68,7 +68,12 @@ export default {
     if (event.cron !== "0 9 * * *") {
       const until = Date.now() + 11 * 60_000;
       ctx.waitUntil((async () => {
-        for (const file of files) await logged("Register file", env.DB, file.state, () => syncFile(env.DB, file));
+        // One register file a day, the first that is due. Together they would pass the time one run is allowed.
+        for (const file of files) {
+          let due = true;
+          await logged("Register file", env.DB, file.state, async () => { const r = await syncFile(env.DB, file); due = !("skipped" in r); return r; });
+          if (due) break;
+        }
         for (const registry of registries) await logged("Charity registry", env.DB, "CHARITY:" + registry.state, () => syncRegistry(env.DB, registry));
         await logged("IRS sync", env.DB, "IRS:CO", () => syncAllNonprofits(env.DB, until));
       })());

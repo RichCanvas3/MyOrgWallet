@@ -1,4 +1,5 @@
 // The D1 copy of Secretary of State entities and each state's sync position.
+import { homeOf } from "./states/registers";
 import type { Entity } from "./types";
 
 /** Uppercase, accents and punctuation removed, "&" read as "AND": the form names are matched in. */
@@ -33,13 +34,13 @@ export function matchKey(name: string) {
 }
 
 const upsert = `INSERT INTO entities (state, entity_id, name, name_key, status, type, jurisdiction, formed,
-  address1, address2, city, region, postal, country, agent, source_updated, ein, people)
-  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  address1, address2, city, region, postal, country, agent, source_updated, ein, people, home)
+  VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   ON CONFLICT (state, entity_id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key,
   status = excluded.status, type = excluded.type, jurisdiction = excluded.jurisdiction, formed = excluded.formed,
   address1 = excluded.address1, address2 = excluded.address2, city = excluded.city, region = excluded.region,
   postal = excluded.postal, country = excluded.country, agent = excluded.agent,
-  source_updated = excluded.source_updated, ein = excluded.ein, people = excluded.people
+  source_updated = excluded.source_updated, ein = excluded.ein, people = excluded.people, home = excluded.home
   WHERE excluded.source_updated >= entities.source_updated`;
 
 export async function writeEntities(db: D1Database, rows: Entity[], size = 400) {
@@ -51,7 +52,7 @@ export async function writeEntities(db: D1Database, rows: Entity[], size = 400) 
         statement.bind(
           e.state, e.entityId, e.name, nameKey(e.name), e.status, e.type, e.jurisdiction, e.formed,
           e.address1, e.address2, e.city, e.region, e.postal, e.country, e.agent, e.sourceUpdated,
-          e.ein ?? null, e.people?.length ? JSON.stringify(e.people) : null,
+          e.ein ?? null, e.people?.length ? JSON.stringify(e.people) : null, homeOf(e),
         ),
       ),
     );
@@ -76,6 +77,7 @@ export type Stored = {
   ein?: string | null;
   /** JSON: [{ name, role }] */
   people?: string | null;
+  home?: string | null;
 };
 
 /** An entity from the source, in the stored shape. */
@@ -117,6 +119,17 @@ export async function searchEntities(db: D1Database, state: string, name: string
     // Keys hold only A-Z, 0-9 and spaces, so "~" sorts after every key that starts with the query. Names that
     // begin with "THE" are found without it.
     .bind(state, key, key + "~", "THE " + key, "THE " + key + "~", key, "THE " + key, limit)
+    .all<Stored>();
+  return results;
+}
+
+/** Organizations formed in this state that registered in another one, by the start of the name. */
+export async function formedIn(db: D1Database, home: string, name: string, limit = 100) {
+  const key = nameKey(name);
+  if (key.length < 4) return [];
+  const { results } = await db
+    .prepare(`SELECT * FROM entities WHERE home = ? AND ((name_key >= ? AND name_key < ?) OR (name_key >= ? AND name_key < ?)) ORDER BY length(name_key), state, entity_id LIMIT ?`)
+    .bind(home, key, key + "~", "THE " + key, "THE " + key + "~", limit)
     .all<Stored>();
   return results;
 }

@@ -1,5 +1,5 @@
 // One question, any state: what does this state's business register say about this name or this number?
-import { getEntity, nonprofitByEin, nonprofitsNamed, readSync, searchEntities, type Stored } from "../store";
+import { formedIn, getEntity, matchKey, nonprofitByEin, nonprofitsNamed, readSync, searchEntities, type Stored } from "../store";
 import { charitiesOf, type CharityRow } from "./charities";
 import { liveCharities } from "./charity-search";
 import { elsewhere } from "./elsewhere";
@@ -15,7 +15,7 @@ const live: Record<string, (ctx: ReadContext, authority: string, w: Wanted) => P
 
 const people = (v: string | null | undefined): RegisterRow["people"] => { try { const p = JSON.parse(v ?? "[]"); return Array.isArray(p) ? p : []; } catch { return []; } };
 export const storedRow = (info: RegisterInfo, e: Stored): RegisterRow => ({ authority: info.authority, number: e.entity_id, name: e.name, type: e.type ?? "", status: e.status ?? "", city: e.city ?? "", state: e.region ?? "", formed: e.formed ?? "",
-  agent: e.agent ?? "", people: people(e.people), url: info.page, ...(e.ein && { ein: e.ein }) });
+  agent: e.agent ?? "", people: people(e.people), url: info.page, ...(e.ein && { ein: e.ein }), ...(e.home && { formedIn: e.home }) });
 
 async function copied(ctx: ReadContext, info: RegisterInfo, w: Wanted): Promise<Found> {
   const sync = ctx.db && await readSync(ctx.db, info.state);
@@ -32,20 +32,29 @@ export interface RegisterAnswer {
   charities: CharityRow[];
   /** Tax-exempt organizations the IRS lists with this name in this state, or under an EIN the state gave. */
   taxExempt: { ein: string; name: string; city: string; state: string; subsection: string; ruling: string; asOf: string }[];
+  /**
+   * Organizations of this name formed in this state and registered in another, as the other state's register has them.
+   * The number and status are the other state's. They do not say how the organization stands in this one.
+   */
+  registeredElsewhere: RegisterRow[];
   /** Lists that could not be read this time. An empty list named here is not an answer. */
   unread?: string[];
 }
-async function beside(ctx: ReadContext, state: string, w: Wanted, rows: RegisterRow[]): Promise<Pick<RegisterAnswer, "charities" | "taxExempt" | "unread">> {
+type Beside = Pick<RegisterAnswer, "charities" | "taxExempt" | "registeredElsewhere" | "unread">;
+async function beside(ctx: ReadContext, state: string, w: Wanted, rows: RegisterRow[]): Promise<Beside> {
   const unread: string[] = [], failed = (list: string) => () => { unread.push(list); return []; };
   const given = rows.flatMap((r) => r.ein ?? []), db = ctx.db;
   // A registry that is slow or down leaves this list empty. It never holds up or changes the register's answer.
   const asked = liveCharities(ctx, state, { name: w.name ?? rows[0]?.name, eins: given }).catch(failed("charities"));
-  if (!db) { const charities = await asked; return { charities, taxExempt: [], ...(unread.length && { unread }) }; }
+  if (!db) { const charities = await asked; return { charities, taxExempt: [], registeredElsewhere: [], ...(unread.length && { unread }) }; }
   const charities = [...await charitiesOf(db, state, { ...w, eins: given }).catch(failed("charities")), ...await asked];
-  const eins = [...new Set([...given, ...charities.flatMap((c) => c.ein || [])])].slice(0, 10);
+  const name = w.name ?? rows[0]?.name;
+  const registeredElsewhere = !name ? [] : (await formedIn(db, state, bare(name)).catch(failed("registeredElsewhere"))).filter((e) => matchKey(e.name) === matchKey(name)).slice(0, 10)
+    .flatMap((e) => { const info = registers[e.state]; return info ? [storedRow(info, e)] : []; });
+  const eins = [...new Set([...given, ...registeredElsewhere.flatMap((r) => r.ein ?? []), ...charities.flatMap((c) => c.ein || [])])].slice(0, 10);
   const exempt = async () => [...await nonprofitsNamed(db, state, [w.name, ...rows.slice(0, 5).map((r) => r.name)].filter((n): n is string => !!n)), ...(await Promise.all(eins.map((e) => nonprofitByEin(db, e)))).flatMap((n) => n ?? [])];
   const listed = await exempt().catch(failed("taxExempt"));
-  return { ...(unread.length && { unread }), charities: charities.slice(0, 10), taxExempt: [...new Map(listed.map((n) => [n.ein, n])).values()].slice(0, 10).map((n) => ({ ein: n.ein, name: n.name, city: n.city ?? "", state: n.state, subsection: n.subsection ?? "", ruling: n.ruling ?? "",
+  return { ...(unread.length && { unread }), charities: charities.slice(0, 10), registeredElsewhere, taxExempt: [...new Map(listed.map((n) => [n.ein, n])).values()].slice(0, 10).map((n) => ({ ein: n.ein, name: n.name, city: n.city ?? "", state: n.state, subsection: n.subsection ?? "", ruling: n.ruling ?? "",
     asOf: new Date(n.file_modified).toISOString().slice(0, 10) })) };
 }
 /**
@@ -57,7 +66,7 @@ export async function readRegister(ctx: ReadContext, state: string, wanted: Want
   // The lists beside the register add to its answer. One that cannot be read is named, and the register still answers.
   return { ...answer, ...(await beside(ctx, state, wanted, answer.rows)) };
 }
-async function ask(ctx: ReadContext, state: string, wanted: Wanted, near: boolean): Promise<Omit<RegisterAnswer, "charities" | "taxExempt" | "unread">> {
+async function ask(ctx: ReadContext, state: string, wanted: Wanted, near: boolean): Promise<Omit<RegisterAnswer, keyof Beside>> {
   const info = registers[state]!, { page, ...rest } = info, register = { ...rest, searchPage: page };
   try {
     const found = await (info.access === "copy" ? copied(ctx, info, wanted) : info.access === "live" ? live[state]!(ctx, info.authority, wanted) : elsewhere(ctx, info, wanted));
