@@ -23,7 +23,7 @@ Out-of-state registrants name the state they were formed in. `entities.home` hol
 ## Lists that cover every state
 
 - **IRS tax-exempt organizations**, all 50 states, D.C., the territories and abroad, monthly (`src/irs.ts`).
-- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA and CT from their files; MD, MN, OH and SC live; KS, MS, NH and OR from files a person downloads. Their status is standing to ask for donations, not whether the organization exists.
+- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA and CT from their files; MD, MN, OH and SC live; KS, KY, MS, NH and OR from files a person downloads. Their status is standing to ask for donations, not whether the organization exists.
 
 ## Keeping it current
 
@@ -31,7 +31,7 @@ The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC on
 
 **By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach. It is 1.8 GB and takes about two hours to download and load.
 
-**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|MS|NH|OR <path>` (`--check` only reads it). These states' sites refuse automated requests, so nothing here fetches them. `scripts/charity-files.ts` has one reader for each state's file. KS, MS and NH print no EIN; OR does. MS prints no number either, so a charity's name and city stand in for one. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
+**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|KY|MS|NH|OR <path>` (`--check` only reads it). These states' sites refuse automated requests, so nothing here fetches them. `scripts/charity-files.ts` has one reader for each state's file. KS, KY, MS and NH print no EIN; OR does. MS prints no number either, so a charity's name and city stand in for one. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
 
 ## Organizations added by a steward
 

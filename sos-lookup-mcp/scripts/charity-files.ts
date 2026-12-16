@@ -148,8 +148,41 @@ async function mississippi(path: string): Promise<Read> {
   return read;
 }
 
+/** "Current Non-Profit Entities Filing IRS Tax Form 990 with the Attorney General": a numbered table. No EIN. */
+async function kentucky(path: string): Promise<Read> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path))), read: Read = { rows: [], skipped: [] };
+  const starts = { id: 0, name: 70, dba: 246, money: 380, year: 562, street: 610, city: 848, state: 920, zip: 970 }, columns = Object.entries(starts).reverse() as [keyof typeof starts, number][];
+  type Entry = Record<keyof typeof starts, string>;
+  let asOf = "";
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n), height = page.getViewport({ scale: 1 }).height;
+    const items = (await page.getTextContent()).items.flatMap((i) => "str" in i && i.str.trim() ? [{ across: i.transform[4] as number, down: height - (i.transform[5] as number), text: i.str }] : [])
+      .sort((a, b) => Math.abs(a.down - b.down) < 4 ? a.across - b.across : a.down - b.down);
+    const made = /Updated:\s*(\d\d)\/(\d\d)\/(\d{4})/.exec(items.map((i) => i.text).join(" "));
+    if (made) asOf = day(made[3]!, made[1]!, made[2]!);
+    const top = items.find((i) => t(i.text) === "Filed")?.down, entries: Entry[] = [];
+    if (!asOf || top === undefined) throw Error("The Kentucky file's pages have changed.");
+    for (const i of items) {
+      if (i.down < top + 4 || /^Page \d+ of \d+$/.test(t(i.text))) continue;
+      const column = columns.find(([, start]) => i.across >= start)![0];
+      if (column === "id") entries.push(Object.fromEntries(columns.map(([c]) => [c, ""])) as Entry);
+      const entry = entries.at(-1);
+      if (entry) entry[column] += " " + i.text; else read.skipped.push(`page ${n}: ${i.text}`);
+    }
+    for (const e of entries) {
+      // A long city is cut by its column: "WILLIAMSTOW N".
+      const id = t(e.id), name = t(e.name).replace(/,? c\/o .*$/i, ""), year = t(e.year), city = t(e.city).replace(/,$/, "").replace(/^(\S{9,}) (\S{1,2})$/, "$1$2");
+      if (!/^\d+$/.test(id) || !name) { read.skipped.push(`page ${n}: ${id} | ${name}`); continue; }
+      read.rows.push({ state: "KY", id, name: inOrder(name), ein: null, register: null, status: /^\d{4}$/.test(year) ? "Last filed " + year : null, maySolicit: null, city: /\d|,/.test(city) ? null : city || null, region: region(t(e.state)), asOf });
+    }
+    page.cleanup();
+  }
+  return read;
+}
+
 export const charityFiles: Record<string, { read: (path: string) => Promise<Read>; least: number }> = {
   KS: { read: kansas, least: 5000 },
+  KY: { read: kentucky, least: 5000 },
   MS: { read: mississippi, least: 10000 },
   NH: { read: newHampshire, least: 10000 },
   OR: { read: oregon, least: 20000 },
