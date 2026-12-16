@@ -5,7 +5,8 @@
 // Tools are read-only at /mcp; syncing runs only on the schedule.
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { importAuthorities } from "./authorities";
-import { browse, profile } from "./directory";
+import { browse, filterOptions, profile } from "./directory";
+import { countFacets } from "./facets";
 import type { DirectoryQuery } from "./records";
 import { colorado } from "./colorado";
 import { socrata } from "./colorado-live";
@@ -43,6 +44,9 @@ const context = (env: Env): Context => ({
 export class OrganizationDirectory extends WorkerEntrypoint<Env> {
   async browse(query: DirectoryQuery) {
     return browse(this.env.DB, query).catch(directoryError);
+  }
+  async filters(query: DirectoryQuery) {
+    return filterOptions(this.env.DB, query).catch(directoryError);
   }
   async profile(ref: string, name: string) {
     return profile(context(this.env), ref, name).catch(directoryError);
@@ -93,6 +97,8 @@ export default {
         }
         for (const registry of registries) await logged("Charity registry", env.DB, "CHARITY:" + registry.state, () => syncRegistry(env.DB, registry));
         await logged("IRS sync", env.DB, "IRS:CO", () => syncAllNonprofits(env.DB, until));
+        // Last, so the counts beside the admin directory's filters include whatever this run and the 09:00 run changed.
+        await logged("Filter counts", env.DB, "FACETS", () => countFacets(env.DB));
       })());
       return;
     }

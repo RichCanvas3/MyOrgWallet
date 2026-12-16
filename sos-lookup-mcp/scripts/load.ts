@@ -3,7 +3,8 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | irs [AL CA ...]
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | irs [AL CA ...] | counts
+// Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:
 // https://dos.fl.gov/sunbiz/other-services/data-downloads/quarterly-data
@@ -17,6 +18,7 @@ import { getPlatformProxy } from "wrangler";
 import { colorado } from "../src/colorado";
 import { IRS_STATES, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
 import { columns as charityColumns, readRegistry, registries, values as charityValues } from "../src/states/charities";
+import { countFacets } from "../src/facets";
 import { csv, files, florida, text, zipStart } from "../src/states/files";
 import { homeOf } from "../src/states/registers";
 import { nameKey } from "../src/store";
@@ -106,11 +108,27 @@ async function coloradoRest() {
     if (last) return;
   }
 }
-/** Writes a thousand rows at a time, so lookups are answered in between. A file import closes the database while it runs. */
-async function gently(columns: string, what: string, skip: number) {
+async function connect() {
   const config = join(dir, "wrangler.json"), db = { binding: "DB", database_name: "sos-mcp", database_id: "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a", remote: true };
   writeFileSync(config, JSON.stringify({ name: "sos-lookup-load", compatibility_date: "2026-06-01", d1_databases: [db] }));
-  const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: config, persist: false, remoteBindings: true });
+  return getPlatformProxy<{ DB: D1Database }>({ configPath: config, persist: false, remoteBindings: true });
+}
+async function counts() {
+  const proxy = await connect();
+  try {
+    for (let tries = 1; ; tries++) {
+      const { counted, failed } = await countFacets(proxy.env.DB);
+      if (counted.length) console.log("counted " + counted.join(", "));
+      if (!failed) return;
+      console.log("not counted: " + failed.join("; ").slice(0, 600));
+      if (tries === 5) throw Error("Some counts are missing. Run `npm run load -- counts` again.");
+      await new Promise((done) => setTimeout(done, 15_000));
+    }
+  } finally { await proxy.dispose(); }
+}
+/** Writes a thousand rows at a time, so lookups are answered in between. A file import closes the database while it runs. */
+async function gently(columns: string, what: string, skip: number) {
+  const proxy = await connect();
   let rows: string[] = [], seen = 0;
   const flush = async () => {
     if (!rows.length) return;
@@ -165,7 +183,8 @@ try {
   else if (what === "colorado") await coloradoRest();
   else if (what === "charities") await charities();
   else if (what === "irs") await irs(rest.map((s) => s.toUpperCase()));
-  else throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities or irs.");
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, irs or counts.");
+  await counts();
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

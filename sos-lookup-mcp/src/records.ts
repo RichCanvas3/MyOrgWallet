@@ -58,7 +58,17 @@ export type Candidate = {
 };
 
 export type DirectorySource = "business" | "nonprofit" | "charity";
-export type DirectoryQuery = { state?: string; source?: DirectorySource; name?: string; cursor?: string };
+/** Concept ids from the ontology's schemes (concepts.ts), one per scheme. */
+export type DirectoryFilters = { form?: string; standing?: string; exemption?: string; cause?: string; donations?: string };
+export type DirectoryQuery = { state?: string; source?: DirectorySource; name?: string; cursor?: string; filters?: DirectoryFilters };
+export type FilterOption = { id: string; label: string; note?: string; narrower?: boolean; count: number };
+export type FilterList = {
+  /** Records the choices leave, before any name is applied. */
+  total: number;
+  groups: { id: keyof DirectoryFilters; source: DirectorySource; label: string; note: string; options: FilterOption[] }[];
+  sources: Record<DirectorySource, number>;
+  states: Record<string, number>;
+};
 export type DirectoryEntry = Omit<Candidate, "ref"> & {
   // A charity can have neither a state business number nor an EIN.
   ref: string | null;
@@ -72,6 +82,7 @@ export type DirectoryEntry = Omit<Candidate, "ref"> & {
     jurisdiction?: string | null;
     dba?: string | null;
     ntee?: string | null;
+    cause?: string | null;
     ruling?: string | null;
     maySolicit?: boolean | null;
   };

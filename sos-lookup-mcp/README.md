@@ -31,6 +31,14 @@ The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC on
 
 **By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach. It is 1.8 GB and takes about two hours to download and load.
 
+## The admin directory's filters
+
+The filters are concept schemes (legal form, standing, tax exemption, cause, asking for donations) in the MyOrgWallet ontology: `domains/myorgwallet/ontology/data.ttl` in the Skills repository. Each concept lists the exact values the registers print for it, and links to its term in the shared organizations ontology. After changing that file, run `npm run gen:concepts` to rewrite `src/concepts.ts`. A value no concept lists is shown as "Other".
+
+`src/facets.ts` keeps a count of every pair of values in each state. The counts stand beside the choices, and they tell a filtered search which index ranges to read. They are refreshed at the end of the 10:00 run and after each load; `npm run load -- counts` refreshes them by hand.
+
+## First loads
+
 `npm run load -- alaska | iowa | outside | colorado | charities | irs` does a first, large load from this machine. D1 pauses for a few seconds during each batch.
 
 ## Change it

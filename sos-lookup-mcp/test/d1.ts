@@ -16,16 +16,17 @@ export function testDb(): D1Database {
   };
   return {
     prepare,
-    batch: async (statements: { run(): Promise<unknown> }[]) => {
+    batch: async (statements: { all(): Promise<unknown> }[]) => {
+      const results: unknown[] = [];
       db.exec("BEGIN");
       try {
-        for (const s of statements) await s.run();
+        for (const s of statements) results.push(await s.all());
         db.exec("COMMIT");
       } catch (e) {
         db.exec("ROLLBACK");
         throw e;
       }
-      return [];
+      return results;
     },
   } as unknown as D1Database;
 }

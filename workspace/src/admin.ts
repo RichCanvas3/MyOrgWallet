@@ -1,6 +1,7 @@
 import { Failure, home } from "./authority";
 import { organizationTool, type Fetcher } from "./sos-lookup";
-import type { DirectoryPage, DirectoryQuery, Profile } from "../../sos-lookup-mcp/src/records";
+import { schemes } from "../../sos-lookup-mcp/src/concepts";
+import type { DirectoryFilters, DirectoryPage, DirectoryQuery, FilterList, Profile } from "../../sos-lookup-mcp/src/records";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 
 type Person = { address: string; token: string };
@@ -10,6 +11,7 @@ export type AdminEnv = {
   SOS_LOOKUP: Fetcher;
   SOS_DIRECTORY: {
     browse(query: DirectoryQuery): Promise<DirectoryPage | Refusal>;
+    filters(query: DirectoryQuery): Promise<FilterList | Refusal>;
     profile(ref: string, name: string): Promise<Profile | Refusal>;
   };
 };
@@ -41,6 +43,15 @@ function stateCode(value: unknown) {
   return value;
 }
 
+function chosenFilters(value: unknown): DirectoryFilters | undefined {
+  if (value === undefined) return undefined;
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Failure(400, "Choose filters from the lists.");
+  return Object.fromEntries(Object.entries(value).map(([scheme, id]) => {
+    if (!Object.hasOwn(schemes, scheme)) throw new Failure(400, "Choose filters from the lists.");
+    return [scheme, field(id, "a filter", 60)];
+  }));
+}
+
 export async function adminOrganizations(env: AdminEnv, who: Person, input: Input) {
   if (!(await adminStatus(who)).admin)
     throw new Failure(403, "Only MyOrgWallet workspace stewards can open the admin directory.");
@@ -53,12 +64,12 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
       limit: 50,
     });
   }
-  let request: Promise<Profile | DirectoryPage | Refusal>;
+  let request: Promise<Profile | DirectoryPage | FilterList | Refusal>;
   if (input.action === "profile") {
     const ref = field(input.ref, "a registry reference", 120);
     const name = field(input.name, "a name", 500);
     request = env.SOS_DIRECTORY.profile(ref, name);
-  } else if (input.action === "browse") {
+  } else if (input.action === "browse" || input.action === "filters") {
     const source = input.source;
     if (source !== undefined && source !== "business" && source !== "nonprofit" && source !== "charity")
       throw new Failure(400, "Choose a directory source.");
@@ -67,8 +78,9 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
       state: input.state === undefined ? undefined : stateCode(input.state),
       name: input.name === undefined ? undefined : field(input.name, "a name", 200, 2),
       cursor: input.cursor === undefined ? undefined : field(input.cursor, "a page reference", 2048),
+      filters: chosenFilters(input.filters),
     };
-    request = env.SOS_DIRECTORY.browse(query);
+    request = input.action === "filters" ? env.SOS_DIRECTORY.filters(query) : env.SOS_DIRECTORY.browse(query);
   } else {
     throw new Failure(400, "Choose a directory action.");
   }

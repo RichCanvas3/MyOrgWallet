@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, Divider, IconButton,
   InputAdornment, LinearProgress, ListItemButton, MenuItem, Paper, Stack, Tab, Tabs,
@@ -12,7 +12,7 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import Close from "@mui/icons-material/Close";
 import Search from "@mui/icons-material/Search";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
-import type { DirectoryEntry, DirectoryPage, DirectorySource, Profile } from "../../sos-lookup-mcp/src/records";
+import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectorySource, FilterList, Profile } from "../../sos-lookup-mcp/src/records";
 import { useFaithnetSession } from "../context/faithnetSession";
 import { AgentError, callSkill } from "../service/workspaceAgent";
 import { OrganizationDetails, RegistryLink, statusColor } from "./OrganizationDetails";
@@ -23,6 +23,7 @@ type Query = {
   source?: DirectorySource;
   name?: string;
   cursor?: string;
+  filters?: DirectoryFilters;
 };
 type Results = Partial<Pick<DirectoryPage, "next">> & {
   candidates: DirectoryEntry[];
@@ -32,6 +33,7 @@ type Results = Partial<Pick<DirectoryPage, "next">> & {
 };
 const sourceNames = { business: "Business registers", nonprofit: "IRS nonprofits", charity: "Charity registries" };
 const states = Object.values(registers);
+const amount = (n: number) => n.toLocaleString("en-US");
 const unavailable = /unavailable|rate_limited|parse_failed|access_required|not asked/i;
 
 function useAdminRequest<T extends Record<string, unknown>>(input: Record<string, unknown> | null) {
@@ -71,6 +73,7 @@ function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void
   const stored = row.record;
   const extra = [
     stored?.dba && "Also listed as " + stored.dba,
+    stored?.cause && "Cause: " + stored.cause,
     stored?.ntee && "NTEE " + stored.ntee,
     stored?.ruling && "IRS ruling " + stored.ruling.replace(/^(\d{4})(\d{2})$/, "$1-$2"),
     stored?.maySolicit != null && (stored.maySolicit ? "May solicit donations" : "May not solicit donations"),
@@ -131,7 +134,7 @@ function ResultsList({ results, choose }: { results: Results; choose: (row: Dire
       {!!missing?.length && <Alert severity="info">Results may be incomplete. Could not read {missing.join(", ")}.</Alert>}
       {!results.candidates.length ? (
         <Typography sx={{ p: 4, textAlign: "center" }} color="text.secondary">
-          No matching records in the available sources. Try a shorter name or another state.
+          No matching records in the available sources. Try a shorter name, another state or fewer filters.
         </Typography>
       ) : (
         <>
@@ -147,7 +150,7 @@ function ResultsList({ results, choose }: { results: Results; choose: (row: Dire
                 <Box component="span">
                   <Typography component="span" display="block" fontWeight={600} color="text.primary">{row.name}</Typography>
                   <Typography component="span" display="block" variant="body2" color="text.secondary">
-                    {[identifier(row), row.entityType, row.address].filter(Boolean).join(" · ")}
+                    {[identifier(row), row.entityType, row.record?.cause, row.address].filter(Boolean).join(" · ")}
                   </Typography>
                   <Typography component="span" variant="body2" color="text.secondary" sx={{ display: { md: "none" } }}>
                     {[registry, row.status].filter(Boolean).join(" · ")}
@@ -179,11 +182,35 @@ function ResultsList({ results, choose }: { results: Results; choose: (row: Dire
   );
 }
 
+/** One select for each concept scheme in the MyOrgWallet ontology. Counts are what each choice would leave. */
+function Filters({ list, filters, choose }: { list?: FilterList; filters: DirectoryFilters; choose: (id: keyof DirectoryFilters, value: string, source: DirectorySource) => void }) {
+  if (!list?.groups.length) return null;
+  return (
+    <Box role="group" aria-label="Filters" sx={{ display: "grid", gap: 1.5, gridTemplateColumns: { xs: "repeat(2, minmax(0, 1fr))", md: `repeat(${Math.max(3, list.groups.length)}, minmax(0, 1fr))` } }}>
+      {list.groups.map((group) => (
+        <TextField key={group.id} select size="small" label={group.label} value={filters[group.id] ?? "any"} title={group.note}
+          slotProps={{ inputLabel: { shrink: true }, select: { MenuProps: { slotProps: { paper: { sx: { maxHeight: 420 } } } },
+            renderValue: (value) => value === "any" ? "Any" : group.options.find((o) => o.id === value)?.label ?? "Any" } }}
+          onChange={(e) => choose(group.id, e.target.value === "any" ? "" : e.target.value, group.source)}>
+          <MenuItem value="any">Any</MenuItem>
+          {group.options.map((o) => (
+            <MenuItem key={o.id} value={o.id} title={o.note} sx={{ pl: o.narrower ? 4 : 2, gap: 2, justifyContent: "space-between", whiteSpace: "normal" }}>
+              <span>{o.label}</span>
+              <Typography component="span" variant="body2" color="text.secondary">{amount(o.count)}</Typography>
+            </MenuItem>
+          ))}
+        </TextField>
+      ))}
+    </Box>
+  );
+}
+
 export function AdminOrganizations() {
   const [mode, setMode] = useState<Query["action"]>("browse");
   const [name, setName] = useState("");
   const [state, setState] = useState("");
   const [source, setSource] = useState<DirectorySource | "">("");
+  const [filters, setFilters] = useState<DirectoryFilters>({});
   const [query, setQuery] = useState<Query | null>({ action: "browse" });
   const [previous, setPrevious] = useState<Query[]>([]);
   const [selected, setSelected] = useState<DirectoryEntry | null>(null);
@@ -191,15 +218,30 @@ export function AdminOrganizations() {
   const { data: result, error, loading, retry } = useAdminRequest<Results>(query);
   const data = result?.stateCharities ? { ...result, candidates: [...result.candidates, ...result.stateCharities] } : result;
   const browse = mode === "browse";
+  const asked = useMemo(() => browse ? { action: "filters", state: state || undefined, source: source || undefined, filters } : null, [browse, state, source, filters]);
+  const options = useAdminRequest<FilterList>(asked);
+  // Keep the last lists on screen while the next counts load, so the selects do not jump.
+  const lastList = useRef<FilterList>(undefined);
+  if (options.data) lastList.current = options.data;
+  const list = options.data ?? lastList.current;
+  const filtered = Object.values(filters).some(Boolean);
   const register = state && registers[state];
   const min = minimumLength(mode, state);
   const valid = name.trim().length >= min || (browse && !name.trim());
-  const submit = (action: Query["action"], region: string, filter: DirectorySource | "", term: string) => {
+  const submit = (action: Query["action"], region: string, filter: DirectorySource | "", term: string, chosen: DirectoryFilters = filters) => {
     setPrevious([]);
     const trimmed = term.trim();
     setQuery((action === "search" || trimmed) && trimmed.length < minimumLength(action, region) ? null : {
       action, state: region || undefined, name: trimmed || undefined, source: filter || undefined,
+      ...(action === "browse" && Object.values(chosen).some(Boolean) && { filters: chosen }),
     });
+  };
+  // A filter belongs to one kind of record, so choosing one also chooses that source.
+  const filterBy = (id: keyof DirectoryFilters, value: string, from: DirectorySource) => {
+    const { [id]: _was, ...rest } = filters, next = value ? { ...rest, [id]: value } : rest;
+    const kind = value ? from : source;
+    setFilters(next); setSource(kind);
+    submit("browse", state, kind, name, next);
   };
   const page = (next?: string) => {
     if (!query) return;
@@ -222,14 +264,14 @@ export function AdminOrganizations() {
             const region = action === "search" ? state || "CO" : state;
             setMode(action);
             setState(region);
-            setSource("");
-            submit(action, region, "", name);
+            setSource(""); setFilters({});
+            submit(action, region, "", name, {});
           }}>
           <Tab label="Directory" value="browse" />
           <Tab label="State lookup" value="search" />
         </Tabs>
         <Divider />
-        <Stack component="form" spacing={1.5} sx={{ p: { xs: 2, sm: 3 } }}
+        <Stack component="form" spacing={2} sx={{ p: { xs: 2, sm: 3 } }}
           onSubmit={(e) => { e.preventDefault(); if (valid) submit(mode, state, source, name); }}>
           <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: {
             xs: "minmax(0, 1fr) minmax(0, 1fr)",
@@ -238,19 +280,25 @@ export function AdminOrganizations() {
             <TextField label="Company or organization name" size="small" type="search" value={name}
               onChange={(e) => setName(e.target.value)} sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }}
               slotProps={{ htmlInput: { maxLength: 200 }, input: { startAdornment: <InputAdornment position="start"><Search /></InputAdornment> } }} />
-            <TextField select label="State" size="small" value={state || "all"} onChange={(e) => {
+            <TextField select label="State" size="small" value={state || "all"}
+              slotProps={{ select: { renderValue: (value) => value === "all" ? "All states" : registers[value as string]?.name } }} onChange={(e) => {
               const region = e.target.value === "all" ? "" : e.target.value;
               setState(region);
               submit(mode, region, source, name);
             }}>
               {browse && <MenuItem value="all">All states</MenuItem>}
-              {states.map((r) => <MenuItem key={r.state} value={r.state}>{r.name}</MenuItem>)}
+              {states.map((r) => (
+                <MenuItem key={r.state} value={r.state} sx={{ gap: 2, justifyContent: "space-between" }}>
+                  <span>{r.name}</span>
+                  {browse && list && <Typography component="span" variant="body2" color="text.secondary">{amount(list.states[r.state] ?? 0)}</Typography>}
+                </MenuItem>
+              ))}
             </TextField>
             {browse && (
               <TextField select size="small" label="Source" value={source || "all"} onChange={(e) => {
                 const filter = e.target.value === "all" ? "" : e.target.value as DirectorySource;
-                setSource(filter);
-                submit(mode, state, filter, name);
+                setSource(filter); setFilters({});
+                submit(mode, state, filter, name, {});
               }}>
                 <MenuItem value="all">All sources</MenuItem>
                 {Object.entries(sourceNames).map(([id, label]) => <MenuItem key={id} value={id}>{label}</MenuItem>)}
@@ -259,8 +307,10 @@ export function AdminOrganizations() {
             <Button type="submit" variant="contained" disableElevation disabled={!valid || loading}
               sx={{ gridColumn: { xs: browse ? "1 / -1" : "auto", md: "auto" }, textTransform: "none", px: 3 }}>Search</Button>
           </Box>
+          {browse && <Filters list={list} filters={filters} choose={filterBy} />}
+          {browse && options.error && <Alert severity="info" action={<Button onClick={options.retry}>Retry</Button>}>The filter lists could not be loaded.</Alert>}
           <Typography variant="body2" color="text.secondary">
-            {browse ? "Search by the start of a name or leave it blank to browse synced records by state. Each registration is listed separately."
+            {browse ? "Search by the start of a name, or leave it blank and narrow with the filters. Each registration is listed separately."
               : register && <>
                 {register.access === "by hand" ? "This state requires a manual search. SOS checks other available sources. " : register.covers && register.covers + " "}
                 <RegistryLink url={register.page}>Open the {register.name} register</RegistryLink>
@@ -276,13 +326,14 @@ export function AdminOrganizations() {
             <Stack direction="row" alignItems="center" justifyContent="space-between" gap={1} sx={{ px: { xs: 2, md: 3 }, py: 1.25 }}>
               <Typography role="status" variant="subtitle2">
                 {data.candidates.length} {data.candidates.length === 1 ? "record" : "records"}{query?.name && " for “" + query.name + "”"}
+                {browse && !query?.name && options.data && " of " + amount(options.data.total)}
                 {browse && " · Page " + (previous.length + 1)}
               </Typography>
-              {(query?.name || (browse && (source || state))) && (
+              {(query?.name || (browse && (source || state || filtered))) && (
                 <Button size="small" onClick={() => {
-                  setName(""); setSource("");
+                  setName(""); setSource(""); setFilters({});
                   if (browse) setState("");
-                  submit(mode, browse ? "" : state, "", "");
+                  submit(mode, browse ? "" : state, "", "", {});
                 }}>Clear</Button>
               )}
             </Stack>

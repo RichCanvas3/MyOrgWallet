@@ -1,9 +1,10 @@
 // Only the workspace's private service binding can page through the synced records.
 // Keep separate registrations separate, even if two sources report the same name.
 import { coloradoForms } from "./colorado";
+import { conceptLabel, facetColumns, filterLists, isFilter, kindFor, pairs, pairsFor, type Pair } from "./facets";
 import { formatEin } from "./irs";
 import { filingsFor, officersFor, RefError, resolveOrganization, type Context } from "./organization";
-import type { DirectoryEntry, DirectoryPage, DirectoryQuery, DirectorySource, Profile } from "./records";
+import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, DirectorySource, FilterList, Profile } from "./records";
 import { charityEntry, registryOf } from "./states/charities";
 import { registers } from "./states/registers";
 import { matchKey, nameKey } from "./store";
@@ -58,6 +59,39 @@ async function readPage(db: D1Database, kind: DirectorySource, states: string[],
   return rows;
 }
 
+// One index range for each pair of values the filters allow, each already in name order. Merging their first rows gives the
+// page. States are read in order until the page is full.
+async function readFiltered(db: D1Database, kind: DirectorySource, wanted: Pair[], name: string, after?: Position) {
+  const { table, key, id, fields } = sources[kind], { a, b, index } = facetColumns[kind];
+  const prefix = kind === "business" ? nameKey(name) : matchKey(name), rows: Row[] = [];
+  const read = ({ state, a: av, b: bv }: Pair) => {
+    const from = after?.state === state && after.key >= prefix ? after : undefined;
+    return db.prepare(
+      `SELECT state, ${key} AS key, '${kind}' AS kind, ${id} AS id, name, ein, city, ${fields}
+       FROM ${table} INDEXED BY ${index} WHERE state = ? AND ${a} ${av ? "= ?" : "IS NULL"} AND ${b} ${bv ? "= ?" : "IS NULL"}
+       AND ${from ? `(${key}, ${id}) > (?, ?)` : `${key} >= ?`} ${prefix ? `AND ${key} < ?` : ""}
+       ORDER BY ${key}, ${id} LIMIT ?`,
+    ).bind(state, ...(av ? [av] : []), ...(bv ? [kind === "charity" ? Number(bv) : bv] : []), ...(from ? [from.key, from.id] : [prefix]), ...(prefix ? [prefix + "~"] : []), pageSize + 1);
+  };
+  const left = wanted.filter((p) => !after || p.state >= after.state);
+  while (left.length && rows.length <= pageSize) {
+    const batch: Pair[] = [];
+    while (left.length && (batch.length < 60 || left[0]!.state === batch.at(-1)!.state)) batch.push(left.shift()!);
+    for (const r of await db.batch<Row>(batch.map(read))) rows.push(...r.results);
+  }
+  return rows;
+}
+
+const checked = (filters: DirectoryFilters = {}) => {
+  for (const [scheme, id] of Object.entries(filters)) if (id !== undefined && !isFilter(scheme, id)) throw new RefError("Choose a filter from the list.");
+  return filters;
+};
+/** What can be filtered on, with counts, given the choices already made. */
+export async function filterOptions(db: D1Database, { state, source, filters }: DirectoryQuery): Promise<FilterList> {
+  if (state && !Object.hasOwn(registers, state)) throw new RefError("Choose a US state.");
+  return filterLists(await pairs(db), { state, source, filters: checked(filters) });
+}
+
 function entry(r: Row): DirectoryEntry {
   if (r.kind === "charity") {
     const registry = registryOf(r.state)!;
@@ -75,9 +109,9 @@ function entry(r: Row): DirectoryEntry {
     status: r.status ?? null, formed: r.formed ?? null, entityType: r.type ?? null,
   };
   if (r.kind === "nonprofit") return {
-    ...common, ref: "ein:" + ein, status: "Tax-exempt", entityType: r.subsection ? "501(c)(" + Number(r.subsection) + ")" : null,
+    ...common, ref: "ein:" + ein, status: "Tax-exempt", entityType: exemption(r.subsection),
     source: "IRS exempt organizations", einSource: "IRS",
-    record: { ...record, url: "https://apps.irs.gov/app/eos/", ntee: r.ntee, dba: r.dba, ruling: r.ruling },
+    record: { ...record, url: "https://apps.irs.gov/app/eos/", ntee: r.ntee, cause: conceptLabel("cause", r.ntee?.[0]), dba: r.dba, ruling: r.ruling },
   };
   const source = info.name + " " + info.office;
   return {
@@ -87,15 +121,20 @@ function entry(r: Row): DirectoryEntry {
   };
 }
 
+/** "501(c)(3)", or the concept's own words for a code that is not a 501(c) number, such as 92. */
+const exemption = (code?: string | null) => /^(?:0[1-9]|[12]\d)$/.test(code ?? "") ? "501(c)(" + Number(code) + ")" : conceptLabel("exemption", code);
+
 export async function browse(db: D1Database, query: DirectoryQuery): Promise<DirectoryPage> {
-  const { state, source, name = "", cursor } = query;
+  const { state, source, name = "", cursor } = query, filters = checked(query.filters), only = kindFor(filters);
   if (state && !Object.hasOwn(registers, state)) throw new RefError("Choose a US state.");
   if (source && !Object.hasOwn(sources, source)) throw new RefError("Choose a directory source.");
   if (name && nameKey(name).length < 2) throw new RefError("Enter at least two letters or digits.");
   const after = cursor ? position(cursor) : undefined;
   const states = state ? [state] : Object.keys(registers);
+  if (only === "none" || (only && source && only !== source)) return { candidates: [], next: null };
   const kinds = source ? [source] : Object.keys(sources) as DirectorySource[];
-  const rows = (await Promise.all(kinds.map((k) => readPage(db, k, states, name, after)))).flat();
+  const rows = only ? await readFiltered(db, only, pairsFor(await pairs(db, only), filters).filter((p) => !state || p.state === state), name, after)
+    : (await Promise.all(kinds.map((k) => readPage(db, k, states, name, after)))).flat();
   const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   rows.sort((a, b) => compare(a.state, b.state) || compare(a.key, b.key) || compare(a.kind, b.kind) || compare(a.id, b.id));
   const page = rows.slice(0, pageSize);

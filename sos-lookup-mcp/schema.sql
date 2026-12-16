@@ -16,8 +16,8 @@ CREATE TABLE IF NOT EXISTS entities (
   home TEXT,                      -- two letters: the state an out-of-state registrant was formed in. Null when formed at home
   PRIMARY KEY (state, entity_id)
 ) WITHOUT ROWID;
-CREATE INDEX IF NOT EXISTS entities_name ON entities (state, name_key);
-CREATE INDEX IF NOT EXISTS entities_home ON entities (home, name_key) WHERE home IS NOT NULL;
+CREATE INDEX IF NOT EXISTS entities_names ON entities (state, name_key);
+CREATE INDEX IF NOT EXISTS entities_homes ON entities (home, name_key) WHERE home IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sync_state (
   state TEXT PRIMARY KEY,
@@ -77,3 +77,18 @@ CREATE TABLE IF NOT EXISTS charities (
 CREATE INDEX IF NOT EXISTS charities_match ON charities (state, match_key);
 CREATE INDEX IF NOT EXISTS charities_register ON charities (state, register_number);
 CREATE INDEX IF NOT EXISTS charities_ein ON charities (ein);
+
+-- Filters by legal form and standing, tax exemption and cause, and charity standing. Each index holds one filter
+-- combination in name order, and `facets` says which combinations exist and how many records each has.
+CREATE INDEX IF NOT EXISTS entities_facets ON entities (state, type, status, name_key);
+CREATE INDEX IF NOT EXISTS nonprofits_facets ON nonprofits (state, subsection, substr(ntee, 1, 1), match_key);
+CREATE INDEX IF NOT EXISTS charities_facets ON charities (state, status, may_solicit, match_key);
+CREATE TABLE IF NOT EXISTS facets (
+  kind TEXT NOT NULL,   -- business, nonprofit or charity
+  state TEXT NOT NULL,
+  a TEXT NOT NULL,      -- business: type. nonprofit: subsection. charity: status. Empty when the source gives none
+  b TEXT NOT NULL,      -- business: status. nonprofit: first letter of the NTEE code. charity: may_solicit
+  n INTEGER NOT NULL,
+  counted TEXT NOT NULL,
+  PRIMARY KEY (kind, state, a, b)
+) WITHOUT ROWID;
