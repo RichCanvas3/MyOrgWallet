@@ -11,11 +11,15 @@ import { readSite, type Page, type SiteRead } from "./site";
 type Claude = { messages: { create(body: Anthropic.MessageCreateParamsNonStreaming, options?: Anthropic.RequestOptions): Promise<Anthropic.Message> } };
 const letters = (s: string) => s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 const titles = /\b(?:ph ?d|m ?d|esq|jr|sr|ii|iii|iv|cpa|mba|rev|reverend|dr|mr|mrs|ms|father|fr|sister|rabbi|pastor|hon|ed ?d|d ?min|msw|jd)\b/g;
-const nameParts = (s: string) => letters(s.replace(/\([^)]*\)|["“][^"”]*["”]/g, " ")).replace(titles, " ").split(/\s+/).filter((w) => w.length > 1);
-/** The same person: the last names agree and the first names agree or one shortens the other. */
+/** "Jerry Macdonald, Ph.D." without what follows the name. "Smith, Dan" is left whole. */
+const called = (s: string) => /^[^,]*\S\s+\S[^,]*,/.test(s) ? s.split(",")[0]! : s;
+const nameParts = (s: string) => letters(called(s).replace(/\([^)]*\)|["“][^"”]*["”]/g, " ")).replace(titles, " ").split(/\s+/).filter((w) => w.length > 1);
+const short = "gerald jerry|jerome jerry|robert bob rob bobby|william bill will billy|richard rick dick rich|james jim jimmy|john jack johnny|michael mike|thomas tom|charles chuck charlie|edward ed ted eddie|joseph joe|daniel dan danny|david dave|steven steve stephen|kenneth ken|ronald ron|donald don|lawrence larry|anthony tony|timothy tim|margaret peggy maggie meg|elizabeth liz beth betsy|katherine kathy kate katie|catherine cathy kate|patricia pat patty|jennifer jen jenny|susan sue|deborah deb debbie|barbara barb|christopher chris|christine chris|matthew matt|andrew andy drew|gregory greg|jeffrey jeff|samuel sam|benjamin ben|alexander alex|theodore ted|francis frank|henry hank|rebecca becky|pamela pam|cynthia cindy|victoria vicky".split("|").map((g) => g.split(" "));
+const sameFirst = (a: string, b: string) => a === b || (a.length > 2 && b.startsWith(a)) || (b.length > 2 && a.startsWith(b)) || short.some((g) => g.includes(a) && g.includes(b));
+/** The same person: the last names agree and the first names agree or one is short for the other. */
 export function samePerson(a: string, b: string) {
   const [x, y] = [nameParts(a), nameParts(b)];
-  return x.length > 1 && y.length > 1 && x.at(-1) === y.at(-1) && (x[0] === y[0] || (x[0]!.length > 2 && y[0]!.startsWith(x[0]!)) || (y[0]!.length > 2 && x[0]!.startsWith(y[0]!)));
+  return x.length > 1 && y.length > 1 && x.at(-1) === y.at(-1) && sameFirst(x[0]!, y[0]!);
 }
 /** "GERALD MACDONALD" as "Gerald Macdonald". A name with small letters is left as it is. */
 const cased = (s: string) => /[a-z]/.test(s) ? s.trim() : s.trim().toLowerCase().replace(/(^|[\s.'’-])(\p{L})/gu, (_, a, b) => a + b.toUpperCase()).replace(/\bMc(\p{L})/gu, (_, c) => "Mc" + c.toUpperCase())
@@ -30,7 +34,7 @@ const phone = (v: string) => { const m = phoneOf(v); return m ? `(${m[1]}) ${m[2
 const social: [RegExp, string][] = [[/^https?:\/\/(?:[a-z]+\.)?linkedin\.com\/(?:company|school|showcase)\/[^/?#]+/i, "LinkedIn"], [/^https?:\/\/(?:www\.|m\.)?facebook\.com\/(?!sharer|share|dialog|plugins|tr\b)[^?#]+/i, "Facebook"], [/^https?:\/\/(?:www\.)?instagram\.com\/[^/?#]+/i, "Instagram"], [/^https?:\/\/(?:www\.)?youtube\.com\/(?:@|c\/|channel\/|user\/)[^/?#]+/i, "YouTube"], [/^https?:\/\/(?:www\.)?(?:x|twitter)\.com\/(?!intent|share|home)[^/?#]+/i, "X"]];
 const profileOf = (url: string) => /^https?:\/\/(?:[a-z]+\.)?linkedin\.com\/in\/([^/?#]+)/i.exec(url);
 /** A profile is this person's when its address has their last name, and their first name or its initial. */
-const profileFits = (url: string, name: string) => { const slug = letters(decodeURIComponent(profileOf(url)?.[1] ?? "")).replace(/ /g, ""), parts = nameParts(name); return parts.length > 1 && slug.includes(parts.at(-1)!) && (slug.includes(parts[0]!.slice(0, 3)) || slug[0] === parts[0]![0]); };
+const profileFits = (url: string, name: string) => { const slug = letters(decodeURIComponent(profileOf(url)?.[1] ?? "")).replace(/ /g, ""), parts = nameParts(name); return parts.length > 1 && slug.includes(parts.at(-1)!) && (short.some((g) => g.includes(parts[0]!) && g.some((n) => slug.startsWith(n))) || slug.includes(parts[0]!.slice(0, 3)) || slug[0] === parts[0]![0]); };
 /** An address is this person's when the part before the @ is made of their own name. */
 const mailFits = (mail: string, name: string) => {
   const local = letters(mail.split("@")[0]!).replace(/ /g, ""), p = nameParts(name), first = p[0], last = p.at(-1);
@@ -68,7 +72,7 @@ async function peopleOn(claude: Claude, name: string, pages: Page[], signal: Abo
 type Found = { linkedin: string; background: { text: string; page: string }[] };
 const report: Anthropic.Tool = {
   name: "report_person", strict: true, description: "Give what the search results say about this person's work. Call it once, after searching.",
-  input_schema: object({ linkedin: { ...str, description: "The address of this person's own LinkedIn profile, copied from a search result that also names this employer. Empty if none does." }, background: { type: "array", items: object({ text: { ...str, description: "One short sentence on a job, start year, degree or professional field." }, page: { ...str, description: "The address of the search result that says it, copied exactly." } }) } }) as Anthropic.Tool["input_schema"],
+  input_schema: object({ linkedin: { ...str, description: "The address of this person's own LinkedIn profile, copied from a search result that also names this employer. Empty if none does." }, background: { type: "array", items: object({ text: { ...str, description: "One short sentence stating a job, start year, degree or professional field. Only a fact about the person: nothing about the search, the pages or what was not found. Write it without he, she, him or her." }, page: { ...str, description: "The address of the search result that says it, copied exactly." } }) } }) as Anthropic.Tool["input_schema"],
 };
 /** Haiku looks for the leader's public work profile. Only pages its search returned can stand behind what it says. */
 async function leaderOnWeb(claude: Claude, person: ResearchPerson, org: { name: string; city: string | null; state: string | null }, signal: AbortSignal) {
@@ -82,7 +86,10 @@ async function leaderOnWeb(claude: Claude, person: ResearchPerson, org: { name: 
     const call = reply.content.find((b) => b.type === "tool_use" && b.name === "report_person");
     if (reply.stop_reason === "tool_use" && call?.type === "tool_use") {
       const f = call.input as Found;
-      return { linkedin: pages.has(f.linkedin) && profileFits(f.linkedin, person.name) ? { url: f.linkedin, title: pages.get(f.linkedin)! } : null, background: f.background.filter((b) => pages.has(b.page) && b.text.trim() && b.text.length < 300).slice(0, 4).map((b) => ({ text: b.text.trim(), url: b.page, title: pages.get(b.page)! })) };
+      // A profile the search returned whose own title names the person and this employer counts too.
+      const telling = letters(org.name).split(" ").filter((w) => w.length > 2 && !common.has(w)), titledSo = [...pages].filter(([url, title]) => profileFits(url, person.name) && telling.length > 0 && telling.every((w) => letters(title).includes(w)));
+      if (!f.linkedin && titledSo.length === 1) f.linkedin = titledSo[0]![0];
+      return { linkedin: pages.has(f.linkedin) && profileFits(f.linkedin, person.name) ? { url: f.linkedin, title: pages.get(f.linkedin)! } : null, background: f.background.filter((b) => pages.has(b.page) && b.text.trim() && b.text.length < 300 && !/\b(?:I|did not|not found|no (?:public )?page|search results?)\b/.test(b.text) && !/\b(?:he|she|him|his|her|hers)\b/i.test(b.text)).slice(0, 4).map((b) => ({ text: b.text.trim(), url: b.page, title: pages.get(b.page)! })) };
     }
     if (reply.stop_reason === "refusal" || reply.stop_reason === "max_tokens") break;
     messages.push({ role: "assistant", content: reply.content });
@@ -98,7 +105,7 @@ export async function gather(env: FindEnv, start: ResearchStart, { client, read 
   const add = (list: Said[], value: string | null, from: string) => { if (!value) return; const had = list.find((x) => x.value.toLowerCase() === value.toLowerCase()); if (!had) list.push({ value, from: [from] }); else if (!had.from.includes(from)) had.from.push(from); };
   const person = (name: string, role: string | null, from: string) => {
     let p = people.find((x) => samePerson(x.name, name));
-    if (!p) people.push(p = { name: name.trim().split(/\s+/).map((w) => /^\p{Lu}{4,}$/u.test(w) ? cased(w) : w).join(" ").replace(/^[^a-z]+$/, cased), role: role ? cased(role) : null, from: [] });
+    if (!p) people.push(p = { name: called(name).trim().split(/\s+/).map((w) => /^\p{Lu}{4,}$/u.test(w) ? cased(w) : w).join(" ").replace(/^[^a-z]+$/, cased), role: role ? cased(role) : null, from: [] });
     if (!p.from.includes(from)) p.from.push(from);
     return p;
   };
@@ -144,7 +151,7 @@ export async function gather(env: FindEnv, start: ResearchStart, { client, read 
   const idOf = (p: { url: string }) => source({ title: pages.find((x) => x.url === p.url)?.title || "Website", url: p.url, date: today, kind: "website" });
   if (claude && pages.length) try {
     read_ = await peopleOn(claude, start.name, pages, signal);
-    for (const p of read_.people) { const had = people.find((x) => samePerson(x.name, p.name)), x = person(p.name, p.role, idOf({ url: p.page })); if (had) { x.name = p.name; x.role = p.role; } if (p.background) (x.background ??= []).push({ value: p.background, from: [idOf({ url: p.page })] }); }
+    for (const p of read_.people) { const had = people.find((x) => samePerson(x.name, p.name)), x = person(p.name, p.role, idOf({ url: p.page })); if (had) { x.name = called(p.name).trim(); x.role = p.role; } if (p.background) (x.background ??= []).push({ value: p.background, from: [idOf({ url: p.page })] }); }
   } catch (e) { notes.push("The website's list of people could not be read just now."); console.error("site people", e instanceof Anthropic.APIError ? e.status : "", e instanceof Error ? e.name : ""); }
   for (const page of pages) {
     const domain = domainOf(page.url), mails = [...page.links.flatMap((l) => /^mailto:/i.test(l.href) ? [l.href.slice(7).split("?")[0]!] : []), ...page.text.match(addressOf) ?? []].map((m) => { try { return decodeURIComponent(m).trim().toLowerCase(); } catch { return ""; } });

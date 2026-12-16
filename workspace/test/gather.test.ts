@@ -43,7 +43,7 @@ test("nothing is taken from a website that does not name the organization", asyn
 test("Haiku's people must be on the page, and its web facts on a page its search returned", async () => {
   const replies: any[] = [
     { stop_reason: "end_turn", content: [{ type: "text", text: JSON.stringify({ founded: "1999", mission: "We cure everything", programs: ["Moon trips"], people: [{ name: "Max Ode", role: "Program Director", background: "", page: "P1" }, { name: "Made Up", role: "CEO", background: "", page: "P1" }, { name: "Dana Reyes", role: "President and CEO", background: "Dana joined in 2016.", page: "P1" }] }) }] },
-    { stop_reason: "tool_use", content: [{ type: "web_search_tool_result", content: [{ url: "https://news.org/dana", title: "News" }] }, { type: "tool_use", name: "report_person", input: { linkedin: "https://www.linkedin.com/in/dana-reyes-zz", background: [{ text: "COO before 2016.", page: "https://news.org/dana" }, { text: "Won a prize.", page: "https://made.up" }] } }] },
+    { stop_reason: "tool_use", content: [{ type: "web_search_tool_result", content: [{ url: "https://news.org/dana", title: "News" }] }, { type: "tool_use", name: "report_person", input: { linkedin: "https://www.linkedin.com/in/dana-reyes-zz", background: [{ text: "COO before 2016.", page: "https://news.org/dana" }, { text: "I did not find a degree.", page: "https://news.org/dana" }, { text: "She led it for years.", page: "https://news.org/dana" }, { text: "Won a prize.", page: "https://made.up" }] } }] },
   ];
   const r = await gather({}, start(), { read, now, client: { messages: { create: async () => replies.shift() } } });
   assert.ok(r.people.some((p) => p.name === "Max Ode") && !r.people.some((p) => p.name === "Made Up"));
@@ -66,6 +66,6 @@ test("a site's robots.txt is followed, and a site that sends visitors elsewhere 
 });
 
 test("people are the same when their last names agree and one first name shortens the other", () => {
-  assert.ok(samePerson("Gerald Macdonald PhD", "GERALD MACDONALD") && samePerson("Dan Smith", "Daniel Q. Smith"));
+  assert.ok(samePerson("Gerald Macdonald PhD", "GERALD MACDONALD") && samePerson("Dan Smith", "Daniel Q. Smith") && samePerson("Jerry Macdonald, Ph.D.", "Gerald Macdonald") && samePerson("Jamal B. Dennis, M.Ed., M.Ed.Admin.", "Jamal Dennis"));
   assert.ok(!samePerson("Dana Smith", "Dan Jones") && !samePerson("Smith", "Dan Smith") && !samePerson("Mary Smith", "Mark Smith"));
 });
