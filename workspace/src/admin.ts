@@ -2,7 +2,7 @@ import { Failure, home } from "./authority";
 import { organizationTool, type Fetcher } from "./sos-lookup";
 import { schemes } from "../../sos-lookup-mcp/src/concepts";
 import { findOrganization, type FindEnv } from "./find";
-import { countries } from "../../sos-lookup-mcp/src/countries";
+import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
 import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, FilterList, NewOrganization, Profile } from "../../sos-lookup-mcp/src/records";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 
@@ -48,6 +48,11 @@ function stateCode(value: unknown) {
   return value;
 }
 
+/** A state, the District of Columbia or a territory. Only states have a register to search. */
+function areaCode(value: unknown) {
+  if (typeof value !== "string" || !Object.hasOwn(usAreas, value)) throw new Failure(400, "Choose a US state or territory.");
+  return value;
+}
 function countryCode(value: unknown) {
   if (typeof value !== "string" || !Object.hasOwn(countries, value)) throw new Failure(400, "Choose a country from the list.");
   return value;
@@ -66,8 +71,8 @@ function newOrganization(value: unknown): NewOrganization {
   if (!Array.isArray(sources) || sources.length > 8) throw new Failure(400, "Give at most 8 sources.");
   const ein = given(o.ein) ? field(o.ein, "an EIN", 10).replace("-", "") : undefined;
   return {
-    key: optional(o.key, "a record", 300) ?? "hand:" + crypto.randomUUID(), fromRegistry: o.fromRegistry === true, name: field(o.name, "an organization name", 300),
-    kind: optional(o.kind, "a kind", 120), country, region: country === "US" && given(o.region) ? stateCode(o.region) : optional(o.region, "a state or province", 80),
+    key: optional(o.key, "a record", 300) ?? "hand:" + crypto.randomUUID(), name: field(o.name, "an organization name", 300),
+    kind: optional(o.kind, "a kind", 120), country, region: country === "US" && given(o.region) ? areaCode(o.region) : optional(o.region, "a state or province", 80),
     city: optional(o.city, "a city", 100), website: given(o.website) ? webAddress(o.website, "a website") : undefined, ein,
     source: optional(o.source, "a source", 200) ?? "Entered by hand",
     sources: sources.map((s: Input) => ({ title: field(s?.title, "a source title", 500), url: webAddress(s?.url, "a source address") })),
@@ -83,7 +88,7 @@ function chosenFilters(value: unknown): DirectoryFilters | undefined {
   }));
 }
 
-/** Marks what has been added already. A failure here only leaves the marks off. */
+/** Marks what the directory already has. A failure here leaves the marks off, and adding checks again. */
 const flagged = (env: AdminEnv, entries: DirectoryEntry[]) =>
   entries.length ? env.SOS_DIRECTORY.flag(entries).catch(() => entries) : entries;
 
@@ -105,7 +110,7 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
     };
   }
   if (input.action === "find") {
-    const near = input.state !== undefined ? registers[stateCode(input.state)]!.name : input.country !== undefined ? countries[countryCode(input.country)] : undefined;
+    const near = input.state !== undefined ? usAreas[areaCode(input.state)] : input.country !== undefined ? countries[countryCode(input.country)] : undefined;
     const found = await findOrganization(env, field(input.name, "an organization name", 200, 3), near);
     return { ...found, candidates: await flagged(env, found.candidates) };
   }
@@ -126,7 +131,7 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
       throw new Failure(400, "Choose a directory source.");
     const query: DirectoryQuery = {
       source,
-      state: input.state === undefined ? undefined : stateCode(input.state),
+      state: input.state === undefined ? undefined : areaCode(input.state),
       ...(input.country !== undefined && { country: countryCode(input.country) }),
       name: input.name === undefined ? undefined : field(input.name, "a name", 200, 2),
       cursor: input.cursor === undefined ? undefined : field(input.cursor, "a page reference", 2048),

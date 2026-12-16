@@ -73,7 +73,7 @@ test("A2A checks the signed MyOrgWallet session and current stewardship before e
     { name: "organization.search", arguments: { name: "Example", jurisdiction: "US-NY", limit: 50 } },
     ["RA000628:123", "Example"],
     // The account saved is the one that signed in, never one named in the request.
-    [{ key: "wikidata:Q1", fromRegistry: false, name: "Red Cross", kind: undefined, country: "CH", region: undefined, city: "Geneva", website: "https://www.icrc.org/", ein: "986001029",
+    [{ key: "wikidata:Q1", name: "Red Cross", kind: undefined, country: "CH", region: undefined, city: "Geneva", website: "https://www.icrc.org/", ein: "986001029",
       source: "Wikidata", sources: [{ title: "Wikidata", url: "https://www.wikidata.org/wiki/Q1" }] }, who.address],
     ["remove", "1"],
   ]);

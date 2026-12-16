@@ -183,7 +183,7 @@ test("the IRS files of every state are loaded, and answer beside a register that
     return new Response("EIN,NAME,STREET,CITY,STATE,ZIP,SUBSECTION,RULING,DEDUCTIBILITY,NTEE_CD,SORT_NAME\n" + Array.from({ length: 100 }, (_, i) => `${String(asked.length * 1000 + i).padStart(9, "0")},LANTERN ${i},9 SECRET ST,DOVER,${state},19901,03,200101,1,P20,\n`).join(""), { headers: { "last-modified": "Mon, 07 Dec 2026 10:00:00 GMT" } });
   }) as typeof fetch;
   const first = await syncAllNonprofits(db, Date.now() + 60_000, irs);
-  assert.equal(Object.keys(first.loaded).length, 49);
+  assert.equal(Object.keys(first.loaded).length, 52);
   assert.deepEqual(first.failed, ["WY"]);
   assert.deepEqual((await syncAllNonprofits(db, Date.now() + 60_000, irs)).loaded, {});
   assert.deepEqual((await syncAllNonprofits(db, 0, irs)).loaded, {}); // past its deadline it asks for nothing

@@ -36,7 +36,8 @@ CREATE TABLE IF NOT EXISTS nonprofits (
   name TEXT NOT NULL,
   dba TEXT,                        -- the IRS SORT_NAME: often a chapter or "doing business as" name
   match_key TEXT NOT NULL,         -- name without legal suffixes, for matching Secretary of State names
-  street TEXT, city TEXT, state TEXT NOT NULL, zip TEXT,
+  street TEXT, city TEXT, state TEXT NOT NULL, zip TEXT, -- XX: outside the states, D.C. and the territories
+  country TEXT,                    -- ISO 3166-1, for state XX, when the IRS says
   subsection TEXT,                 -- 501(c) subsection, e.g. 03
   ntee TEXT,
   ruling TEXT,                     -- YYYYMM of the exemption ruling
@@ -93,11 +94,10 @@ CREATE TABLE IF NOT EXISTS facets (
   PRIMARY KEY (kind, state, a, b)
 ) WITHOUT ROWID;
 
--- Organizations a workspace steward added by hand, from a registry record or a web find. Any country, or none.
+-- Organizations a workspace steward added by hand because no table here held them. Any country, or none.
 CREATE TABLE IF NOT EXISTS added_organizations (
   id TEXT PRIMARY KEY,
   source_key TEXT NOT NULL UNIQUE, -- the record it came from: "RA000599:123", "ein:12-3456789", "lei:…", "wikidata:Q…", or the name and place
-  from_registry INTEGER NOT NULL,  -- 1 when the same record is also listed in entities, nonprofits or charities
   name TEXT NOT NULL,
   name_key TEXT NOT NULL,
   kind TEXT,                       -- in plain words, e.g. International organization

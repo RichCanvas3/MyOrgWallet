@@ -85,7 +85,9 @@ export type DirectoryEntry = Omit<Candidate, "ref"> & {
   why?: string;
   /** Identifies a find with no registry reference, e.g. "wikidata:Q5987345". */
   key?: string;
-  /** Set once a steward has added it to MyOrgWallet. */
+  /** True when a register, the IRS list or a charity registry kept in the directory has it. */
+  held?: boolean;
+  /** Set once a steward has added it to the directory. */
   added?: { id: string; at: string };
   record?: {
     kind: RegistrySource;
@@ -104,7 +106,7 @@ export type DirectoryEntry = Omit<Candidate, "ref"> & {
 };
 export type Link = { title: string; url: string };
 export type NewOrganization = {
-  key: string; fromRegistry: boolean; name: string; kind?: string; country?: string; region?: string; city?: string;
+  key: string; name: string; kind?: string; country?: string; region?: string; city?: string;
   website?: string; ein?: string; source: string; sources: Link[];
 };
 /** The one name a listing goes by, to tell whether it has been added. A charity may have no reference of its own. */

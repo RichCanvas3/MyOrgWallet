@@ -171,7 +171,7 @@ export async function saveSync(db: D1Database, s: SyncState) {
 
 export type StoredNonprofit = {
   ein: string; name: string; dba: string | null; match_key: string; street: string | null; city: string | null; state: string;
-  zip: string | null; subsection: string | null; ntee: string | null; ruling: string | null;
+  country: string | null; zip: string | null; subsection: string | null; ntee: string | null; ruling: string | null;
   deductibility: string | null; file_modified: string;
 };
 

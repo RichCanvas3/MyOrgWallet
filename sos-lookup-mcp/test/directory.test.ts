@@ -65,7 +65,7 @@ test("state lookup includes an unlinked charity with the same details as the dir
   await db.prepare("INSERT INTO charities (state, charity_id, name, match_key, status, may_solicit, as_of, loaded) VALUES ('CA','C1','Aspen','ASPEN','Suspended',0,'2026-09-06','2026-11-12')").run();
   const result = await searchOrganizations({ db, sources: [colorado()], query: async () => [] }, "Aspen", "US-CA");
   assert.deepEqual(result.candidates, []);
-  assert.deepEqual(result.stateCharities, (await browse(db, { state: "CA" })).candidates);
+  assert.deepEqual(result.stateCharities, (await browse(db, { state: "CA" })).candidates.map(({ held, ...c }) => c));
 });
 
 test("a profile resolves once, keeps the registration during an outage, and distinguishes out-of-state namesakes", async (t) => {

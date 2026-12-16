@@ -5,7 +5,7 @@ import {
 } from "@mui/material";
 import Add from "@mui/icons-material/Add";
 import Check from "@mui/icons-material/Check";
-import { countries } from "../../sos-lookup-mcp/src/countries";
+import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
 import { entryKey, type DirectoryEntry } from "../../sos-lookup-mcp/src/records";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 import { callSkill } from "../service/workspaceAgent";
@@ -13,25 +13,25 @@ import { callSkill } from "../service/workspaceAgent";
 /** What to add: a row of the results, or only a name when nothing was found. */
 export type Addition = Pick<DirectoryEntry, "name"> & Partial<DirectoryEntry>;
 const stateOf = (authority?: string) => Object.values(registers).find((r) => r.authority === authority)?.state;
-const isRegistry = (row: Addition) => !!row.record || /^(RA|ein:)/.test(row.ref ?? "");
 
 /** Where the row says it is, or else the state that registers it. */
 function placeOf(row: Addition) {
   if (row.place) return { country: row.place.country ?? "", region: row.place.region ?? "", city: row.place.city ?? "" };
   const [, city = "", region = ""] = /^([^,]+), ([A-Z]{2})$/.exec(row.address ?? "") ?? [];
-  if (Object.hasOwn(registers, region)) return { country: "US", region, city };
+  if (Object.hasOwn(usAreas, region)) return { country: "US", region, city };
   const home = row.record?.state ?? stateOf(row.ref?.split(":")[0]);
   // An address with a region that is not a US state is abroad. Which country is for the steward to say.
   return region || !home ? { country: "", region: "", city } : { country: "US", region: home, city: "" };
 }
 
 export function AddButton({ row, open, size = "small" }: { row: Addition; open: (row: Addition) => void; size?: "small" | "medium" }) {
+  if (row.held) return null;
   return row.added ? (
     <Stack component="span" direction="row" alignItems="center" justifyContent="center" gap={0.5} color="success.main" sx={{ minWidth: 76 }}>
       <Check fontSize="small" /><Typography component="span" variant="body2" fontWeight={600}>Added</Typography>
     </Stack>
   ) : (
-    <Button size={size} variant="outlined" startIcon={<Add />} aria-label={"Add " + row.name + " to MyOrgWallet"}
+    <Button size={size} variant="outlined" startIcon={<Add />} aria-label={"Add " + row.name + " to the directory"}
       sx={{ minWidth: 76, textTransform: "none" }} onClick={() => open(row)}>Add</Button>
   );
 }
@@ -49,7 +49,7 @@ export function AddDialog({ row, close, saved }: { row: Addition; close: () => v
       const key = entryKey({ ref: row.ref ?? null, key: row.key, record: row.record });
       const website = form.website.trim();
       const result = await callSkill<Saved>("myorgwallet.admin.organizations", { action: "add", organization: {
-        key: key ?? undefined, fromRegistry: isRegistry(row), name: form.name, kind: row.entityType?.slice(0, 120) || undefined, country: form.country || undefined,
+        key: key ?? undefined, name: form.name, kind: row.entityType?.slice(0, 120) || undefined, country: form.country || undefined,
         region: form.region.trim() || undefined, city: form.city.trim() || undefined,
         website: website && !/^https?:\/\//i.test(website) ? "https://" + website : website || undefined,
         ein: row.ein || undefined, source: row.source,
@@ -64,7 +64,7 @@ export function AddDialog({ row, close, saved }: { row: Addition; close: () => v
   return (
     <Dialog open onClose={busy ? undefined : close} fullWidth fullScreen={mobile} maxWidth="sm" aria-labelledby="add-title">
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void save(); }} sx={{ display: "contents" }}>
-        <DialogTitle id="add-title">Add to MyOrgWallet</DialogTitle>
+        <DialogTitle id="add-title">Add to the directory</DialogTitle>
         <DialogContent dividers>
           <Stack spacing={2} sx={{ pt: 0.5 }}>
             <Typography variant="body2" color="text.secondary">
@@ -82,7 +82,7 @@ export function AddDialog({ row, close, saved }: { row: Addition; close: () => v
                 <TextField select label="State" size="small" value={form.region || "none"} slotProps={{ select: { MenuProps: { slotProps: { paper: { sx: { maxHeight: 420 } } } } } }}
                   onChange={(e) => set({ region: e.target.value === "none" ? "" : e.target.value })}>
                   <MenuItem value="none">No state</MenuItem>
-                  {Object.values(registers).map((r) => <MenuItem key={r.state} value={r.state}>{r.name}</MenuItem>)}
+                  {Object.entries(usAreas).map(([code, name]) => <MenuItem key={code} value={code}>{name}</MenuItem>)}
                 </TextField>
               ) : (
                 <TextField label="State or province" size="small" value={form.region} disabled={!form.country} onChange={(e) => set({ region: e.target.value })} slotProps={{ htmlInput: { maxLength: 80 } }} />

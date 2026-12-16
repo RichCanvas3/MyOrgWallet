@@ -3,7 +3,8 @@
 // matched). An organization is canonical; registrations and identifiers are facts about it, so one company with
 // several registrations stays one organization.
 import { charitiesByEin, charitiesNamed, charityDetails, entityExtras, type Charity, type Query } from "./colorado-live";
-import { formatEin } from "./irs";
+import { ABROAD, placeName } from "./countries";
+import { formatEin, irsFileOf } from "./irs";
 import { leiFor, gleif, openCorporates, type LeiRecord } from "./live";
 import { samEntities, secCompanies } from "./federal";
 import { getAuthority } from "./authorities";
@@ -166,7 +167,7 @@ async function resolveRegistered(ctx: Context, state: string, number: string, na
   const known = b.identifiers.find((i) => i.scheme === "ein"), exempt = answer.taxExempt.find((n) => known && n.ein === einDigits(known.value));
   if (exempt) {
     const at = b.prove({ claim: "tax-exempt organization", value: `${exempt.name} · EIN ${formatEin(exempt.ein)} · 501(c)(${Number(exempt.subsection) || "?"})`, source: "IRS Exempt Organizations Business Master File", method: "identifier match", confidence: "authoritative",
-      "prov:wasDerivedFrom": "https://www.irs.gov/pub/irs-soi/eo_" + exempt.state.toLowerCase() + ".csv", sourceUpdated: exempt.asOf });
+      "prov:wasDerivedFrom": irsFileOf(exempt.state), sourceUpdated: exempt.asOf });
     b.registrations.push({ kind: "tax-exempt", authority: authorities.IRS, authorityName: "Internal Revenue Service", localId: formatEin(exempt.ein), legalName: exempt.name, status: "Exempt · 501(c)(" + (Number(exempt.subsection) || "?") + ")",
       address: [exempt.city, exempt.state].filter(Boolean).join(", "), url: "https://apps.irs.gov/app/eos/", evidence: at });
   }
@@ -338,14 +339,14 @@ export async function resolveOrganization(ctx: Context, ref: string, name?: stri
       source: "IRS Exempt Organizations Business Master File",
       method: byId ? "identifier match" : "name match",
       confidence: byId || !entity ? "authoritative" : "probable",
-      "prov:wasDerivedFrom": "https://www.irs.gov/pub/irs-soi/eo_" + nonprofit.state.toLowerCase() + ".csv",
+      "prov:wasDerivedFrom": irsFileOf(nonprofit.state),
       sourceUpdated: nonprofit.file_modified,
     });
     b.identify({ scheme: "ein", value: formatEin(nonprofit.ein), authority: "IRS", authorityName: "Internal Revenue Service", evidence: ev });
     b.registrations.push({
       kind: "tax-exempt", authority: authorities.IRS, authorityName: "Internal Revenue Service", localId: formatEin(nonprofit.ein),
       legalName: nonprofit.name, status: "Exempt · 501(c)(" + (Number(nonprofit.subsection ?? 0) || "?") + ")",
-      address: [nonprofit.street, nonprofit.city, [nonprofit.state, nonprofit.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "),
+      address: nonprofit.state === ABROAD ? placeName(nonprofit) ?? "" : [nonprofit.street, nonprofit.city, [nonprofit.state, nonprofit.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "),
       url: "https://apps.irs.gov/app/eos/", evidence: ev,
     });
   }

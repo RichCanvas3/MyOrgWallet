@@ -1,8 +1,7 @@
--- Organizations a workspace steward added by hand, from a registry record or a web find. Any country, or none.
+-- Organizations a workspace steward added by hand because no table here held them. Any country, or none.
 CREATE TABLE IF NOT EXISTS added_organizations (
   id TEXT PRIMARY KEY,
   source_key TEXT NOT NULL UNIQUE, -- the record it came from: "RA000599:123", "ein:12-3456789", "lei:…", "wikidata:Q…", or the name and place
-  from_registry INTEGER NOT NULL,  -- 1 when the same record is also listed in entities, nonprofits or charities
   name TEXT NOT NULL,
   name_key TEXT NOT NULL,
   kind TEXT,                       -- in plain words, e.g. International organization

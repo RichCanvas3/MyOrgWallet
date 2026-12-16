@@ -30,6 +30,15 @@ export const californiaMay = (r: Row): Charity | null => charity("CA", { id: t(r
 export const californiaMayNot = (r: Row, asOf: string): Charity | null => charity("CA", { id: t(r["Registration Number"]), name: t(r["Entity Name"]), ein: digits(r.FEIN), register: californiaNumber(r["SOS Entity Number"]),
   status: [t(r["Registration Status"]), t(r["Entity Status"])].filter((s) => s && s !== "Listed").join(" · ") || null, maySolicit: false, city: t(r.City) || null, region: t(r.State) || null, asOf });
 
+/** A credential that was applied for and never given is not a registration, and one held by a person is not an organization's. */
+export const connecticut = (r: Row, asOf: string): Charity | null => {
+  const status = t(r.status), reason = t(r.statusreason);
+  if (/^(EXPIRED APPLICATION|PENDING|DENIED)$/.test(status) || t(r.type) === "INDIVIDUAL") return null;
+  const more = reason && !["CURRENT", status].includes(reason) && !/^(ACTIVE|STATUS CHANGED|EXPIRED APPLICATION)$/.test(reason) ? " · " + reason : "", said = (status + more).toLowerCase();
+  return charity("CT", { id: t(r.fullcredentialcode), name: t(r.name), ein: null, register: null, status: said ? said[0]!.toUpperCase() + said.slice(1).replace(/· ./g, (m) => m.toUpperCase()) : null,
+    maySolicit: /^ACTIVE/.test(status) || null, city: t(r.city) || null, region: t(r.state) || null, asOf });
+};
+
 const CA = "https://oag.ca.gov/sites/all/files/agweb/pdfs/charities/reports/";
 /** Lists are read in order. A later one is newer, and its row replaces an earlier one. */
 export const registries: Registry[] = [
@@ -37,7 +46,11 @@ export const registries: Registry[] = [
     { url: CA + "charities-may-operate.csv", read: californiaMay, least: 120_000 },
     { url: CA + "charities-may-not-operate.csv", read: californiaMayNot, least: 35_000 },
   ] },
+  { state: "CT", label: "Connecticut Department of Consumer Protection, Public Charities", page: "https://data.ct.gov/d/fw2e-ihkj", lists: [
+    { url: "https://data.ct.gov/resource/fw2e-ihkj.csv?$limit=100000&$order=credentialid", read: connecticut, least: 14_000 },
+  ] },
   { state: "KS", label: "Kansas Attorney General, Charitable Organizations", page: "https://www.ag.ks.gov/divisions/public-protection/resources/registration-directory-for-charitable-organizations", lists: [] },
+  { state: "MS", label: "Mississippi Secretary of State, Report on Charitable Organizations", page: "https://www.sos.ms.gov/content/documents/sec_char/2025Charitable%20Giving%20Annual%20Report2%204.pdf", lists: [] },
   { state: "NH", label: "New Hampshire Department of Justice, Charitable Trusts Unit", page: "https://doj.nh.gov/charitable-trusts/registered-charities.htm", lists: [] },
   { state: "OR", label: "Oregon Department of Justice, Charities", page: "https://justice.oregon.gov/charities", lists: [] },
 ];

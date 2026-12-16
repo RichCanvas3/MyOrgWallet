@@ -3,7 +3,10 @@
 // counts beside each choice, and it says which index ranges to read, so a rare choice is found as fast as a common one.
 import { schemes, type Concept, type SchemeId } from "./concepts";
 import type { DirectoryFilters, RegistrySource, FilterList, FilterOption } from "./records";
-import { registers } from "./states/registers";
+import { ABROAD, usAreas } from "./countries";
+import { irsFileFor } from "./irs";
+
+const places = [...Object.keys(usAreas), ABROAD];
 
 /** Which of a record's two counted values each filter reads. */
 const sides: Record<RegistrySource, Partial<Record<SchemeId, "a" | "b">>> = {
@@ -74,7 +77,7 @@ export function filterLists(all: Pair[], { state, source, filters = {} }: { stat
   }));
   return { total: count("total"), groups: groups.filter((g) => g.options.length),
     sources: { business: count("source:business"), nonprofit: count("source:nonprofit"), charity: count("source:charity") },
-    states: Object.fromEntries(Object.keys(registers).map((s) => [s, count("state:" + s)]).filter(([, n]) => n)) };
+    states: Object.fromEntries(places.map((s) => [s, count("state:" + s)]).filter(([, n]) => n)) };
 }
 
 const key = { business: "", nonprofit: "IRS:", charity: "CHARITY:" }, tables = { business: "entities", nonprofit: "nonprofits", charity: "charities" };
@@ -102,8 +105,8 @@ export async function countFacets(db: D1Database) {
   const synced = new Map((await db.prepare("SELECT state, last_run FROM sync_state").all<{ state: string; last_run: string | null }>()).results.map((r) => [r.state, r.last_run ?? ""]));
   const counted = new Map((await db.prepare("SELECT kind, state, min(counted) AS at FROM facets GROUP BY kind, state").all<{ kind: string; state: string; at: string }>()).results.map((r) => [r.kind + r.state, r.at]));
   const done: string[] = [], failed: string[] = [];
-  for (const kind of Object.keys(sides) as RegistrySource[]) for (const state of Object.keys(registers)) {
-    const last = synced.get(key[kind] + state);
+  for (const kind of Object.keys(sides) as RegistrySource[]) for (const state of places) {
+    const last = synced.get(kind === "nonprofit" ? "IRS:" + irsFileFor(state) : key[kind] + state);
     if (last === undefined || (counted.get(kind + state) ?? "") > last) continue;
     const count = () => countState(db, kind, state);
     // D1 refuses work for ten seconds after too much of it. Wait that out, so lookups get through as well.

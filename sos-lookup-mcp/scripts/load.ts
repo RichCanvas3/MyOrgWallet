@@ -3,7 +3,7 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|NH|OR <path> [--check] | irs [AL CA ...] | counts
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|MS|NH|OR <path> [--check] | irs [AL CA ...] | counts
 // Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:
@@ -16,7 +16,7 @@ import { createInterface } from "node:readline";
 import sevenZip from "7zip-bin";
 import { getPlatformProxy } from "wrangler";
 import { colorado } from "../src/colorado";
-import { IRS_STATES, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
+import { IRS_FILES, irsCovers, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
 import { columns as charityColumns, readRegistry, registries, values as charityValues, type Charity } from "../src/states/charities";
 import { countFacets } from "../src/facets";
 import { csv, files, florida, text, zipStart } from "../src/states/files";
@@ -68,14 +68,14 @@ async function register(code: string) {
 async function irs(wanted: string[]) {
   const held = new Map(ask<{ state: string; high_water: string }>("SELECT state, high_water FROM sync_state WHERE state LIKE 'IRS:%'").map((r) => [r.state, r.high_water]));
   const w = writer("nonprofits", nonprofitColumns, "IRS"), done: string[] = [];
-  for (const code of wanted.length ? wanted : IRS_STATES) {
+  for (const code of wanted.length ? wanted : IRS_FILES) {
     const res = await fetch(irsFile(code)), modified = res.headers.get("last-modified") ?? "";
     if (!res.ok || !modified) throw Error("The IRS returned " + res.status + " for " + code);
     if (held.get("IRS:" + code) === modified) { await res.body?.cancel(); continue; }
     let n = 0;
     for await (const r of csv(text(res.body!))) { const o = nonprofit(r, code === "CO"); if (o) { w.add(nonprofitValues(o, modified)); n++; } }
     if (n < 100) throw Error(code + " looks incomplete");
-    done.push(`DELETE FROM nonprofits WHERE state = '${code}' AND file_modified <> ${q(modified)};`, state("IRS:" + code, modified, n));
+    done.push(`DELETE FROM nonprofits WHERE state IN (${irsCovers(code).map(q).join(",")}) AND file_modified <> ${q(modified)};`, state("IRS:" + code, modified, n));
   }
   w.flush();
   if (done.length) run(done.join("\n"));
@@ -86,8 +86,8 @@ function writeCharities(code: string, rows: Charity[], asOf: string) {
   w.flush();
   run(`DELETE FROM charities WHERE state = '${code}' AND loaded < '${at}';\n` + state("CHARITY:" + code, asOf, rows.length));
 }
-async function charities() {
-  for (const registry of registries.filter((r) => r.lists.length)) { const { rows, asOf } = await readRegistry(registry); writeCharities(registry.state, rows, asOf); }
+async function charities(code?: string) {
+  for (const registry of registries.filter((r) => r.lists.length && (!code || r.state === code))) { const { rows, asOf } = await readRegistry(registry); writeCharities(registry.state, rows, asOf); }
 }
 /** A list a person saved from the state's own page. */
 async function charityFile(code = "", path = "") {
@@ -194,7 +194,7 @@ try {
   else if (what === "iowa") await register("IA");
   else if (what === "outside") for (const s of rest.length ? rest : ["NY", "OR", "CT"]) await register(s.toUpperCase());
   else if (what === "colorado") await coloradoRest();
-  else if (what === "charities") await charities();
+  else if (what === "charities") await charities(rest[0]?.toUpperCase());
   else if (what === "charity-file") await charityFile(rest[0]?.toUpperCase(), rest[1]);
   else if (what === "irs") await irs(rest.map((s) => s.toUpperCase()));
   else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, irs or counts.");

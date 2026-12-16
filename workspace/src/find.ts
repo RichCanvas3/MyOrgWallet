@@ -2,9 +2,8 @@
 // Haiku then searches the web, and says which results are the organization named. It has no other tool and changes nothing.
 // A match is kept only when a directory record or a page the search returned stands behind it.
 import Anthropic from "@anthropic-ai/sdk";
-import { countries, placeName } from "../../sos-lookup-mcp/src/countries";
+import { countries, placeName, usAreas } from "../../sos-lookup-mcp/src/countries";
 import type { DirectoryEntry, Link } from "../../sos-lookup-mcp/src/records";
-import { registers } from "../../sos-lookup-mcp/src/states/registers";
 
 export type FindEnv = { ANTHROPIC_API_KEY?: string };
 export type Found = { candidates: DirectoryEntry[]; searched: { web: boolean; note?: string } };
@@ -22,9 +21,11 @@ const link = (value: unknown) => {
 const host = (url: string) => new URL(url).hostname.replace(/^www\./, "");
 
 function entry(e: { name: string; source: string; kind?: string | null; website?: string | null; country?: string | null; region?: string | null; city?: string | null; sources: Link[]; lei?: string; key: string; ein?: string | null; status?: string | null; formed?: string | null; why?: string }): DirectoryEntry {
+  // GLEIF and Wikidata give a US territory a country code of its own.
+  if (e.country && e.country !== "US" && !Object.hasOwn(countries, e.country) && Object.hasOwn(usAreas, e.country)) e = { ...e, country: "US", region: e.country };
   const country = e.country && Object.hasOwn(countries, e.country) ? e.country : null;
   // A region needs its country, and a US one is a state's two letters.
-  const region = country && e.region && (country !== "US" || Object.hasOwn(registers, e.region)) ? e.region : null;
+  const region = country && e.region && (country !== "US" || Object.hasOwn(usAreas, e.region)) ? e.region : null;
   const place = { country, region, city: e.city || null };
   return {
     ref: e.lei ? "lei:" + e.lei : null, key: e.key, name: e.name, status: e.status ?? null, entityType: e.kind || null, formed: e.formed ?? null,

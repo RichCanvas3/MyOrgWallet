@@ -12,7 +12,7 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import Close from "@mui/icons-material/Close";
 import Public from "@mui/icons-material/Public";
 import Search from "@mui/icons-material/Search";
-import { countries } from "../../sos-lookup-mcp/src/countries";
+import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectorySource, type FilterList, type Profile } from "../../sos-lookup-mcp/src/records";
 import { useFaithnetSession } from "../context/faithnetSession";
@@ -35,11 +35,11 @@ type Results = Partial<Pick<DirectoryPage, "next">> & {
   sources?: { source: string; status: string }[];
   otherRegistries?: { name: string; url: string; source?: string; scheme?: string; value?: string; registrationNumber?: string }[];
 };
-const sourceNames = { business: "Business registers", nonprofit: "IRS nonprofits", charity: "Charity registries", added: "Added to MyOrgWallet" };
+const sourceNames = { business: "Business registers", nonprofit: "IRS nonprofits", charity: "Charity registries", added: "Added organizations" };
 type Found = { candidates: DirectoryEntry[]; searched: { web: boolean; note?: string } };
 /** One value for the location select: "US-CO" for a state, "CH" for a country, "" for everywhere. */
 const inPlace = (place: string) => place.startsWith("US-") ? { state: place.slice(3) } : { country: place || undefined };
-const placeLabel = (place: string) => place.startsWith("US-") ? registers[place.slice(3)]?.name : countries[place] ?? "All locations";
+const placeLabel = (place: string) => place.startsWith("US-") ? usAreas[place.slice(3)] : countries[place] ?? "All locations";
 const states = Object.values(registers);
 const amount = (n: number) => n.toLocaleString("en-US");
 const unavailable = /unavailable|rate_limited|parse_failed|access_required|not asked/i;
@@ -138,7 +138,7 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
           )}
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 1.5, gap: 1, flexWrap: "wrap" }}>
+      {(row.added || !row.held) && <DialogActions sx={{ px: 3, py: 1.5, gap: 1, flexWrap: "wrap" }}>
         {removing === "failed" && <Typography role="alert" variant="body2" color="error">It was not removed. Try again.</Typography>}
         {row.added && (
           <>
@@ -146,11 +146,11 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
             <Button color="error" disabled={removing === "busy"} sx={{ textTransform: "none" }} onClick={() => {
               setRemoving("busy");
               remove(row).catch(() => setRemoving("failed"));
-            }}>Remove from MyOrgWallet</Button>
+            }}>Remove from directory</Button>
           </>
         )}
         {!row.added && <AddButton row={row} open={add} size="medium" />}
-      </DialogActions>
+      </DialogActions>}
     </Dialog>
   );
 }
@@ -158,6 +158,7 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
 const columns = { xs: "minmax(0, 1fr) auto", md: "minmax(0, 2.1fr) minmax(0, 1.3fr) minmax(0, 1fr) 24px" };
 const minimumLength = (action: Query["action"], state: string) => action === "browse" || state === "CO" ? 2 : 3;
 function ResultsList({ results, choose, add, empty }: { results: Results; choose: (row: DirectoryEntry) => void; add: (row: Addition) => void; empty: string }) {
+  const addable = results.candidates.some((c) => !c.held);
   const missing = results.sources?.filter((s) => unavailable.test(s.status)).map((s) => s.source);
   return (
     <>
@@ -168,13 +169,13 @@ function ResultsList({ results, choose, add, empty }: { results: Results; choose
         </Typography>
       ) : (
         <>
-          <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: columns, gap: 2, pl: 3, pr: "132px", py: 1.25, bgcolor: "grey.50", color: "text.secondary" }}>
+          <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: columns, gap: 2, pl: 3, pr: addable ? "132px" : "32px", py: 1.25, bgcolor: "grey.50", color: "text.secondary" }}>
             {["Organization", "Registry", "Status"].map((label) => <Typography key={label} variant="subtitle2">{label}</Typography>)}
           </Box>
           {results.candidates.map((row, i) => {
             const registry = [row.record?.state, row.source].filter(Boolean).join(" · ");
             return (
-              <Box key={entryKey(row) ?? i} sx={{ display: "flex", alignItems: "center", borderBottom: 1, borderColor: "divider", pr: 2 }}>
+              <Box key={entryKey(row) ?? i} sx={{ display: "flex", alignItems: "center", borderBottom: 1, borderColor: "divider", pr: addable ? 2 : 0 }}>
               <ListItemButton component="button" onClick={() => choose(row)}
                 sx={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: columns, gap: { xs: 1, md: 2 },
                   pl: { xs: 2, md: 3 }, pr: 2, py: 1.75, overflowWrap: "anywhere", "&:hover": { bgcolor: "#f4f9ff" } }}>
@@ -195,7 +196,7 @@ function ResultsList({ results, choose, add, empty }: { results: Results; choose
                 </Box>
                 <ChevronRight color="action" />
               </ListItemButton>
-              <Box sx={{ flex: "0 0 100px", textAlign: "center" }}><AddButton row={row} open={add} /></Box>
+              {addable && <Box sx={{ flex: "0 0 100px", textAlign: "center" }}><AddButton row={row} open={add} /></Box>}
               </Box>
             );
           })}
@@ -258,7 +259,7 @@ export function AdminOrganizations() {
   const data = result && { ...result, candidates: [...result.candidates, ...(result.stateCharities ?? [])].map(mark) };
   const browse = mode === "browse";
   const { state = "", country = "" } = inPlace(place);
-  // Only added organizations can be outside the United States, so the registries' filters do not apply there.
+  // The filters count US records only.
   const registries = !country && source !== "added";
   const asked = useMemo(() => browse && registries ? { action: "filters", state: state || undefined, source: source || undefined, filters } : null, [browse, registries, state, source, filters]);
   const options = useAdminRequest<FilterList>(asked);
@@ -305,11 +306,11 @@ export function AdminOrganizations() {
         <Typography variant="overline" fontWeight={600}>Admin</Typography>
       </Stack>
       <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Organizations</Typography>
-      <Typography color="text.secondary">Browse the registries and what has been added to MyOrgWallet, or search one state's register by name.</Typography>
+      <Typography color="text.secondary">Browse the directory, or search one state's register by name.</Typography>
       <Paper ref={start} variant="outlined" sx={{ mt: 3, borderRadius: 2, overflow: "hidden" }}>
         <Tabs aria-label="Organization search" value={mode} sx={{ px: 1 }}
           onChange={(_, action: Query["action"]) => {
-            const region = action === "search" && !state ? "US-CO" : place;
+            const region = action === "search" && !registers[state] ? "US-CO" : place;
             setMode(action);
             setPlace(region);
             setSource(""); setFilters({});
@@ -337,17 +338,17 @@ export function AdminOrganizations() {
             }}>
               {browse && <MenuItem value="all">All locations</MenuItem>}
               {browse && <ListSubheader>United States</ListSubheader>}
-              {states.map((r) => (
-                <MenuItem key={r.state} value={"US-" + r.state} sx={{ gap: 2, justifyContent: "space-between" }}>
-                  <span>{r.name}</span>
-                  {browse && list && <Typography component="span" variant="body2" color="text.secondary">{amount(list.states[r.state] ?? 0)}</Typography>}
+              {(browse ? Object.entries(usAreas) : states.map((r) => [r.state, r.name])).map(([code, label]) => (
+                <MenuItem key={code} value={"US-" + code} sx={{ gap: 2, justifyContent: "space-between" }}>
+                  <span>{label}</span>
+                  {browse && list && <Typography component="span" variant="body2" color="text.secondary">{amount(list.states[code!] ?? 0)}</Typography>}
                 </MenuItem>
               ))}
               {browse && <ListSubheader>Other countries</ListSubheader>}
               {browse && Object.entries(countries).filter(([code]) => code !== "US").map(([code, label]) => <MenuItem key={code} value={code}>{label}</MenuItem>)}
             </TextField>
             {browse && (
-              <TextField select size="small" label="Source" disabled={!!country} value={country ? "added" : source || "all"} onChange={(e) => {
+              <TextField select size="small" label="Source" value={source || "all"} onChange={(e) => {
                 const filter = e.target.value === "all" ? "" : e.target.value as DirectorySource;
                 setSource(filter); setFilters({});
                 submit(mode, place, filter, name, {});
@@ -362,7 +363,7 @@ export function AdminOrganizations() {
           {browse && registries && <Filters list={list} filters={filters} choose={filterBy} />}
           {browse && options.error && <Alert severity="info" action={<Button onClick={options.retry}>Retry</Button>}>The filter lists could not be loaded.</Alert>}
           <Typography variant="body2" color="text.secondary">
-            {country ? "The registries cover the United States. For other countries, this lists what has been added to MyOrgWallet. Search by name to look worldwide." : browse ? "Search by the start of a name, or leave it blank and narrow with the filters. Each registration is listed separately."
+            {country ? "Outside the United States, this lists organizations the IRS exempts from tax and ones that have been added. Search by name to look worldwide." : browse ? "Search by the start of a name, or leave it blank and narrow with the filters. Each registration is listed separately."
               : register && <>
                 {register.access === "by hand" ? "This state requires a manual search. SOS checks other available sources. " : register.covers && register.covers + " "}
                 <RegistryLink url={register.page}>Open the {register.name} register</RegistryLink>
@@ -432,13 +433,13 @@ export function AdminOrganizations() {
         <RegistryDialog row={mark(selected)} close={() => setSelected(null)} add={setAdding} remove={async (row) => {
           await callSkill("myorgwallet.admin.organizations", { action: "remove", id: row.added!.id });
           setMarks((was) => ({ ...was, [entryKey(row) ?? ""]: undefined }));
-          setNotice(row.name + " was removed from MyOrgWallet.");
+          setNotice(row.name + " was removed from the directory.");
           setSelected(null);
         }} />
       )}
       {adding && <AddDialog row={adding} close={() => setAdding(null)} saved={(key, { organization, existed }) => {
         if (key) setMarks((was) => ({ ...was, [key]: organization.added }));
-        setNotice(organization.name + (existed ? " was already in MyOrgWallet" : " was added to MyOrgWallet") + (organization.address ? ", in " + organization.address + "." : "."));
+        setNotice(organization.name + (existed ? " was already in the directory" : " was added to the directory") + (organization.address ? ", in " + organization.address + "." : "."));
         setAdding(null); setSelected(null);
       }} />}
     </Box>

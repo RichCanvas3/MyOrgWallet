@@ -3,6 +3,7 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, readFileSync } from "node:fs";
 import sevenZip from "7zip-bin";
+import { matchKey } from "../src/store";
 import readXlsx from "read-excel-file/node";
 import { getDocumentProxy } from "unpdf";
 import type { Charity } from "../src/states/charities";
@@ -95,8 +96,61 @@ async function oregon(path: string): Promise<Read> {
   return read;
 }
 
+/** The pages of the Secretary of State's yearly report that list charities: what their heading says, and where the columns start. */
+const mississippiLists = [
+  { heading: /^Registered Charities in Mississippi Financial/, status: "Registered", may: true, name: 308, at: null },
+  { heading: /^Exempt Charities in Mississippi Contact/, status: "Exempt from registration", may: null, name: 378, at: { city: 605, state: 725, zip: 775 } },
+  { heading: /501 \(c\) Status Not Applied For/, status: "Registered · 501(c)(3) not applied for", may: null, name: 396, at: { city: 676, state: 772, zip: 822 } },
+  { heading: /^Expired Charities/, status: "Registration expired", may: null, name: 396, at: { city: 628, state: 712, zip: 756 } },
+];
+/** The yearly "Report on Charitable Organizations" PDF. It prints no number for a charity, so its name and city stand in for one. */
+async function mississippi(path: string): Promise<Read> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path))), read: Read = { rows: [], skipped: [] };
+  const year = /(\d{4})/.exec(t(((await pdf.getMetadata()).info as { CreationDate?: string }).CreationDate))?.[1];
+  if (!year) throw Error("The Mississippi file does not say when it was made.");
+  type Line = { down: number; text: string; end: number };
+  const web = /^(https?:|www\.)|^\S+\.(org|com|net|edu|us|info|gov|ms|church)\b|@/i, street = /^(\d+\S* \S|[NSEW]\d|Post Office|P\.? ?O\.? |One |c\/o|Suite |Ste\.? )/i, cityLine = /^(.*?),* ([A-Z]{2}) +\d{5}[\d-]*$/;
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n), height = page.getViewport({ scale: 1 }).height;
+    const items = (await page.getTextContent()).items.flatMap((i) => "str" in i && i.str.trim() ? [{ across: i.transform[4] as number, down: height - (i.transform[5] as number), text: i.str, width: i.width }] : [])
+      .sort((a, b) => a.down - b.down || a.across - b.across);
+    const heading = t(items.filter((i) => i.down < 62).map((i) => i.text).join(" ")), list = mississippiLists.find((l) => l.heading.test(heading));
+    if (!list) { page.cleanup(); continue; }
+    const top = Math.max(...items.filter((i) => /^(Organization|Expenses)$/.test(i.text.trim())).map((i) => i.down)) + 4;
+    const column = (from: number, to: number) => {
+      const lines: Line[] = [];
+      for (const i of items) if (i.down > top && i.across >= from && i.across < to) {
+        const last = lines.at(-1);
+        if (last && i.down - last.down < 4) { last.text += (i.across - last.end > 1.5 ? " " : "") + i.text; last.end = i.across + i.width; } else lines.push({ down: i.down, text: i.text, end: i.across + i.width });
+      }
+      return lines.map((l) => ({ ...l, text: t(l.text) }));
+    };
+    const first = column(36, list.name - 4), states = column(list.at?.state ?? 304, list.at?.zip ?? 340).filter((l) => /^[A-Z]{2}$/.test(l.text));
+    const cities = list.at ? column(list.at.city, list.at.state) : [];
+    states.forEach((entry, k) => {
+      const until = (states[k + 1]?.down ?? Infinity) - 4, inside = (l: Line) => l.down > entry.down - 4 && l.down < until;
+      const lines = first.filter(inside), place = list.at ? null : lines.map((l) => cityLine.exec(l.text)).find(Boolean);
+      // Below the name come its website and, where there is no address column, its street. There, a line belongs to the
+      // name only when its first word would not have fitted on the line before.
+      let name = lines[0]?.text ?? "";
+      for (let i = 1; i < lines.length && i < 5; i++) {
+        const before = lines[i - 1]!, next = lines[i]!, word = next.text.split(" ")[0]!.length * ((before.end - 42) / before.text.length);
+        if (web.test(next.text) || (!list.at && (cityLine.test(next.text) || street.test(next.text) || before.end + word + 2 < list.name - 8))) break;
+        name += " " + next.text;
+      }
+      const city = place ? place[1]! : t(cities.filter(inside).map((l) => l.text).join(" ")), where = place?.[2] ?? entry.text;
+      if (!name || /^(https?:|www\.)|@/i.test(name) || (!list.at && street.test(name) && lines.findIndex((l) => cityLine.test(l.text)) === 1)) { read.skipped.push(`page ${n}: ${name || "no name"} | ${city}`); return; }
+      const town = /\d|[,@]./.test(city) ? "" : city.replace(/,$/, "");
+      read.rows.push({ state: "MS", id: "NAME:" + matchKey(name) + (town && ":" + town.toUpperCase()), name: inOrder(name), ein: null, register: null, status: list.status, maySolicit: list.may, city: town || null, region: region(where), asOf: year + "-09-30" });
+    });
+    page.cleanup();
+  }
+  return read;
+}
+
 export const charityFiles: Record<string, { read: (path: string) => Promise<Read>; least: number }> = {
   KS: { read: kansas, least: 5000 },
+  MS: { read: mississippi, least: 10000 },
   NH: { read: newHampshire, least: 10000 },
   OR: { read: oregon, least: 20000 },
 };
