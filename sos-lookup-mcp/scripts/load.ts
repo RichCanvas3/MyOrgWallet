@@ -49,7 +49,7 @@ function writer(table: string, columns: string, what: string) {
   return { add(v: Value[]) { rows.push("(" + v.map(q).join(",") + ")"); if (rows.length >= 80_000) flush(); }, flush, get written() { return written + rows.length; } };
 }
 const entityColumns = "state, entity_id, name, name_key, status, type, jurisdiction, formed, address1, address2, city, region, postal, country, agent, source_updated, ein, people, home";
-const entityValues = (e: Entity): Value[] => [e.state, e.entityId, e.name, nameKey(e.name), e.status, e.type, e.jurisdiction, e.formed, e.address1, e.address2, e.city, e.region, e.postal, e.country, e.agent, e.sourceUpdated, e.ein, e.people?.length ? JSON.stringify(e.people) : null, homeOf(e)];
+const entityValues = (e: Entity): Value[] => [e.state, e.entityId, e.name, nameKey(e.name) || e.name, e.status, e.type, e.jurisdiction, e.formed, e.address1, e.address2, e.city, e.region, e.postal, e.country, e.agent, e.sourceUpdated, e.ein, e.people?.length ? JSON.stringify(e.people) : null, homeOf(e)];
 const state = (key: string, high: string, rows: number) => `INSERT OR REPLACE INTO sync_state (state, phase, high_water, rows_written, last_run) VALUES (${q(key)}, 'incremental', ${q(high)}, ${rows}, ${q(new Date().toISOString())});`;
 
 async function register(code: string) {
