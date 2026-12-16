@@ -544,7 +544,7 @@ const MainPage: React.FC<MainPageProps> = ({className, appCommand}) => {
                 • Show your wallet addresses
                 • Add organization information
                 • Verify your LinkedIn profile
-                • Register your company
+                • Register your organization
                 • Add ENS records
                 • And much more!
 
@@ -619,7 +619,7 @@ Since my advanced assistant service is temporarily unavailable, I can help you w
 • Show your wallet addresses
 • Add organization information
 • Verify your LinkedIn profile
-• Register your company
+• Register your organization
 • Add ENS records
 • And much more!
 

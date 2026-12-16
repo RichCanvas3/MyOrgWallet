@@ -79,10 +79,10 @@ function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void
     stored?.maySolicit != null && (stored.maySolicit ? "May solicit donations" : "May not solicit donations"),
   ].filter(Boolean);
   return (
-    <Dialog open onClose={close} fullWidth fullScreen={mobile} maxWidth="sm" aria-labelledby="company-name">
+    <Dialog open onClose={close} fullWidth fullScreen={mobile} maxWidth="sm" aria-labelledby="organization-name">
       <DialogTitle component="div" sx={{ display: "flex", alignItems: "flex-start", gap: 1 }}>
         <Box sx={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>
-          <Typography component="h2" id="company-name" variant="h6" fontWeight={600}>{row.name}</Typography>
+          <Typography component="h2" id="organization-name" variant="h6" fontWeight={600}>{row.name}</Typography>
           <Typography variant="body2" color="text.secondary">
             <RegistryLink url={stored?.url}>{row.source}</RegistryLink>
             {stored && " · " + stored.state}
@@ -256,7 +256,7 @@ export function AdminOrganizations() {
         <AdminPanelSettingsOutlined fontSize="small" />
         <Typography variant="overline" fontWeight={600}>Admin</Typography>
       </Stack>
-      <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Companies and organizations</Typography>
+      <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Organizations</Typography>
       <Typography color="text.secondary">Browse records held by SOS Lookup MCP or search a state register by name.</Typography>
       <Paper ref={start} variant="outlined" sx={{ mt: 3, borderRadius: 2, overflow: "hidden" }}>
         <Tabs aria-label="Organization search" value={mode} sx={{ px: 1 }}
@@ -277,7 +277,7 @@ export function AdminOrganizations() {
             xs: "minmax(0, 1fr) minmax(0, 1fr)",
             md: browse ? "minmax(0, 1fr) 185px 195px auto" : "minmax(0, 1fr) 220px auto",
           } }}>
-            <TextField label="Company or organization name" size="small" type="search" value={name}
+            <TextField label="Organization name" size="small" type="search" value={name}
               onChange={(e) => setName(e.target.value)} sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }}
               slotProps={{ htmlInput: { maxLength: 200 }, input: { startAdornment: <InputAdornment position="start"><Search /></InputAdornment> } }} />
             <TextField select label="State" size="small" value={state || "all"}

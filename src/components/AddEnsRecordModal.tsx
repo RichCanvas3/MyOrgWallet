@@ -596,7 +596,7 @@ const AddEnsRecordModal: React.FC<AddEnsRecordModalProps> = ({ isVisible, onClos
                           <TextField
                 fullWidth
                 label="ENS Name"
-                placeholder={isExistingEns ? "Enter ENS name to update (e.g., mycompany)" : "Enter your organization name (e.g., mycompany)"}
+                placeholder={isExistingEns ? "Enter ENS name to update (e.g., myorganization)" : "Enter your organization name (e.g., myorganization)"}
                 value={ensName}
                 onChange={handleEnsNameChange}
                 disabled={isCheckingAvailability}
@@ -705,7 +705,7 @@ const AddEnsRecordModal: React.FC<AddEnsRecordModalProps> = ({ isVisible, onClos
               </Typography>
               <Typography variant="body2" color="text.secondary" sx={{ mb: 3 }}>
                 {isExistingEns
-                  ? 'Enter an image URL from your company website or upload a logo to update your ENS avatar.'
+                  ? 'Enter an image URL from your organization’s website or upload a logo to update your ENS avatar.'
                   : 'Use a basic gradient avatar or provide your own logo URL.'
                 }
               </Typography>
@@ -730,7 +730,7 @@ const AddEnsRecordModal: React.FC<AddEnsRecordModalProps> = ({ isVisible, onClos
                 <TextField
                   fullWidth
                   label="Image URL (Optional)"
-                  placeholder="https://yourcompany.com/logo.png"
+                  placeholder="https://yourorganization.org/logo.png"
                   value={imageUrl}
                   onChange={handleImageUrlChange}
                   helperText={
@@ -740,7 +740,7 @@ const AddEnsRecordModal: React.FC<AddEnsRecordModalProps> = ({ isVisible, onClos
                         ? "Current avatar URL from ENS - you can modify this"
                         : isExistingEns
                           ? "No current avatar found - enter a new image URL"
-                          : "Enter the URL of your company logo from your website"
+                          : "Enter the URL of your organization logo from your website"
                   }
                   sx={{ mb: 3 }}
                 />

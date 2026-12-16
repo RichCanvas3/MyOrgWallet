@@ -64,9 +64,9 @@ Design a solution showcasing these features, such as a decentralized eCommerce p
 - Create a stored Delegation from  Individual Smart Wallet (AA) to support Individual level smart wallet user operations
 ### Issue Verifiable Credentials (VC) associated with Individuals (AA) and Organization (AA), DID references
 - Create a set of Verifiable Credentials for the Individual Smart Wallet (AA).  Similar to Humanity Protocol use-case
-- Create a set of Verifiable Credentials for the Organization Smart Wallet (AA).  Unique to Org Wallet Company Goals
-- Credential sets created with the use of an Agentic AI model (OpenAI) which scraped publically available company information through the web.
-- Company information includes name, id number, form, status, formation date, state, and address.
+- Create a set of Verifiable Credentials for the Organization Smart Wallet (AA).  Unique to Org Wallet organization goals
+- Credential sets created with the use of an Agentic AI model (OpenAI) which scraped publically available organization information through the web.
+- Organization information includes name, id number, form, status, formation date, state, and address.
 - Agentic AI model is given direction through the use of an app-inbedded chatbot
 ### Publish VC related Attestations (on-chain Organization and Individual) and associated Zero Knowledge Proofs
 - Generate a Zero Knowledge Proof for each Verifiable Credential (associated with Smart Wallets) and attach to attestation.

@@ -18,7 +18,7 @@ function AboutUs() {
           <li> Visit <a className="colored_link" href="https://myorgwallet.io/" target="_blank">MyOrgWallet.io</a> and create your on-chain organizational and individual smart wallets using MetaMask. Watch <a className="colored_link" href="https://youtu.be/B5mAdz4A5Y8" target="_blank">How to Create Smart Wallets on MyOrgWallet</a>. </li>
           <li> Create attestations, or verified proofs, about digital information for your organization, either manually or through our AI-powered chat bot. Some examples of attestations include:
             <ul>
-              <li> Verified proofs for company social media accounts (LinkedIn, Facebook, YouTube). </li>
+              <li> Verified proofs for organization social media accounts (LinkedIn, Facebook, YouTube). </li>
               <li> Verified proofs of state business registration web page. </li>
               <li> Verified proofs for regulation compliance. </li>
             </ul>

@@ -2720,19 +2720,19 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
       schemaId: this.OrgSchemaUID,
       schema: this.OrgSchema,
       priority: 100,
-      introduction: "What is your company name?",
+      introduction: "What is your organization name?",
       instruction: "ask user to enter their business",
       tools: [{
         type: "function",
         function: {
           name: "validateOrg",
-          description: "Returns the company name.",
+          description: "Returns the organization name.",
           parameters: {
             type: "object",
             properties: {
               orgName: {
                 type: "string",
-                description: "The name of the company or organization (e.g., IBM, Apple).",
+                description: "The name of the organization (e.g., IBM, Apple).",
               }
             },
             required: ["orgName"],
@@ -2776,13 +2776,13 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
         type: "function",
         function: {
           name: "validateOrgDomain",
-          description: "Returns domain of the company where domain will not have https in it",
+          description: "Returns domain of the organization where domain will not have https in it",
           parameters: {
             type: "object",
             properties: {
               domain: {
                 type: "string",
-                description: "The domain for the company.",
+                description: "The domain for the organization.",
               },
             },
             required: ["domain"],
@@ -2836,19 +2836,19 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
       schemaId: this.WebsiteSchemaUID,
       schema: this.WebsiteSchema,
       priority: 3000,
-      introduction: "What is your your company website url",
-      instruction: "ask user if they can enter their company website url",
+      introduction: "What is your organization website url",
+      instruction: "ask user if they can enter their organization website url",
       tools: [{
         type: "function",
         function: {
           name: "validateOrgWebsite",
-          description: "Returns website url of the company where a website will have https in it",
+          description: "Returns website url of the organization where a website will have https in it",
           parameters: {
             type: "object",
             properties: {
               website: {
                 type: "string",
-                description: "The website url for the company.",
+                description: "The website url for the organization.",
               },
             },
             required: ["website(org)"],
@@ -2861,19 +2861,19 @@ static async getIndivsNotApprovedAttestations(chain: Chain, orgDid: string): Pro
       schemaId: this.EmailSchemaUID,
       schema: this.EmailSchema,
       priority: 3000,
-      introduction: "What is your company contact email?",
+      introduction: "What is your organization contact email?",
       instruction: "ask user if they can enter their contact email",
       tools: [{
         type: "function",
         function: {
           name: "validateOrgEmail",
-          description: "Returns contact email for the company",
+          description: "Returns contact email for the organization",
           parameters: {
             type: "object",
             properties: {
               email: {
                 type: "string",
-                description: "The contact email for the company.",
+                description: "The contact email for the organization.",
               },
             },
             required: ["email"],

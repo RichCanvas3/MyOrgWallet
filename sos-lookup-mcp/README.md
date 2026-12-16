@@ -14,7 +14,7 @@ Organization identity from public records, at https://sos-lookup-mcp.faithnet.ai
 
 A by-hand state is never worked around. The answer comes from the state's charity registry, GLEIF or OpenCorporates (`via` says which), or is `access_required` with the page where a person can look and the reason. Setting the `OPENCORPORATES_API_TOKEN` secret turns on OpenCorporates.
 
-Limits: IA, NY, OR and TX list active organizations only. Officer names are kept for Florida nonprofits, not for its companies. VA is a late-2024 extract and gives no standing. NJ gives no standing and cannot be searched by number alone.
+Limits: IA, NY, OR and TX list active organizations only. Officer names are kept for Florida nonprofits, not for its businesses. VA is a late-2024 extract and gives no standing. NJ gives no standing and cannot be searched by number alone.
 
 ## Formed in one state, registered in another
 

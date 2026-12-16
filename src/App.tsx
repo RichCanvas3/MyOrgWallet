@@ -4,12 +4,15 @@ import {
   AppBar,
   Box,
   Button,
+  Divider,
   Menu,
   MenuItem,
   Stack,
   Toolbar,
   Typography,
 } from "@mui/material";
+import AccountCircleIcon from "@mui/icons-material/AccountCircle";
+import ExpandMoreIcon from "@mui/icons-material/ExpandMore";
 import { BrowserRouter, Link, Navigate, Route, Routes } from "react-router-dom";
 import {
   FaithnetConnectProvider,
@@ -17,7 +20,7 @@ import {
 } from "./context/faithnetSession";
 import { FaithnetConnect } from "./components/FaithnetConnect";
 import { FaithnetWalletChat } from "./components/FaithnetWalletChat";
-import { OrganizationWalletSelect } from "./components/OrganizationWalletSelect";
+import { headerButton, oneLine, OrganizationWalletSelect } from "./components/OrganizationWalletSelect";
 import LinkedinCallback from "./components/LinkedinCallback";
 import { WalletRecords } from "./components/WalletRecords";
 import { AdminOrganizations } from "./components/AdminOrganizations";
@@ -42,7 +45,7 @@ function Navigation() {
         </Button>
         {account && (
           <>
-            <Box sx={{ gridRow: { xs: 2, sm: 1 }, gridColumn: { xs: "1 / -1", sm: 2 }, minWidth: 0, bgcolor: "background.paper", borderRadius: 1 }}>
+            <Box sx={{ gridRow: { xs: 2, sm: 1 }, gridColumn: { xs: "1 / -1", sm: 2 }, minWidth: 0, display: "flex", justifyContent: { sm: "flex-end" } }}>
               <OrganizationWalletSelect />
             </Box>
             <Button
@@ -50,15 +53,18 @@ function Navigation() {
               color="inherit"
               aria-haspopup="menu"
               aria-expanded={!!anchor}
-              sx={{ gridRow: 1, gridColumn: { xs: 2, sm: 3 }, justifySelf: "end", maxWidth: "100%", minWidth: 0, gap: 0.5 }}
+              aria-label={"Account: " + (account.name || account.address)}
+              title={account.name || account.address}
+              startIcon={<AccountCircleIcon />}
+              endIcon={<ExpandMoreIcon />}
+              sx={{ ...headerButton, gridRow: 1, gridColumn: { xs: 2, sm: 3 }, justifySelf: "end" }}
               onClick={(e) => setAnchor(e.currentTarget)}
             >
-              <Box component="span" sx={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <Box component="span" sx={oneLine}>
                 {account.name || account.address}
               </Box>
-              <span aria-hidden="true">▾</span>
             </Button>
-            <Menu anchorEl={anchor} open={!!anchor} onClose={close}>
+            <Menu anchorEl={anchor} open={!!anchor} onClose={close} anchorOrigin={{ vertical: "bottom", horizontal: "right" }} transformOrigin={{ vertical: "top", horizontal: "right" }} slotProps={{ list: { "aria-labelledby": "connected-user" }, paper: { sx: { mt: 0.5, minWidth: 220 } } }}>
               <MenuItem component={Link} to="/chat/" onClick={close}>
                 Chat
               </MenuItem>
@@ -77,6 +83,7 @@ function Navigation() {
                   Admin
                 </MenuItem>
               )}
+              <Divider />
               <MenuItem
                 disabled={busy}
                 onClick={() => {

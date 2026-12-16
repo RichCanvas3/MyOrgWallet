@@ -59,7 +59,7 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
   if (input.action === "search") {
     const state = stateCode(input.state);
     return organizationTool(env.SOS_LOOKUP, "organization.search", {
-      name: field(input.name, "a company or organization name", 200, state === "CO" ? 2 : 3),
+      name: field(input.name, "an organization name", 200, state === "CO" ? 2 : 3),
       jurisdiction: "US-" + state,
       limit: 50,
     });
