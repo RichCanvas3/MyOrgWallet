@@ -26,6 +26,7 @@ type Query = {
 };
 type Results = Partial<Pick<DirectoryPage, "next">> & {
   candidates: DirectoryEntry[];
+  stateCharities?: DirectoryEntry[];
   sources?: { source: string; status: string }[];
   otherRegistries?: { name: string; url: string; source?: string; scheme?: string; value?: string; registrationNumber?: string }[];
 };
@@ -56,7 +57,7 @@ function useAdminRequest<T extends Record<string, unknown>>(input: Record<string
 }
 
 function identifier(row: DirectoryEntry) {
-  if (row.record?.kind === "charity" && !row.record.id.includes(":")) return "Charity ID " + row.record.id;
+  if (row.record?.kind === "charity" && row.record.id && !row.record.id.includes(":")) return "Charity ID " + row.record.id;
   if (row.ref?.startsWith("RA")) return "State ID " + row.ref.split(":")[1];
   if (row.ein) return "EIN " + row.ein;
   if (row.ref?.startsWith("lei:")) return "LEI " + row.ref.slice(4);
@@ -88,7 +89,7 @@ function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2} sx={{ overflowWrap: "anywhere" }}>
-          {(!data || stored?.kind === "charity" || data.organization.legalName !== row.name) && (
+          {(!data || stored?.kind === "charity" || stored?.kind === "nonprofit" || data.organization.legalName !== row.name) && (
             <Box>
               <Typography variant="body2">
                 {[identifier(row), row.status, row.entityType, row.formed, stored?.jurisdiction, row.address].filter(Boolean).join(" · ")}
@@ -122,6 +123,7 @@ function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void
 }
 
 const columns = { xs: "minmax(0, 1fr) auto", md: "minmax(0, 2.1fr) minmax(0, 1.3fr) minmax(0, 1fr) 24px" };
+const minimumLength = (action: Query["action"], state: string) => action === "browse" || state === "CO" ? 2 : 3;
 function ResultsList({ results, choose }: { results: Results; choose: (row: DirectoryEntry) => void }) {
   const missing = results.sources?.filter((s) => unavailable.test(s.status)).map((s) => s.source);
   return (
@@ -186,15 +188,17 @@ export function AdminOrganizations() {
   const [previous, setPrevious] = useState<Query[]>([]);
   const [selected, setSelected] = useState<DirectoryEntry | null>(null);
   const start = useRef<HTMLDivElement>(null);
-  const { data, error, loading, retry } = useAdminRequest<Results>(query);
+  const { data: result, error, loading, retry } = useAdminRequest<Results>(query);
+  const data = result?.stateCharities ? { ...result, candidates: [...result.candidates, ...result.stateCharities] } : result;
   const browse = mode === "browse";
   const register = state && registers[state];
-  const min = browse || state === "CO" ? 2 : 3;
+  const min = minimumLength(mode, state);
   const valid = name.trim().length >= min || (browse && !name.trim());
   const submit = (action: Query["action"], region: string, filter: DirectorySource | "", term: string) => {
     setPrevious([]);
-    setQuery(action === "search" && term.trim().length < (region === "CO" ? 2 : 3) ? null : {
-      action, state: region || undefined, name: term.trim() || undefined, source: filter || undefined,
+    const trimmed = term.trim();
+    setQuery((action === "search" || trimmed) && trimmed.length < minimumLength(action, region) ? null : {
+      action, state: region || undefined, name: trimmed || undefined, source: filter || undefined,
     });
   };
   const page = (next?: string) => {

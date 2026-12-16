@@ -4,6 +4,14 @@ Wallet chat posts a question with the connected individual and any selected orga
 
 When an answer requires the organization’s facts, the workspace sends the question to the organization’s typed FaithNet A2A route. The workspace verifies the organization name against its smart account and signs the request with its own AKCS delegate under a recipient-bound peer session. An organization reply is attributed in chat.
 
+## Admin directory
+
+Sign in with FaithNet and choose **Admin** under **Workspace setup** in the account menu, or open [the admin directory](https://myorgwallet.com/admin). **Directory** browses the registrations synced into SOS Lookup MCP. Filter by the start of a name, state or source. **State lookup** asks SOS for matches by name in one state and links to the official register for manual searches. Select a result to see its available details and sources.
+
+As in SaltExchange, a current stewardship delegation from the workspace (`myorgwallet-app.workspace`) or its governing organization (`myorgwallet-app.org`) grants admin access. The workspace checks with FaithNet Home on each request. A membership or a selected organization alone cannot grant access.
+
+The workspace depends on Home's `/connect/related-orgs?view=myorgwallet-admin` check and the SOS Worker’s private `OrganizationDirectory` entry point. Deploy the SOS Worker before deploying the workspace with its `SOS_DIRECTORY` binding. If Home cannot confirm stewardship, the directory stays closed.
+
 ## Custodian setup
 
 1. Open the MyOrgWallet domain overview in the Skills app using the domain owner’s normal account. Select **Publish MyOrgWallet kit**. This publishes the ontology, two archetypes and four skills, then puts the verified workspace playbook in the MCP vault. Success includes the stored digest. [MyOrgWallet in Skills](https://skills.faithnet.io/d/myorgwallet/overview/summary)

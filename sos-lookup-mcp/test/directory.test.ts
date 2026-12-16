@@ -4,6 +4,7 @@ import { colorado, coloradoEntity } from "../src/colorado";
 import { datasets } from "../src/colorado-live";
 import { browse, profile } from "../src/directory";
 import { mcpResponse } from "../src/mcp";
+import { searchOrganizations } from "../src/organization";
 import { writeEntities } from "../src/store";
 import { testDb } from "./d1";
 
@@ -49,6 +50,22 @@ test("pages by state, normalized name, source and ID, including ties and every s
   await assert.rejects(browse(db, { cursor: "{}" }), /Invalid directory page/);
   await assert.rejects(browse(db, { state: "XX" }), /US state/);
   await assert.rejects(browse(db, { name: "%%" }), /two letters/);
+});
+
+test("unfiltered browsing includes punctuation-only names stored under the original name", async () => {
+  const db = testDb();
+  await db.prepare("INSERT INTO entities (state, entity_id, name, name_key, source_updated) VALUES ('FL','123','~~~','~~~','2026-12-11')").run();
+  assert.equal((await browse(db, {})).candidates[0]?.ref, "RA000603:123");
+  assert.equal((await browse(db, { name: "Acme" })).candidates.length, 0);
+});
+
+test("state lookup includes an unlinked charity with the same details as the directory", async (t) => {
+  t.mock.method(globalThis, "fetch", async () => Response.json({ data: [] }));
+  const db = testDb();
+  await db.prepare("INSERT INTO charities (state, charity_id, name, match_key, status, may_solicit, as_of, loaded) VALUES ('CA','C1','Aspen','ASPEN','Suspended',0,'2026-09-06','2026-11-12')").run();
+  const result = await searchOrganizations({ db, sources: [colorado()], query: async () => [] }, "Aspen", "US-CA");
+  assert.deepEqual(result.candidates, []);
+  assert.deepEqual(result.stateCharities, (await browse(db, { state: "CA" })).candidates);
 });
 
 test("a profile resolves once, keeps the registration during an outage, and distinguishes out-of-state namesakes", async (t) => {

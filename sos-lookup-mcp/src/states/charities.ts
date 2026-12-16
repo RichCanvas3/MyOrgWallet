@@ -2,6 +2,9 @@
 // some print the business register's own number beside the EIN. A registry says whether an organization may ask for
 // donations. It does not say whether the corporation exists, so its status is never given as the register's status.
 import { matchKey, readSync, saveSync } from "../store";
+import { formatEin } from "../irs";
+import type { DirectoryEntry } from "../records";
+import { registers } from "./registers";
 import { csv, text } from "./files";
 import { day, get, inOrder } from "./read";
 
@@ -74,6 +77,19 @@ export async function syncRegistry(db: D1Database, registry: Registry, { fetcher
 }
 
 export interface CharityRow { registry: string; number: string; name: string; ein: string; registerNumber: string; status: string; maySolicit: boolean | null; city: string; state: string; asOf: string; url: string }
+
+/** Keep the charity's own standing visible even when there is no linked business or IRS record. */
+export function charityEntry(state: string, c: CharityRow): DirectoryEntry {
+  const ein = c.ein ? formatEin(c.ein) : null;
+  return {
+    name: c.name, status: c.status || null, entityType: null, formed: null,
+    address: [c.city, c.state].filter(Boolean).join(", ") || null,
+    source: c.registry, ein, einSource: ein ? c.registry : null,
+    ref: c.registerNumber ? registers[state]!.authority + ":" + c.registerNumber : ein ? "ein:" + ein : null,
+    record: { kind: "charity", state, id: c.number, updated: c.asOf, url: c.url, maySolicit: c.maySolicit },
+  };
+}
+
 type Stored = { charity_id: string; name: string; ein: string | null; register_number: string | null; status: string | null; may_solicit: number | null; city: string | null; region: string | null; as_of: string };
 /** The registry's entries with this exact name (legal suffixes aside), this business register number or this EIN. */
 export async function charitiesOf(db: D1Database, state: string, w: { name?: string; number?: string; eins?: string[] }): Promise<CharityRow[]> {

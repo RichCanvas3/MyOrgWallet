@@ -9,6 +9,7 @@ import { samEntities, secCompanies } from "./federal";
 import { getAuthority } from "./authorities";
 import { asStored, getEntity, matchKey, nameKey, nonprofitByEin, nonprofitsNamed, rankEntities, readSync, searchEntities, type Stored, type StoredNonprofit } from "./store";
 import { readRegister } from "./states";
+import { charityEntry } from "./states/charities";
 import { liveCharityStates } from "./states/charity-search";
 import type { ReadContext } from "./states/read";
 import { byAuthority, NUMBER, registers, type RegisterRow } from "./states/registers";
@@ -416,6 +417,8 @@ export async function searchOrganizations(ctx: Context, name: string, jurisdicti
       : !co ? "no register for " + state : found.live === "unavailable" ? "synced copy only (live search unavailable)" : "ok",
   });
   sources.push({ source: "Colorado charity registrations", status: state !== "CO" ? "not applicable" : charities ? "ok" : "unavailable" });
+  if (entry?.unread?.includes("charities")) sources.push({ source: "State charity registry", status: "unavailable" });
+  if (entry?.unread?.includes("registeredElsewhere")) sources.push({ source: "Out-of-state registrations", status: "unavailable" });
   const nonprofits = await nonprofitsNamed(ctx.db, state, [name, ...rows.map((r) => r.name), ...(charities ?? []).map((c) => c.name)]);
   sources.push({ source: "IRS exempt organizations", status: "ok" });
   for (const s of [leis, oc, sam, sec]) sources.push({ source: s.source, status: s.status });
@@ -474,6 +477,8 @@ export async function searchOrganizations(ctx: Context, name: string, jurisdicti
     query: name,
     jurisdiction: "US-" + state,
     candidates: out.slice(0, limit + 10),
+    // Some charities have no resolvable identifier. Keep the candidate contract intact.
+    ...(entry?.charities.length && { stateCharities: entry.charities.map((c) => charityEntry(state, c)) }),
     otherRegistries: [...oc.matches, ...sam.matches, ...sec.matches],
     sources,
   };

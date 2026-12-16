@@ -4,7 +4,7 @@ import { coloradoForms } from "./colorado";
 import { formatEin } from "./irs";
 import { filingsFor, officersFor, RefError, resolveOrganization, type Context } from "./organization";
 import type { DirectoryEntry, DirectoryPage, DirectoryQuery, DirectorySource, Profile } from "./records";
-import { registryOf } from "./states/charities";
+import { charityEntry, registryOf } from "./states/charities";
 import { registers } from "./states/registers";
 import { matchKey, nameKey } from "./store";
 
@@ -43,9 +43,9 @@ async function readPage(db: D1Database, kind: DirectorySource, states: string[],
     const result = await db.prepare(
       `SELECT state, ${key} AS key, '${kind}' AS kind, ${id} AS id, name, ein, city, ${fields}
        FROM ${table} WHERE state IN (${inStates.map(() => "?").join(",")})
-       AND ${lower} AND ${key} < ?
+       AND ${lower} ${prefix ? `AND ${key} < ?` : ""}
        ORDER BY state, ${key}, ${id} LIMIT ?`,
-    ).bind(...inStates, ...values, prefix + "~", pageSize + 1 - rows.length).all<Row>();
+    ).bind(...inStates, ...values, ...(prefix ? [prefix + "~"] : []), pageSize + 1 - rows.length).all<Row>();
     rows.push(...result.results);
   }
   if (after && states.includes(after.state)) {
@@ -59,6 +59,14 @@ async function readPage(db: D1Database, kind: DirectorySource, states: string[],
 }
 
 function entry(r: Row): DirectoryEntry {
+  if (r.kind === "charity") {
+    const registry = registryOf(r.state)!;
+    return charityEntry(r.state, {
+      name: r.name, registry: registry.label, url: registry.page, number: r.id, registerNumber: r.register_number ?? "",
+      ein: r.ein ?? "", city: r.city ?? "", state: r.region ?? "", status: r.status ?? "",
+      asOf: r.updated, maySolicit: r.may_solicit == null ? null : !!r.may_solicit,
+    });
+  }
   const info = registers[r.state]!;
   const ein = r.ein ? formatEin(r.ein) : null;
   const record = { state: r.state, kind: r.kind, id: r.id, updated: r.updated };
@@ -71,14 +79,6 @@ function entry(r: Row): DirectoryEntry {
     source: "IRS exempt organizations", einSource: "IRS",
     record: { ...record, url: "https://apps.irs.gov/app/eos/", ntee: r.ntee, dba: r.dba, ruling: r.ruling },
   };
-  if (r.kind === "charity") {
-    const registry = registryOf(r.state)!;
-    return {
-      ...common, source: registry.label, einSource: ein ? registry.label : null,
-      ref: r.register_number ? info.authority + ":" + r.register_number : ein ? "ein:" + ein : null,
-      record: { ...record, url: registry.page, maySolicit: r.may_solicit == null ? null : !!r.may_solicit },
-    };
-  }
   const source = info.name + " " + info.office;
   return {
     ...common, ref: info.authority + ":" + r.id, source, einSource: ein ? source : null,
