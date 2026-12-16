@@ -2,6 +2,7 @@
 // organizations in all 50 states, D.C., the territories and abroad. Each file is published monthly, so a sync reloads it whenever it changes.
 import { ABROAD, countries, countryNamed, usAreas } from "./countries";
 import { csv, text as decoded } from "./states/files";
+import { causeOf, traditionOf, type Nature } from "./classify";
 import { matchKey } from "./store";
 
 export type Nonprofit = {
@@ -18,7 +19,15 @@ export type Nonprofit = {
   ntee: string | null;
   ruling: string | null;
   deductibility: string | null;
+  /** The IRS lists it as a church. Most churches have no NTEE code. */
+  church: boolean;
+  /** A cause letter: from the NTEE code, from its being a church, or read from the name. */
+  cause: string | null;
+  faith: string | null;
 };
+const members = new Set("05 06 07 08 09 10 11 12 13 14 15 16 17 18 19 21 22 23 24 25 26 27".split(" "));
+/** The kind of nonprofit an IRS listing amounts to. A 501(c)(4) can be either, so it says nothing. */
+export const irsNature = (subsection: string | null, cause: string | null): Nature | null => cause === "X" ? "religious" : subsection === "03" ? "public-benefit" : members.has(subsection ?? "") ? "mutual-benefit" : null;
 
 const text = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
 
@@ -42,11 +51,12 @@ export function nonprofit(r: Record<string, string>, street: boolean): Nonprofit
   // mail (APO, FPO) and the three Pacific nations with US postal codes keep their city.
   const country = !abroad ? null : given && Object.hasOwn(countries, given) && ["FM", "MH", "PW"].includes(given) ? given : given ? null : countryNamed(r.CITY ?? "");
   if (!ein || !/^\d{9}$/.test(ein) || !name) return null;
-  return { ein, name, state, dba: text(r.SORT_NAME), street: street ? text(r.STREET) : null, city: abroad && !given && country ? null : text(r.CITY), country, zip: street ? text(r.ZIP) : null, subsection: text(r.SUBSECTION), ntee: text(r.NTEE_CD), ruling: text(r.RULING), deductibility: text(r.DEDUCTIBILITY) };
+  return { ein, name, state, dba: text(r.SORT_NAME), street: street ? text(r.STREET) : null, city: abroad && !given && country ? null : text(r.CITY), country, zip: street ? text(r.ZIP) : null, subsection: text(r.SUBSECTION), ntee: text(r.NTEE_CD), ruling: text(r.RULING), deductibility: text(r.DEDUCTIBILITY),
+    church: r.FOUNDATION?.trim() === "10", cause: text(r.NTEE_CD)?.[0] ?? (r.FOUNDATION?.trim() === "10" ? "X" : causeOf(name)), faith: traditionOf(name) };
 }
-export const nonprofitColumns = "ein, name, dba, match_key, street, city, state, country, zip, subsection, ntee, ruling, deductibility, file_modified";
+export const nonprofitColumns = "ein, name, dba, match_key, street, city, state, country, zip, subsection, ntee, ruling, deductibility, church, cause, faith, file_modified";
 export const nonprofitValues = (n: Nonprofit, modified: string) =>
-  [n.ein, n.name, n.dba, matchKey(n.name), n.street, n.city, n.state, n.country, n.zip, n.subsection, n.ntee, n.ruling, n.deductibility, modified];
+  [n.ein, n.name, n.dba, matchKey(n.name), n.street, n.city, n.state, n.country, n.zip, n.subsection, n.ntee, n.ruling, n.deductibility, Number(n.church), n.cause, n.faith, modified];
 
 /** Reloads the state's IRS file when it has changed since the last load. Returns the rows written. */
 export async function syncNonprofits(db: D1Database, state: string, fetcher: typeof fetch = fetch) {

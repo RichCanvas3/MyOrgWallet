@@ -16,6 +16,7 @@ import { mcpResponse } from "./mcp";
 import { RefError, type Context } from "./organization";
 import { readSync } from "./store";
 import { files, syncFile } from "./states/files";
+import { stateLists, syncStateList } from "./states/nonprofits";
 import { registries, syncRegistry } from "./states/charities";
 import { syncSource } from "./sync";
 
@@ -104,6 +105,11 @@ export default {
         for (const file of files) {
           let due = true;
           await logged("Register file", env.DB, file.state, async () => { const r = await syncFile(env.DB, file); due = !("skipped" in r); return r; });
+          if (due) break;
+        }
+        for (const list of stateLists) {
+          let due = true;
+          await logged("State nonprofits", env.DB, "NONPROFITS:" + list.state, async () => { const r = await syncStateList(env.DB, list); due = !("skipped" in r); return r; });
           if (due) break;
         }
         for (const registry of registries) await logged("Charity registry", env.DB, "CHARITY:" + registry.state, () => syncRegistry(env.DB, registry));

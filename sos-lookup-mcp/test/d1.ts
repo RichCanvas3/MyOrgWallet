@@ -14,9 +14,12 @@ export function testDb(): D1Database {
     });
     return make([]);
   };
+  // D1 takes batches in turn. One SQLite connection has to be made to.
+  let turn: Promise<unknown> = Promise.resolve();
+  const inTurn = <T>(run: () => Promise<T>) => { const next = turn.then(run); turn = next.catch(() => {}); return next; };
   return {
     prepare,
-    batch: async (statements: { all(): Promise<unknown> }[]) => {
+    batch: (statements: { all(): Promise<unknown> }[]) => inTurn(async () => {
       const results: unknown[] = [];
       db.exec("BEGIN");
       try {
@@ -27,6 +30,6 @@ export function testDb(): D1Database {
         throw e;
       }
       return results;
-    },
+    }),
   } as unknown as D1Database;
 }

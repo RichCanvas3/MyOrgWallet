@@ -3,26 +3,32 @@
 import { addedPage } from "./added";
 import { coloradoForms } from "./colorado";
 import { ABROAD, countries, placeName, usAreas } from "./countries";
-import { conceptLabel, facetColumns, filterLists, isFilter, kindFor, pairs, pairsFor, type Pair } from "./facets";
+import { allKinds, conceptLabel, facetColumns, filterLists, isFilter, kindsFor, narrowed, pairs, pairsFor, tables, twice, valuesOf, type Pair } from "./facets";
 import { formatEin } from "./irs";
 import { filingsFor, officersFor, RefError, resolveOrganization, type Context } from "./organization";
 import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, FilterList, Profile, RegistrySource } from "./records";
 import { charityEntry, registryOf } from "./states/charities";
 import { registers } from "./states/registers";
+import { heldWhole, stateListOf } from "./states/nonprofits";
 import { matchKey, nameKey } from "./store";
+import { ownersAt, wantedDomain, websitesOf, type Website } from "./websites";
 
 const pageSize = 25;
-const sources = {
-  business: { table: "entities", key: "name_key", id: "entity_id", fields: "status, type, formed, region, agent, jurisdiction, source_updated AS updated" },
-  nonprofit: { table: "nonprofits", key: "match_key", id: "ein", fields: "state AS region, country, dba, subsection, ntee, ruling, file_modified AS updated" },
-  charity: { table: "charities", key: "match_key", id: "charity_id", fields: "region, status, may_solicit, register_number, as_of AS updated" },
+const sources: Record<RegistrySource, { key: string; id: string; fields: string }> = {
+  business: { key: "name_key", id: "entity_id", fields: "status, type, formed, region, agent, jurisdiction, source_updated AS updated" },
+  nonprofit: { key: "match_key", id: "ein", fields: "state AS region, country, dba, subsection, ntee, church, cause, faith, ruling, file_modified AS updated" },
+  charity: { key: "match_key", id: "charity_id", fields: "region, status, may_solicit, register_number, cause, cause_from, faith, as_of AS updated" },
+  state: { key: "match_key", id: "number", fields: "region, status, type, formed, home, nature, nature_from, cause, cause_from, faith, as_of AS updated" },
+  faith: { key: "match_key", id: "id", fields: "state AS region, faith, place, as_of AS updated" },
 };
+const select = (kind: RegistrySource) => `SELECT state, ${sources[kind].key} AS key, '${kind}' AS kind, ${sources[kind].id} AS id, name, ein, city, ${sources[kind].fields} FROM ${tables[kind]}`;
 type Position = { state: string; key: string; kind: RegistrySource; id: string };
 type Row = Position & {
   name: string; ein: string | null; city: string | null; region: string | null; country?: string | null; updated: string;
-  type?: string; status?: string; formed?: string; agent?: string; jurisdiction?: string;
-  dba?: string; subsection?: string; ntee?: string; ruling?: string;
+  type?: string; status?: string; formed?: string; agent?: string; jurisdiction?: string; home?: string | null;
+  dba?: string; subsection?: string; ntee?: string; church?: number | null; ruling?: string;
   register_number?: string; may_solicit?: number | null;
+  nature?: string | null; nature_from?: string | null; cause?: string | null; cause_from?: string | null; faith?: string | null; place?: string;
 };
 
 function position(cursor: string): Position {
@@ -37,15 +43,16 @@ function position(cursor: string): Position {
 
 // Each table has an index on (state, normalized name) ending in its primary key.
 // Seek in that index, including for deep pages of names shared by many companies.
-async function readPage(db: D1Database, kind: RegistrySource, states: string[], name: string, after?: Position, country?: string) {
-  const { table, key, id, fields } = sources[kind];
+async function readPage(db: D1Database, kind: RegistrySource, states: string[], name: string, after?: Position, country?: string, once = false) {
+  const { key, id } = sources[kind];
+  // With business registrations beside them, a nonprofit that is one of those is not shown again.
+  if (once) states = states.filter((s) => !heldWhole.includes(s));
   const prefix = kind === "business" ? nameKey(name) : matchKey(name);
   const rows: Row[] = [];
   async function read(inStates: string[], lower = `${key} >= ?`, values = [prefix]) {
     if (!inStates.length || rows.length > pageSize) return;
     const result = await db.prepare(
-      `SELECT state, ${key} AS key, '${kind}' AS kind, ${id} AS id, name, ein, city, ${fields}
-       FROM ${table} WHERE state IN (${inStates.map(() => "?").join(",")})
+      `${select(kind)} WHERE state IN (${inStates.map(() => "?").join(",")}) ${once ? "AND also_business = 0" : ""}
        AND ${lower} ${prefix ? `AND ${key} < ?` : ""} ${country ? "AND country = ?" : ""}
        ORDER BY state, ${key}, ${id} LIMIT ?`,
     ).bind(...inStates, ...values, ...(prefix ? [prefix + "~"] : []), ...(country ? [country] : []), pageSize + 1 - rows.length).all<Row>();
@@ -61,25 +68,36 @@ async function readPage(db: D1Database, kind: RegistrySource, states: string[], 
   return rows;
 }
 
-// One index range for each pair of values the filters allow, each already in name order. Merging their first rows gives the
-// page. States are read in order until the page is full.
-async function readFiltered(db: D1Database, kind: RegistrySource, wanted: Pair[], name: string, after?: Position) {
-  const { table, key, id, fields } = sources[kind], { a, b, index } = facetColumns[kind];
-  const prefix = kind === "business" ? nameKey(name) : matchKey(name), rows: Row[] = [];
-  const read = ({ state, a: av, b: bv }: Pair) => {
-    const from = after?.state === state && after.key >= prefix ? after : undefined;
-    return db.prepare(
-      `SELECT state, ${key} AS key, '${kind}' AS kind, ${id} AS id, name, ein, city, ${fields}
-       FROM ${table} INDEXED BY ${index} WHERE state = ? AND ${a} ${av ? "= ?" : "IS NULL"} AND ${b} ${bv ? "= ?" : "IS NULL"}
-       AND ${from ? `(${key}, ${id}) > (?, ?)` : `${key} >= ?`} ${prefix ? `AND ${key} < ?` : ""}
-       ORDER BY ${key}, ${id} LIMIT ?`,
-    ).bind(state, ...(av ? [av] : []), ...(bv ? [kind === "charity" ? Number(bv) : bv] : []), ...(from ? [from.key, from.id] : [prefix]), ...(prefix ? [prefix + "~"] : []), pageSize + 1);
+/** Where a kind's own order takes up after the last row shown, which may have been another kind. */
+const from = (kind: RegistrySource, after: Position): { sql: string; values: string[] } => {
+  const { key, id } = sources[kind];
+  return kind === after.kind ? { sql: `(${key}, ${id}) > (?, ?)`, values: [after.key, after.id] } : { sql: `${key} ${kind > after.kind ? ">=" : ">"} ?`, values: [after.key] };
+};
+// A choice few records have is read from one index range for each set of values that fits it, and their first rows are
+// merged. A choice many have is found by reading the state in name order until the page is full. The counts say which.
+async function readFiltered(db: D1Database, kind: RegistrySource, filters: DirectoryFilters, all: Pair[], wanted: Pair[], name: string, after?: Position) {
+  const { key, id } = sources[kind], { columns, index, names } = facetColumns[kind], prefix = kind === "business" ? nameKey(name) : matchKey(name), rows: Row[] = [];
+  const size = (pairs: Pair[], state: string) => pairs.reduce((n, p) => n + (p.state === state ? p.n : 0), 0);
+  const range = (state: string) => after?.state === state && after.key >= prefix ? from(kind, after) : { sql: `${key} >= ?`, values: [prefix] };
+  const tail = `${prefix ? `AND ${key} < ?` : ""} ORDER BY ${key}, ${id} LIMIT ${pageSize + 1}`, end = prefix ? [prefix + "~"] : [];
+  const statements = (state: string) => {
+    const here = wanted.filter((p) => p.state === state), { sql, values } = range(state);
+    if (here.length > 1 && size(here, state) > size(all, state) / 20) {
+      const limits = narrowed(kind, filters, here), once = kind === "state" && !here.some((p) => valuesOf(p)[4] === "1");
+      return [db.prepare(`${select(kind)} INDEXED BY ${names} WHERE state = ? ${limits.map((l) => `AND coalesce(${l.column} || '', '') IN (SELECT value FROM json_each(?))`).join(" ")} ${once ? "AND also_business = 0" : ""} AND ${sql} ${tail}`)
+        .bind(state, ...limits.map((l) => JSON.stringify(l.values)), ...values, ...end)];
+    }
+    return here.map((p) => {
+      const each = valuesOf(p), numeric = (c: string) => c === "may_solicit" || c === "also_business";
+      return db.prepare(`${select(kind)} INDEXED BY ${index} WHERE state = ? ${columns.map((c, i) => `AND ${c} ${each[i] ? "= ?" : "IS NULL"}`).join(" ")} AND ${sql} ${tail}`)
+        .bind(state, ...columns.flatMap((c, i) => each[i] ? [numeric(c) ? Number(each[i]) : each[i]] : []), ...values, ...end);
+    });
   };
-  const left = wanted.filter((p) => !after || p.state >= after.state);
+  const left = [...new Set(wanted.map((p) => p.state))].filter((s) => !after || s >= after.state).sort();
   while (left.length && rows.length <= pageSize) {
-    const batch: Pair[] = [];
-    while (left.length && (batch.length < 60 || left[0]!.state === batch.at(-1)!.state)) batch.push(left.shift()!);
-    for (const r of await db.batch<Row>(batch.map(read))) rows.push(...r.results);
+    const batch = statements(left.shift()!);
+    while (left.length && batch.length < 60) batch.push(...statements(left.shift()!));
+    for (let i = 0; i < batch.length; i += 100) for (const r of await db.batch<Row>(batch.slice(i, i + 100))) rows.push(...r.results);
   }
   return rows;
 }
@@ -94,15 +112,21 @@ export async function filterOptions(db: D1Database, { state, source, filters }: 
   return filterLists(await pairs(db), { state, source: source === "added" ? undefined : source, filters: checked(filters) });
 }
 
+const faithLabel = (r: Row) => conceptLabel("faith", r.faith);
 function entry(r: Row): DirectoryEntry {
   if (r.kind === "charity") {
-    const registry = registryOf(r.state)!;
-    return charityEntry(r.state, {
+    const registry = registryOf(r.state)!, e = charityEntry(r.state, {
       name: r.name, registry: registry.label, url: registry.page, number: r.id, registerNumber: r.register_number ?? "",
       ein: r.ein ?? "", city: r.city ?? "", state: r.region ?? "", status: r.status ?? "",
       asOf: r.updated, maySolicit: r.may_solicit == null ? null : !!r.may_solicit,
     });
+    return { ...e, record: { ...e.record!, ...(r.cause && { cause: conceptLabel("cause", r.cause), causeFrom: r.cause_from }), ...(r.faith && { faith: faithLabel(r) }) } };
   }
+  if (r.kind === "faith") return {
+    ref: r.ein ? "ein:" + formatEin(r.ein) : null, key: r.id, name: r.name, status: null, formed: null, entityType: conceptLabel("place", r.place), address: [r.city, r.state].filter(Boolean).join(", "),
+    ein: r.ein ? formatEin(r.ein) : null, einSource: r.ein ? "IRS organization with this name in this town" : null, source: r.id.startsWith("nces:") ? "Federal private school survey" : "Overture Maps",
+    record: { state: r.state, kind: r.kind, id: r.id, updated: r.updated, url: r.id.startsWith("nces:") ? "https://nces.ed.gov/surveys/pss/" : "https://overturemaps.org/", faith: faithLabel(r) },
+  };
   const info = registers[r.state]!;
   const ein = r.ein ? formatEin(r.ein) : null;
   const record = { state: r.state, kind: r.kind, id: r.id, updated: r.updated };
@@ -113,8 +137,16 @@ function entry(r: Row): DirectoryEntry {
   if (r.kind === "nonprofit") return {
     ...common, ref: "ein:" + ein, status: "Tax-exempt", entityType: exemption(r.subsection),
     source: "IRS exempt organizations", einSource: "IRS",
-    record: { ...record, url: "https://apps.irs.gov/app/eos/", ntee: r.ntee, cause: conceptLabel("cause", r.ntee?.[0]), dba: r.dba, ruling: r.ruling },
+    record: { ...record, url: "https://apps.irs.gov/app/eos/", ntee: r.ntee, cause: conceptLabel("cause", r.cause), causeFrom: r.cause ? r.ntee || r.church ? "irs" : "name" : null, faith: faithLabel(r), dba: r.dba, ruling: r.ruling },
   };
+  if (r.kind === "state") {
+    const list = stateListOf(r.state)!, real = !r.id.startsWith("TAX:");
+    return {
+      ...common, ref: real ? info.authority + ":" + r.id : ein ? "ein:" + ein : null, source: list.label, einSource: ein ? list.label : null,
+      entityType: r.state === "CO" && r.type ? coloradoForms[r.type] ?? r.type : common.entityType,
+      record: { ...record, url: list.page, jurisdiction: r.home, nature: conceptLabel("nature", r.nature), natureFrom: r.nature_from, cause: conceptLabel("cause", r.cause), causeFrom: r.cause_from, faith: faithLabel(r) },
+    };
+  }
   const source = info.name + " " + info.office;
   return {
     ...common, ref: info.authority + ":" + r.id, source, einSource: ein ? source : null,
@@ -126,30 +158,63 @@ function entry(r: Row): DirectoryEntry {
 /** "501(c)(3)", or the concept's own words for a code that is not a 501(c) number, such as 92. */
 const exemption = (code?: string | null) => /^(?:0[1-9]|[12]\d)$/.test(code ?? "") ? "501(c)(" + Number(code) + ")" : conceptLabel("exemption", code);
 
+const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+/** Whose website a listing's is: its EIN's, or its own. */
+const ownersOf = (e: DirectoryEntry) => [...(e.ein ? ["ein:" + e.ein.replace("-", "")] : []), ...(e.record?.kind === "charity" ? [`charity:${e.record.state}:${e.record.id}`] : e.record?.kind === "faith" ? [e.record.id] : [])];
+/** Adds each listing's website, and how it meets the one asked for. */
+export async function withWebsites(db: D1Database, entries: DirectoryEntry[], typed = ""): Promise<DirectoryEntry[]> {
+  const found = entries.length ? await websitesOf(db, entries.flatMap(ownersOf)) : new Map<string, Website>(), wanted = typed && wantedDomain(typed);
+  return entries.map((e) => {
+    const site = ownersOf(e).map((o) => found.get(o)).find(Boolean), domain = site?.domain;
+    return { ...e, ...(site && !e.website && { website: site.url, websiteSource: site.source }),
+      ...(wanted && domain && domain.startsWith(wanted) && { websiteMatch: domain === wanted ? "same" as const : "similar" as const }) };
+  });
+}
+/** The listings with this website, in every list that has them, nearest first. */
+async function atWebsite(db: D1Database, typed: string, fits: (r: Row) => boolean): Promise<DirectoryEntry[]> {
+  const owners = (await ownersAt(db, typed)).map((w) => w.owner), eins = JSON.stringify(owners.flatMap((o) => o.startsWith("ein:") ? [o.slice(4)] : []));
+  if (!owners.length) return [];
+  const charities = JSON.stringify(owners.flatMap((o) => { const m = /^charity:([A-Z]{2}):(.+)$/.exec(o); return m ? [[m[1], m[2]]] : []; })), places = JSON.stringify(owners.filter((o) => /^(overture|nces):/.test(o)));
+  const read = (kind: RegistrySource, where: string, value: string) => db.prepare(select(kind).replace(" FROM ", " FROM (SELECT value AS wanted FROM json_each(?)) CROSS JOIN ") + " " + where).bind(value);
+  const rows = (await db.batch<Row>([
+    read("nonprofit", "WHERE ein = wanted", eins), read("state", "INDEXED BY state_nonprofits_ein WHERE ein = wanted", eins), read("charity", "INDEXED BY charities_ein WHERE ein = wanted", eins),
+    read("charity", "WHERE state = wanted ->> 0 AND charity_id = wanted ->> 1", charities), read("faith", "WHERE faith_places.id = wanted", places),
+  ])).flatMap((r) => r.results).filter(fits);
+  const unique = [...new Map(rows.map((r) => [r.kind + r.state + r.id, r])).values()].map((r) => ({ ...entry(r), held: true }));
+  const rank = new Map(owners.map((o, i) => [o, i])), at = (e: DirectoryEntry) => Math.min(...ownersOf(e).map((o) => rank.get(o) ?? 1e9));
+  return (await withWebsites(db, unique.sort((a, b) => at(a) - at(b)), typed)).slice(0, pageSize);
+}
+
 export async function browse(db: D1Database, query: DirectoryQuery): Promise<DirectoryPage> {
-  const { state, country, source, name = "", cursor } = query, filters = checked(query.filters), only = kindFor(filters);
+  const { state, country, source, name = "", cursor, website = "" } = query, filters = checked(query.filters), filtered = Object.values(filters).some(Boolean);
   if (country && !Object.hasOwn(countries, country)) throw new RefError("Choose a country.");
   if (state && !Object.hasOwn(usAreas, state)) throw new RefError("Choose a US state.");
   if (source && source !== "added" && !Object.hasOwn(sources, source)) throw new RefError("Choose a directory source.");
   if (name && nameKey(name).length < 2) throw new RefError("Enter at least two letters or digits.");
+  if (website && wantedDomain(website).length < 3) throw new RefError("Enter at least three letters of a website.");
   if (source === "added") return addedPage(db, { state, country, name, cursor });
   const after = cursor ? position(cursor) : undefined;
   // Outside the United States there are the organizations the IRS exempts, and the added ones.
   const abroad = country && country !== "US" ? country : undefined;
-  if (abroad && only) throw new RefError("The filters cover the United States only.");
+  if (abroad && filtered) throw new RefError("The filters cover the United States only.");
   const states = state ? [state] : abroad ? [ABROAD] : [...Object.keys(usAreas), ...(country ? [] : [ABROAD])];
-  if (only === "none" || (only && source && only !== source)) return { candidates: [], next: null };
-  const kinds = source ? [source as RegistrySource] : Object.keys(sources) as RegistrySource[];
-  const rows = only ? await readFiltered(db, only, pairsFor(await pairs(db, only), filters).filter((p) => !state || p.state === state), name, after)
-    : (await Promise.all(kinds.filter((k) => !abroad || k === "nonprofit").map((k) => readPage(db, k, states, name, after, abroad)))).flat();
-  const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
+  const kinds = kindsFor(filters, source as RegistrySource | undefined).filter((k) => !abroad || k === "nonprofit");
+  let rows: Row[];
+  if (filtered) {
+    const all = (kinds.length === 1 ? await pairs(db, kinds[0]) : await pairs(db)).filter((p) => kinds.includes(p.kind) && (!state || p.state === state));
+    const wanted = pairsFor(all, filters).filter((p) => !twice(p, kinds));
+    rows = (await Promise.all(kinds.map((k) => readFiltered(db, k, filters, all.filter((p) => p.kind === k), wanted.filter((p) => p.kind === k), name, after)))).flat();
+  } else rows = (await Promise.all(kinds.map((k) => readPage(db, k, states, name, after, abroad, k === "state" && kinds.includes("business"))))).flat();
   rows.sort((a, b) => compare(a.state, b.state) || compare(a.key, b.key) || compare(a.kind, b.kind) || compare(a.id, b.id));
-  const page = rows.slice(0, pageSize);
-  const last = page.at(-1);
+  const page = rows.slice(0, pageSize), last = page.at(-1);
   // Added organizations come first, on the first page of a search by name or country.
-  const extra = (name || abroad) && !after && !source && !only ? (await addedPage(db, { state, country, name })).candidates : [];
+  const extra = (name || abroad) && !after && !source && !filtered ? (await addedPage(db, { state, country, name })).candidates : [];
+  // A website puts its organizations first. It hides nothing: the list goes on below them as it would have.
+  const first = website && !after ? await atWebsite(db, website, (r) => kinds.includes(r.kind) && (!state || r.state === state) && (!abroad || r.country === abroad)) : [];
+  const shown = new Set(first.map((e) => e.record!.kind + e.record!.state + e.record!.id));
+  const rest = await withWebsites(db, page.filter((r) => !shown.has(r.kind + r.state + r.id)).map((r) => ({ ...entry(r), held: true })), website);
   return {
-    candidates: [...extra, ...page.map((r) => ({ ...entry(r), held: true }))],
+    candidates: [...first, ...extra, ...rest],
     next: last && rows.length > pageSize
       ? JSON.stringify({ state: last.state, key: last.key, kind: last.kind, id: last.id }) : null,
   };

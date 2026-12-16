@@ -47,7 +47,9 @@ async function beside(ctx: ReadContext, state: string, w: Wanted, rows: Register
   // A registry that is slow or down leaves this list empty. It never holds up or changes the register's answer.
   const asked = liveCharities(ctx, state, { name: w.name ?? rows[0]?.name, eins: given }).catch(failed("charities"));
   if (!db) { const charities = await asked; return { charities, taxExempt: [], registeredElsewhere: [], ...(unread.length && { unread }) }; }
-  const charities = [...await charitiesOf(db, state, { ...w, eins: given }).catch(failed("charities")), ...await asked];
+  // Some registries are both kept here and asked. The registry's own answer is newer, so the copy fills in only what it lacks.
+  const current = await asked, kept = await charitiesOf(db, state, { ...w, eins: given }).catch(failed("charities"));
+  const charities = [...current, ...kept.filter((k) => !current.some((c) => (c.number && c.number === k.number) || (c.ein && c.ein === k.ein)))];
   const name = w.name ?? rows[0]?.name;
   const registeredElsewhere = !name ? [] : (await formedIn(db, state, bare(name)).catch(failed("registeredElsewhere"))).filter((e) => matchKey(e.name) === matchKey(name)).slice(0, 10)
     .flatMap((e) => { const info = registers[e.state]; return info ? [storedRow(info, e)] : []; });

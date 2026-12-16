@@ -197,7 +197,8 @@ export async function nonprofitByEin(db: D1Database, ein: string) {
 export async function findNonprofits(db: D1Database, q: { state: string; city?: string; ntee?: string; keyword?: string; limit: number; offset: number }) {
   const where = ["state = ?"], args: (string | number)[] = [q.state];
   if (q.city) { where.push("upper(city) = ?"); args.push(q.city.toUpperCase()); }
-  if (q.ntee) { where.push("ntee LIKE ?"); args.push(q.ntee.toUpperCase().replace(/[^A-Z0-9]/g, "") + "%"); }
+  // Most churches have no code. The IRS marks them as churches instead.
+  if (q.ntee) { const code = q.ntee.toUpperCase().replace(/[^A-Z0-9]/g, ""); where.push(code === "X" ? "(ntee LIKE ? OR church = 1)" : "ntee LIKE ?"); args.push(code + "%"); }
   for (const word of (q.keyword ?? "").toUpperCase().split(/\s+/).map((w) => w.replace(/[^A-Z0-9&'-]/g, "")).filter((w) => w.length >= 2).slice(0, 5)) {
     where.push("(upper(name) LIKE ? OR upper(coalesce(dba, '')) LIKE ?)");
     args.push("%" + word + "%", "%" + word + "%");

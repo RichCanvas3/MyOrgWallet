@@ -11,7 +11,7 @@ const repo = process.env.SKILLS_REPO ?? join(homedir(), "skills"), file = "domai
 const skos = "http://www.w3.org/2004/02/skos/core#", mow = "https://skills.demo/myorgwallet#";
 const store = new Store(new Parser().parse(readFileSync(join(repo, file), "utf8")));
 const one = (s: string, p: string) => store.getObjects(s, skos + p, null)[0]?.value ?? "";
-const schemes = { form: "LegalForm", standing: "RegisterStanding", exemption: "ExemptionCategory", cause: "CauseCategory", donations: "SolicitationStanding" };
+const schemes = { form: "LegalForm", standing: "RegisterStanding", exemption: "ExemptionCategory", cause: "CauseCategory", donations: "SolicitationStanding", nature: "NonprofitKind", faith: "FaithTradition", place: "FaithPlaceKind" };
 const out = Object.entries(schemes).map(([id, name]) => {
   const members = store.getSubjects(skos + "inScheme", mow + name, null).map((s) => s.value);
   if (!members.length) throw Error(name + " has no concepts");

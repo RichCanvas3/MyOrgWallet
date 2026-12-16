@@ -6,9 +6,13 @@ import { formatEin } from "../irs";
 import type { DirectoryEntry } from "../records";
 import { registers } from "./registers";
 import { csv, text } from "./files";
+import { insertMany, sortOut } from "./nonprofits";
 import { day, get, inOrder } from "./read";
+import { storeWebsites, website } from "../websites";
 
-export interface Charity { state: string; id: string; name: string; ein: string | null; register: string | null; status: string | null; maySolicit: boolean | null; city: string | null; region: string | null; asOf: string }
+export interface Charity { state: string; id: string; name: string; ein: string | null; register: string | null; status: string | null; maySolicit: boolean | null; city: string | null; region: string | null; asOf: string;
+  /** The registry's own cause, as an NTEE letter, and the website it prints. */
+  cause?: string | null; website?: string | null }
 type Row = Record<string, string>;
 interface List { url: string; read: (r: Row, asOf: string) => Charity | null; least: number }
 /** No `lists`: the state's site refuses automated requests, so a person downloads its file and `npm run load -- charity-file` reads it. */
@@ -16,7 +20,7 @@ export interface Registry { state: string; label: string; page: string; lists: L
 
 const t = (v?: string) => v?.replace(/\s+/g, " ").trim() ?? "";
 const digits = (v?: string) => { const d = t(v).replace(/\D/g, ""); return /^\d{9}$/.test(d) && !/^(\d)\1{8}$/.test(d) ? d : null; };
-function charity(state: string, r: Omit<Charity, "state">): Charity | null {
+export function charity(state: string, r: Omit<Charity, "state">): Charity | null {
   const id = r.id || (r.register ? "SOS:" + r.register : r.ein ? "EIN:" + r.ein : "");
   return id && r.name ? { state, ...r, id, name: inOrder(r.name) } : null;
 }
@@ -39,6 +43,17 @@ export const connecticut = (r: Row, asOf: string): Charity | null => {
     maySolicit: /^ACTIVE/.test(status) || null, city: t(r.city) || null, region: t(r.state) || null, asOf });
 };
 
+/** Colorado prints the NTEE major group in words. */
+const groups: [RegExp, string][] = [[/^ARTS/, "A"], [/^EDUC/, "B"], [/^ENVIR/, "C"], [/^ANIMAL/, "D"], [/^HEALTH/, "E"], [/^MENTAL/, "F"], [/^DISEASES/, "G"], [/^MEDICAL RES/, "H"], [/^CRIME/, "I"], [/^EMPLOY/, "J"], [/^FOOD/, "K"], [/^HOUSING/, "L"], [/^PUBLIC SAF/, "M"], [/^RECREATION/, "N"], [/^YOUTH/, "O"], [/^HUMAN/, "P"], [/^INTERNATIONAL/, "Q"], [/^CIVIL/, "R"], [/^COMMUNITY/, "S"], [/^PHILANTHROPY/, "T"], [/^SCIENCE/, "U"], [/^SOCIAL SCI/, "V"], [/^PUBLIC,SOC/, "W"], [/^RELIGION/, "X"], [/^MUTUAL/, "Y"]];
+const coloradoStanding: Record<string, string> = { GOOD: "Good standing", WITHDRAWN: "Withdrawn", EXEMPT: "Exempt from registering", REVOKED: "Revoked", "REGISTRATION DENIED": "Registration denied" };
+/** One row for each filing, the oldest first, so the newest is the one kept. */
+export const coloradoCharity = (r: Row, asOf: string): Charity | null => {
+  const said = t(r.currentstatus).replace(/ ESTIMATE$/, "");
+  if (r.registranttypeabbr !== "Charitable Organization") return null;
+  return charity("CO", { id: t(r.entityid), name: t(r.name), ein: digits(r.fein), register: null, status: coloradoStanding[said] ?? (/^(NOTICE|REMINDER)/.test(said) ? "Renewal overdue" : t(said) || null), maySolicit: /^(GOOD|EXEMPT)$/.test(said) ? true : /^(WITHDRAWN|REVOKED|REGISTRATION DENIED)$/.test(said) ? false : null,
+    city: t(r.principalcity) || null, region: t(r.principalstate) || null, asOf, cause: groups.find(([g]) => g.test(t(r.nteecode1)))?.[1] ?? null, website: t(r.website) || null });
+};
+
 const CA = "https://oag.ca.gov/sites/all/files/agweb/pdfs/charities/reports/";
 /** Lists are read in order. A later one is newer, and its row replaces an earlier one. */
 export const registries: Registry[] = [
@@ -46,20 +61,39 @@ export const registries: Registry[] = [
     { url: CA + "charities-may-operate.csv", read: californiaMay, least: 120_000 },
     { url: CA + "charities-may-not-operate.csv", read: californiaMayNot, least: 35_000 },
   ] },
+  { state: "CO", label: "Colorado Secretary of State, Charities", page: "https://data.colorado.gov/d/37wu-kn3g", lists: [
+    { url: "https://data.colorado.gov/resource/37wu-kn3g.csv?" + new URLSearchParams({ $select: "entityid,registranttypeabbr,name,fein,currentstatus,principalcity,principalstate,nteecode1,website,registrationapproveddate", $order: "entityid,registrationapproveddate", $limit: "1000000" }), read: coloradoCharity, least: 200_000 },
+  ] },
   { state: "CT", label: "Connecticut Department of Consumer Protection, Public Charities", page: "https://data.ct.gov/d/fw2e-ihkj", lists: [
     { url: "https://data.ct.gov/resource/fw2e-ihkj.csv?$limit=100000&$order=credentialid", read: connecticut, least: 14_000 },
   ] },
   { state: "KS", label: "Kansas Attorney General, Charitable Organizations", page: "https://www.ag.ks.gov/divisions/public-protection/resources/registration-directory-for-charitable-organizations", lists: [] },
   { state: "KY", label: "Kentucky Attorney General, Charities", page: "https://www.ag.ky.gov/Resources/Consumer-Resources/charity/Documents/charity.pdf", lists: [] },
+  { state: "LA", label: "Louisiana Department of Justice, Charities", page: "https://www.ag.louisiana.gov/Charity/Registration/Listing", lists: [] },
+  { state: "MD", label: "Maryland Secretary of State, Charities", page: "https://onestop.md.gov/list_views/62f3e1797f7e3200016a3dab", lists: [] },
   { state: "MS", label: "Mississippi Secretary of State, Report on Charitable Organizations", page: "https://www.sos.ms.gov/content/documents/sec_char/2025Charitable%20Giving%20Annual%20Report2%204.pdf", lists: [] },
   { state: "ND", label: "North Dakota Attorney General, Gaming Organizations", page: "https://attorneygeneral.nd.gov/gaming-licensees/", lists: [] },
   { state: "NH", label: "New Hampshire Department of Justice, Charitable Trusts Unit", page: "https://doj.nh.gov/charitable-trusts/registered-charities.htm", lists: [] },
+  { state: "OH", label: "Ohio Attorney General, Charities", page: "https://charitable.ohioago.gov/Research-Charities/View-Charity-Annual-Report-Filings", lists: [] },
   { state: "OR", label: "Oregon Department of Justice, Charities", page: "https://justice.oregon.gov/charities", lists: [] },
+  { state: "WV", label: "West Virginia Secretary of State, Charities", page: "https://erls.wvsos.gov/OnlineCharitiesSearch/Search", lists: [] },
 ];
 export const registryOf = (state: string) => registries.find((r) => r.state === state);
 
-export const columns = "state, charity_id, name, match_key, ein, register_number, status, may_solicit, city, region, as_of, loaded";
-export const values = (c: Charity, loaded: string) => [c.state, c.id, c.name, matchKey(c.name), c.ein, c.register, c.status, c.maySolicit === null ? null : Number(c.maySolicit), c.city, c.region, c.asOf, loaded];
+const columns = "state, charity_id, name, match_key, ein, register_number, status, may_solicit, city, region, cause, cause_from, faith, as_of, loaded";
+/** Writes a registry's whole list, each charity with its cause and faith, and takes out what the list no longer has. */
+export async function storeCharities(db: D1Database, state: string, rows: Charity[], asOf: string, at: string, said = (_rows: number) => {}) {
+  const label = registryOf(state)!.label;
+  for (let i = 0; i < rows.length; i += 1000) {
+    const part = rows.slice(i, i + 1000), sorted = await sortOut(db, state, part);
+    const sites = part.flatMap((c) => website(c.ein ? "ein:" + c.ein : `charity:${state}:${c.id}`, c.website, label) ?? []);
+    await db.batch([insertMany(db, "charities", columns, part.map((c, n) => { const s = sorted[n]!; return [c.state, c.id, c.name, matchKey(c.name), c.ein, c.register, c.status, c.maySolicit === null ? null : Number(c.maySolicit), c.city, c.region, s.cause, s.causeFrom, s.faith, c.asOf, at]; })),
+      ...(sites.length ? [storeWebsites(db, sites)] : [])]);
+    said(i + part.length);
+  }
+  await db.prepare("DELETE FROM charities WHERE state = ? AND loaded < ?").bind(state, at).run();
+  await saveSync(db, { state: "CHARITY:" + state, phase: "incremental", backfill_started: null, cursor_id: null, high_water: asOf, rows_written: rows.length, last_run: at, last_error: null });
+}
 
 /** Every charity in the registry's lists, once each. A list that arrives short stops the load before anything is written. */
 export async function readRegistry(registry: Registry, fetcher: typeof fetch = fetch) {
@@ -90,10 +124,7 @@ export async function syncRegistry(db: D1Database, registry: Registry, { fetcher
   const last = await readSync(db, key);
   if (!force && last?.last_run && !last.last_error && now().getTime() - Date.parse(last.last_run) < WEEK) return { state: key, skipped: "current" };
   const at = now().toISOString(), { rows, asOf } = await readRegistry(registry, fetcher);
-  const insert = db.prepare(`INSERT OR REPLACE INTO charities (${columns}) VALUES (${columns.split(",").map(() => "?").join(",")})`);
-  for (let i = 0; i < rows.length; i += 1000) await db.batch(rows.slice(i, i + 1000).map((c) => insert.bind(...values(c, at))));
-  await db.prepare("DELETE FROM charities WHERE state = ? AND loaded < ?").bind(registry.state, at).run();
-  await saveSync(db, { state: key, phase: "incremental", backfill_started: null, cursor_id: null, high_water: asOf, rows_written: rows.length, last_run: at, last_error: null });
+  await storeCharities(db, registry.state, rows, asOf, at);
   return { state: key, rows: rows.length };
 }
 

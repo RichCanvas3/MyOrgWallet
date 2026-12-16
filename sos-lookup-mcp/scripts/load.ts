@@ -3,7 +3,7 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|MS|ND|NH|OR <path> [--check] | irs [AL CA ...] | counts
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MD|MS|ND|NH|OH|OR|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards|matches <path> | counts
 // Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:
@@ -17,10 +17,12 @@ import sevenZip from "7zip-bin";
 import { getPlatformProxy } from "wrangler";
 import { colorado } from "../src/colorado";
 import { IRS_FILES, irsCovers, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
-import { columns as charityColumns, readRegistry, registries, values as charityValues, type Charity } from "../src/states/charities";
+import { readRegistry, registries, storeCharities, type Charity } from "../src/states/charities";
 import { countFacets } from "../src/facets";
 import { csv, files, florida, text, zipStart } from "../src/states/files";
 import { charityFiles } from "./charity-files";
+import { stateLists, syncStateList } from "../src/states/nonprofits";
+import { faithPlaces, websiteFile } from "./places";
 import { homeOf } from "../src/states/registers";
 import { nameKey } from "../src/store";
 import type { Entity } from "../src/types";
@@ -65,13 +67,14 @@ async function register(code: string) {
   w.flush();
   run(`DELETE FROM entities WHERE state = '${code}' AND source_updated < '${at}';\n` + state(code, at, w.written));
 }
-async function irs(wanted: string[]) {
+/** `again`: also a file already loaded, after the columns kept from it change. */
+async function irs(wanted: string[], again = false) {
   const held = new Map(ask<{ state: string; high_water: string }>("SELECT state, high_water FROM sync_state WHERE state LIKE 'IRS:%'").map((r) => [r.state, r.high_water]));
   const w = writer("nonprofits", nonprofitColumns, "IRS"), done: string[] = [];
   for (const code of wanted.length ? wanted : IRS_FILES) {
     const res = await fetch(irsFile(code)), modified = res.headers.get("last-modified") ?? "";
     if (!res.ok || !modified) throw Error("The IRS returned " + res.status + " for " + code);
-    if (held.get("IRS:" + code) === modified) { await res.body?.cancel(); continue; }
+    if (!again && held.get("IRS:" + code) === modified) { await res.body?.cancel(); continue; }
     let n = 0;
     for await (const r of csv(text(res.body!))) { const o = nonprofit(r, code === "CO"); if (o) { w.add(nonprofitValues(o, modified)); n++; } }
     if (n < 100) throw Error(code + " looks incomplete");
@@ -80,14 +83,35 @@ async function irs(wanted: string[]) {
   w.flush();
   if (done.length) run(done.join("\n"));
 }
-function writeCharities(code: string, rows: Charity[], asOf: string) {
-  const at = new Date().toISOString(), w = writer("charities", charityColumns, code + " charities");
-  for (const c of rows) w.add(charityValues(c, at));
-  w.flush();
-  run(`DELETE FROM charities WHERE state = '${code}' AND loaded < '${at}';\n` + state("CHARITY:" + code, asOf, rows.length));
+async function writeCharities(code: string, rows: Charity[], asOf: string) {
+  const proxy = await connect();
+  try { await storeCharities(proxy.env.DB, code, rows, asOf, new Date().toISOString(), progress(code + " charities")); } finally { await proxy.dispose(); }
 }
+const progress = (what: string) => (n: number) => { if (n % 20_000 < 1000) console.log(`${new Date().toISOString().slice(11, 19)} ${what}: ${n}`); };
 async function charities(code?: string) {
-  for (const registry of registries.filter((r) => r.lists.length && (!code || r.state === code))) { const { rows, asOf } = await readRegistry(registry); writeCharities(registry.state, rows, asOf); }
+  for (const registry of registries.filter((r) => r.lists.length && (!code || r.state === code))) { const { rows, asOf } = await readRegistry(registry); await writeCharities(registry.state, rows, asOf); }
+}
+/** Every nonprofit on each state's register. The IRS files go first: they say what many of these organizations do. */
+async function nonprofits(wanted: string[]) {
+  const proxy = await connect();
+  try { for (const list of stateLists.filter((l) => !wanted.length || wanted.includes(l.state))) console.log(await syncStateList(proxy.env.DB, list, { force: true, said: progress(list.state + " nonprofits") })); } finally { await proxy.dispose(); }
+}
+/** Charities kept from before causes and faiths were, sorted again from the rows held. */
+async function resort(codes: string[]) {
+  const proxy = await connect(), db = proxy.env.DB;
+  try {
+    for (const code of codes) {
+      const rows: Charity[] = [];
+      for (let id = ""; ;) {
+        const { results } = await db.prepare("SELECT state, charity_id AS id, name, ein, register_number AS register, status, may_solicit, city, region, as_of AS asOf FROM charities WHERE state = ? AND charity_id > ? ORDER BY charity_id LIMIT 5000").bind(code, id).all<Charity & { may_solicit: number | null }>();
+        rows.push(...results.map(({ may_solicit, ...r }) => ({ ...r, maySolicit: may_solicit === null ? null : !!may_solicit })));
+        if (results.length < 5000) break;
+        id = results.at(-1)!.id;
+      }
+      await storeCharities(db, code, rows, rows.map((r) => r.asOf).sort().at(-1)!, new Date().toISOString(), progress(code + " charities"));
+      console.log(code, rows.length);
+    }
+  } finally { await proxy.dispose(); }
 }
 /** A list a person saved from the state's own page. */
 async function charityFile(code = "", path = "") {
@@ -98,7 +122,7 @@ async function charityFile(code = "", path = "") {
   for (const line of skipped.slice(0, 5)) console.log("  " + line);
   if (unique.length < file.least) throw Error(`${code}: too few charities. The older rows were kept.`);
   if (process.argv.includes("--check")) { console.log(unique.slice(0, 3), unique.at(-1)); process.exit(); }
-  writeCharities(code, unique, unique[0]!.asOf);
+  await writeCharities(code, unique, unique[0]!.asOf);
 }
 /** Carries on from where the Worker's nightly backfill stands, and leaves its position after every file. */
 async function coloradoRest() {
@@ -196,8 +220,12 @@ try {
   else if (what === "colorado") await coloradoRest();
   else if (what === "charities") await charities(rest[0]?.toUpperCase());
   else if (what === "charity-file") await charityFile(rest[0]?.toUpperCase(), rest[1]);
-  else if (what === "irs") await irs(rest.map((s) => s.toUpperCase()));
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, irs or counts.");
+  else if (what === "irs") await irs(rest.filter((s) => s !== "--again").map((s) => s.toUpperCase()), rest.includes("--again"));
+  else if (what === "nonprofits") await nonprofits(rest.map((s) => s.toUpperCase()));
+  else if (what === "resort") await resort(rest.map((s) => s.toUpperCase()));
+  else if (what === "faith") { const proxy = await connect(); try { await faithPlaces(proxy.env.DB, rest[0]!, rest[1]!, progress("faith places")); } finally { await proxy.dispose(); } }
+  else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites or counts.");
   await counts();
   console.log(what + " is loaded");
 } finally {

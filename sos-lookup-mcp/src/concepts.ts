@@ -26,7 +26,7 @@ export const schemes = {
     label: "Standing", note: "Where the business register says the registration stands. A register that gives no status has no concept here.",
     concepts: [
       {"id":"current","label":"Active or in good standing","values":["Active","Good Standing","Exists","Registered"]},
-      {"id":"not-in-good-standing","label":"Not in good standing","note":"Still registered, with a filing or a registered agent missing.","values":[]},
+      {"id":"not-in-good-standing","label":"Not in good standing","note":"Still registered, with a filing or a registered agent missing.","values":["Not in good standing"]},
       {"id":"delinquent","label":"Delinquent","broader":"not-in-good-standing","values":["Delinquent"]},
       {"id":"noncompliant","label":"Noncompliant","broader":"not-in-good-standing","values":["Noncompliant","Non-Compliant"]},
       {"id":"agent-resigned","label":"Registered agent resigned","broader":"not-in-good-standing","values":["Registered Agent Resigned"]},
@@ -67,7 +67,7 @@ export const schemes = {
     ],
   },
   cause: {
-    label: "Cause", note: "The major group of the National Taxonomy of Exempt Entities (NTEE) code in the IRS file: its first letter. Many organizations have no code, so a cause filter leaves them out.",
+    label: "Cause", note: "The major group of the National Taxonomy of Exempt Entities (NTEE): the first letter of the IRS code. Where neither the state nor the IRS gives one, it is read from the name, and the record says so.",
     concepts: [
       {"id":"A","label":"Arts, culture and humanities","values":["A"]},
       {"id":"B","label":"Education","values":["B"]},
@@ -102,6 +102,49 @@ export const schemes = {
     concepts: [
       {"id":"may-ask","label":"May ask for donations","values":["1"]},
       {"id":"may-not-ask","label":"May not ask for donations","values":["0"]},
+    ],
+  },
+  nature: {
+    label: "Kind of nonprofit", note: "The three kinds most state nonprofit laws use. Oregon and several other registers print them. Elsewhere the kind comes from the state's own legal form, then the IRS listing, then the name, and the record says which.",
+    concepts: [
+      {"id":"religious","label":"Religious","note":"Formed mainly for worship or other religious purposes.","values":["religious"]},
+      {"id":"public-benefit","label":"Public benefit","note":"Serves the public: charitable, educational, health, arts and similar purposes.","values":["public-benefit"]},
+      {"id":"mutual-benefit","label":"Mutual benefit","note":"Serves its own members: clubs, lodges, unions, trade and homeowners associations.","values":["mutual-benefit"]},
+    ],
+  },
+  faith: {
+    label: "Faith", note: "The faith or church family an organization's name or its map listing says. Many churches name none beyond Christian. It is how an organization describes itself, not a statement about its members.",
+    concepts: [
+      {"id":"christian","label":"Christian","values":["christian"]},
+      {"id":"catholic","label":"Catholic","broader":"christian","values":["catholic"]},
+      {"id":"orthodox","label":"Orthodox Christian","broader":"christian","values":["orthodox"]},
+      {"id":"baptist","label":"Baptist","broader":"christian","values":["baptist"]},
+      {"id":"methodist","label":"Methodist","broader":"christian","values":["methodist"]},
+      {"id":"lutheran","label":"Lutheran","broader":"christian","values":["lutheran"]},
+      {"id":"presbyterian","label":"Presbyterian","broader":"christian","values":["presbyterian"]},
+      {"id":"episcopal","label":"Episcopal and Anglican","broader":"christian","values":["episcopal"]},
+      {"id":"pentecostal","label":"Pentecostal and Holiness","broader":"christian","values":["pentecostal"]},
+      {"id":"church-of-christ","label":"Churches of Christ and Disciples","broader":"christian","values":["church-of-christ"]},
+      {"id":"nazarene","label":"Nazarene","broader":"christian","values":["nazarene"]},
+      {"id":"reformed","label":"Reformed and Congregational","broader":"christian","values":["reformed"]},
+      {"id":"mennonite-brethren","label":"Mennonite, Amish and Brethren","broader":"christian","values":["mennonite-brethren"]},
+      {"id":"quaker","label":"Quaker","broader":"christian","values":["quaker"]},
+      {"id":"adventist","label":"Adventist","broader":"christian","values":["adventist"]},
+      {"id":"latter-day-saints","label":"Latter-day Saints","broader":"christian","values":["latter-day-saints"]},
+      {"id":"jehovahs-witnesses","label":"Jehovah's Witnesses","broader":"christian","values":["jehovahs-witnesses"]},
+      {"id":"jewish","label":"Jewish","values":["jewish"]},
+      {"id":"muslim","label":"Muslim","values":["muslim"]},
+      {"id":"buddhist","label":"Buddhist","values":["buddhist"]},
+      {"id":"hindu","label":"Hindu","values":["hindu"]},
+      {"id":"sikh","label":"Sikh","values":["sikh"]},
+    ],
+  },
+  place: {
+    label: "Kind of place", note: "What a map or the federal survey of private schools lists it as.",
+    concepts: [
+      {"id":"place-of-worship","label":"Place of worship","values":["place-of-worship"]},
+      {"id":"religious-organization","label":"Religious organization","values":["religious-organization"]},
+      {"id":"religious-school","label":"Religious school","values":["religious-school"]},
     ],
   },
 } satisfies Record<string, Scheme>;
