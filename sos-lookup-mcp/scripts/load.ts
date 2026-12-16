@@ -3,7 +3,7 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | irs [AL CA ...] | counts
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|NH|OR <path> [--check] | irs [AL CA ...] | counts
 // Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:
@@ -17,9 +17,10 @@ import sevenZip from "7zip-bin";
 import { getPlatformProxy } from "wrangler";
 import { colorado } from "../src/colorado";
 import { IRS_STATES, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
-import { columns as charityColumns, readRegistry, registries, values as charityValues } from "../src/states/charities";
+import { columns as charityColumns, readRegistry, registries, values as charityValues, type Charity } from "../src/states/charities";
 import { countFacets } from "../src/facets";
 import { csv, files, florida, text, zipStart } from "../src/states/files";
+import { charityFiles } from "./charity-files";
 import { homeOf } from "../src/states/registers";
 import { nameKey } from "../src/store";
 import type { Entity } from "../src/types";
@@ -79,13 +80,25 @@ async function irs(wanted: string[]) {
   w.flush();
   if (done.length) run(done.join("\n"));
 }
+function writeCharities(code: string, rows: Charity[], asOf: string) {
+  const at = new Date().toISOString(), w = writer("charities", charityColumns, code + " charities");
+  for (const c of rows) w.add(charityValues(c, at));
+  w.flush();
+  run(`DELETE FROM charities WHERE state = '${code}' AND loaded < '${at}';\n` + state("CHARITY:" + code, asOf, rows.length));
+}
 async function charities() {
-  for (const registry of registries) {
-    const at = new Date().toISOString(), { rows, asOf } = await readRegistry(registry), w = writer("charities", charityColumns, registry.state + " charities");
-    for (const c of rows) w.add(charityValues(c, at));
-    w.flush();
-    run(`DELETE FROM charities WHERE state = '${registry.state}' AND loaded < '${at}';\n` + state("CHARITY:" + registry.state, asOf, rows.length));
-  }
+  for (const registry of registries.filter((r) => r.lists.length)) { const { rows, asOf } = await readRegistry(registry); writeCharities(registry.state, rows, asOf); }
+}
+/** A list a person saved from the state's own page. */
+async function charityFile(code = "", path = "") {
+  const file = charityFiles[code];
+  if (!file || !path) throw Error("Say which state and file: charity-file " + Object.keys(charityFiles).join("|") + " <path>");
+  const { rows, skipped } = await file.read(path), unique = [...new Map(rows.slice().reverse().map((r) => [r.id, r])).values()].reverse();
+  console.log(`${code}: ${unique.length} charities, ${rows.length - unique.length} repeated numbers, ${skipped.length} lines without a number and a name`);
+  for (const line of skipped.slice(0, 5)) console.log("  " + line);
+  if (unique.length < file.least) throw Error(`${code}: too few charities. The older rows were kept.`);
+  if (process.argv.includes("--check")) { console.log(unique.slice(0, 3), unique.at(-1)); process.exit(); }
+  writeCharities(code, unique, unique[0]!.asOf);
 }
 /** Carries on from where the Worker's nightly backfill stands, and leaves its position after every file. */
 async function coloradoRest() {
@@ -182,8 +195,9 @@ try {
   else if (what === "outside") for (const s of rest.length ? rest : ["NY", "OR", "CT"]) await register(s.toUpperCase());
   else if (what === "colorado") await coloradoRest();
   else if (what === "charities") await charities();
+  else if (what === "charity-file") await charityFile(rest[0]?.toUpperCase(), rest[1]);
   else if (what === "irs") await irs(rest.map((s) => s.toUpperCase()));
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, irs or counts.");
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, irs or counts.");
   await counts();
   console.log(what + " is loaded");
 } finally {

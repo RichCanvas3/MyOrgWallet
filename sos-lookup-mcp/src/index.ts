@@ -4,10 +4,11 @@
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
 import { WorkerEntrypoint } from "cloudflare:workers";
+import { addOrganization, flagAdded, removeOrganization } from "./added";
 import { importAuthorities } from "./authorities";
 import { browse, filterOptions, profile } from "./directory";
 import { countFacets } from "./facets";
-import type { DirectoryQuery } from "./records";
+import type { DirectoryEntry, DirectoryQuery, NewOrganization } from "./records";
 import { colorado } from "./colorado";
 import { socrata } from "./colorado-live";
 import { syncAllNonprofits } from "./irs";
@@ -50,6 +51,16 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
   }
   async profile(ref: string, name: string) {
     return profile(context(this.env), ref, name).catch(directoryError);
+  }
+  /** Marks the entries a steward has already added. */
+  async flag(entries: DirectoryEntry[]) {
+    return flagAdded(this.env.DB, entries);
+  }
+  async add(organization: NewOrganization, by: string) {
+    return addOrganization(this.env.DB, organization, by).catch(directoryError);
+  }
+  async remove(id: string) {
+    return removeOrganization(this.env.DB, id);
   }
 }
 function directoryError(error: unknown) {

@@ -51,7 +51,7 @@ export function day(v?: string | null) {
   return Number.isFinite(Date.parse(out)) && new Date(out).toISOString().slice(0, 10) === out ? out : "";
 }
 /** Registers file "SALVATION ARMY (THE)" and "SALVATION ARMY, THE". The article goes back in front. */
-export const inOrder = (name: string) => name.replace(/\s+/g, " ").trim().replace(/^(.+?),?\s*(?:\(THE\)|,\s*THE)$/i, "THE $1");
+export const inOrder = (name: string) => name.replace(/\s+/g, " ").trim().replace(/^(.+?),?\s*(?:\(THE\)|,\s*THE)$/i, (_, rest: string) => (/[a-z]/.test(rest) ? "The " : "THE ") + rest);
 export const join = (...parts: (string | null | undefined)[]) => parts.map((p) => (p ?? "").trim()).filter(Boolean).join(" ");
 
 /** A legal name as the registers compare it: lower case, without punctuation, a leading "the" or a corporate suffix. */

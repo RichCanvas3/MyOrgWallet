@@ -23,13 +23,19 @@ Out-of-state registrants name the state they were formed in. `entities.home` hol
 ## Lists that cover every state
 
 - **IRS tax-exempt organizations**, all 50 states, monthly (`src/irs.ts`).
-- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA from its files; MD, MN, OH and SC live. Their status is standing to ask for donations, not whether the organization exists.
+- **State charity registries** (`src/states/charities.ts`, `charity-search.ts`): CA from its files; MD, MN, OH and SC live; KS, NH and OR from files a person downloads. Their status is standing to ask for donations, not whether the organization exists.
 
 ## Keeping it current
 
 The Worker does this by itself: Colorado and GLEIF at 09:00 UTC; at 10:00 UTC one register file that is due (Alaska, Iowa, and the out-of-state rows of New York, Oregon and Connecticut, each weekly), California's charities (weekly) and the IRS files (when one changes). `/health` and `organization.syncStatus` say when each last ran.
 
 **By hand, four times a year:** `npm run load -- florida`, after each release in early January, April, July and October. Florida's file is on an SFTP server that a Worker cannot reach. It is 1.8 GB and takes about two hours to download and load.
+
+**When a person has downloaded a newer charity list:** `npm run load -- charity-file KS|NH|OR <path>` (`--check` only reads it). These states' sites refuse automated requests, so nothing here fetches them. `scripts/charity-files.ts` has one reader for each state's file. KS and NH print no EIN; OR does. A new state needs a reader there and an entry in `src/states/charities.ts`, deployed before its rows are loaded.
+
+## Organizations added by a steward
+
+`added_organizations` holds what workspace stewards add in the admin directory: a registry record, or an organization found on the web, in any country or none (`src/added.ts`). It is reached only through the private `OrganizationDirectory` entry point. The public `/mcp` neither lists nor changes it.
 
 ## The admin directory's filters
 

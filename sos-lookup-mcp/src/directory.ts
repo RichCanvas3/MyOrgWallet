@@ -1,10 +1,12 @@
 // Only the workspace's private service binding can page through the synced records.
 // Keep separate registrations separate, even if two sources report the same name.
+import { addedPage, flagAdded } from "./added";
 import { coloradoForms } from "./colorado";
+import { countries } from "./countries";
 import { conceptLabel, facetColumns, filterLists, isFilter, kindFor, pairs, pairsFor, type Pair } from "./facets";
 import { formatEin } from "./irs";
 import { filingsFor, officersFor, RefError, resolveOrganization, type Context } from "./organization";
-import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, DirectorySource, FilterList, Profile } from "./records";
+import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, FilterList, Profile, RegistrySource } from "./records";
 import { charityEntry, registryOf } from "./states/charities";
 import { registers } from "./states/registers";
 import { matchKey, nameKey } from "./store";
@@ -15,7 +17,7 @@ const sources = {
   nonprofit: { table: "nonprofits", key: "match_key", id: "ein", fields: "state AS region, dba, subsection, ntee, ruling, file_modified AS updated" },
   charity: { table: "charities", key: "match_key", id: "charity_id", fields: "region, status, may_solicit, register_number, as_of AS updated" },
 };
-type Position = { state: string; key: string; kind: DirectorySource; id: string };
+type Position = { state: string; key: string; kind: RegistrySource; id: string };
 type Row = Position & {
   name: string; ein: string | null; city: string | null; region: string | null; updated: string;
   type?: string; status?: string; formed?: string; agent?: string; jurisdiction?: string;
@@ -28,14 +30,14 @@ function position(cursor: string): Position {
     const { state, key, kind, id } = JSON.parse(cursor);
     if (typeof state === "string" && Object.hasOwn(registers, state) && typeof key === "string" &&
         typeof kind === "string" && Object.hasOwn(sources, kind) && typeof id === "string")
-      return { state, key, kind: kind as DirectorySource, id };
+      return { state, key, kind: kind as RegistrySource, id };
   } catch { /* invalid cursor */ }
   throw new RefError("Invalid directory page. Start the search again.");
 }
 
 // Each table has an index on (state, normalized name) ending in its primary key.
 // Seek in that index, including for deep pages of names shared by many companies.
-async function readPage(db: D1Database, kind: DirectorySource, states: string[], name: string, after?: Position) {
+async function readPage(db: D1Database, kind: RegistrySource, states: string[], name: string, after?: Position) {
   const { table, key, id, fields } = sources[kind];
   const prefix = kind === "business" ? nameKey(name) : matchKey(name);
   const rows: Row[] = [];
@@ -61,7 +63,7 @@ async function readPage(db: D1Database, kind: DirectorySource, states: string[],
 
 // One index range for each pair of values the filters allow, each already in name order. Merging their first rows gives the
 // page. States are read in order until the page is full.
-async function readFiltered(db: D1Database, kind: DirectorySource, wanted: Pair[], name: string, after?: Position) {
+async function readFiltered(db: D1Database, kind: RegistrySource, wanted: Pair[], name: string, after?: Position) {
   const { table, key, id, fields } = sources[kind], { a, b, index } = facetColumns[kind];
   const prefix = kind === "business" ? nameKey(name) : matchKey(name), rows: Row[] = [];
   const read = ({ state, a: av, b: bv }: Pair) => {
@@ -89,7 +91,7 @@ const checked = (filters: DirectoryFilters = {}) => {
 /** What can be filtered on, with counts, given the choices already made. */
 export async function filterOptions(db: D1Database, { state, source, filters }: DirectoryQuery): Promise<FilterList> {
   if (state && !Object.hasOwn(registers, state)) throw new RefError("Choose a US state.");
-  return filterLists(await pairs(db), { state, source, filters: checked(filters) });
+  return filterLists(await pairs(db), { state, source: source === "added" ? undefined : source, filters: checked(filters) });
 }
 
 function entry(r: Row): DirectoryEntry {
@@ -125,22 +127,27 @@ function entry(r: Row): DirectoryEntry {
 const exemption = (code?: string | null) => /^(?:0[1-9]|[12]\d)$/.test(code ?? "") ? "501(c)(" + Number(code) + ")" : conceptLabel("exemption", code);
 
 export async function browse(db: D1Database, query: DirectoryQuery): Promise<DirectoryPage> {
-  const { state, source, name = "", cursor } = query, filters = checked(query.filters), only = kindFor(filters);
+  const { state, country, source, name = "", cursor } = query, filters = checked(query.filters), only = kindFor(filters);
+  if (country && !Object.hasOwn(countries, country)) throw new RefError("Choose a country.");
   if (state && !Object.hasOwn(registers, state)) throw new RefError("Choose a US state.");
-  if (source && !Object.hasOwn(sources, source)) throw new RefError("Choose a directory source.");
+  if (source && source !== "added" && !Object.hasOwn(sources, source)) throw new RefError("Choose a directory source.");
   if (name && nameKey(name).length < 2) throw new RefError("Enter at least two letters or digits.");
+  // The registries are all in the United States, so another country can only have added organizations.
+  if (source === "added" || (country && country !== "US")) return addedPage(db, { state, country, name, cursor });
   const after = cursor ? position(cursor) : undefined;
   const states = state ? [state] : Object.keys(registers);
   if (only === "none" || (only && source && only !== source)) return { candidates: [], next: null };
-  const kinds = source ? [source] : Object.keys(sources) as DirectorySource[];
+  const kinds = source ? [source as RegistrySource] : Object.keys(sources) as RegistrySource[];
   const rows = only ? await readFiltered(db, only, pairsFor(await pairs(db, only), filters).filter((p) => !state || p.state === state), name, after)
     : (await Promise.all(kinds.map((k) => readPage(db, k, states, name, after)))).flat();
   const compare = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
   rows.sort((a, b) => compare(a.state, b.state) || compare(a.key, b.key) || compare(a.kind, b.kind) || compare(a.id, b.id));
   const page = rows.slice(0, pageSize);
   const last = page.at(-1);
+  // Added organizations that no registry here lists come first, on the first page of a search by name.
+  const extra = name && !after && !source && !only ? (await addedPage(db, { state, country, name, unlisted: true })).candidates : [];
   return {
-    candidates: page.map(entry),
+    candidates: [...extra, ...(await flagAdded(db, page.map(entry)))],
     next: last && rows.length > pageSize
       ? JSON.stringify({ state: last.state, key: last.key, kind: last.kind, id: last.id }) : null,
   };

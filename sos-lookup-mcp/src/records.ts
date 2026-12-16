@@ -1,4 +1,5 @@
 // Public registry record types shared with the wallet. No Worker dependencies.
+import type { Place } from "./countries";
 type Method = "registry copy" | "registry query" | "identifier match" | "name match";
 export type Evidence = {
   id: string;
@@ -57,23 +58,37 @@ export type Candidate = {
   source: string;
 };
 
-export type DirectorySource = "business" | "nonprofit" | "charity";
+export type RegistrySource = "business" | "nonprofit" | "charity";
+/** "added": what workspace stewards have added themselves, from anywhere in the world. */
+export type DirectorySource = RegistrySource | "added";
 /** Concept ids from the ontology's schemes (concepts.ts), one per scheme. */
 export type DirectoryFilters = { form?: string; standing?: string; exemption?: string; cause?: string; donations?: string };
-export type DirectoryQuery = { state?: string; source?: DirectorySource; name?: string; cursor?: string; filters?: DirectoryFilters };
+/** `country`: ISO 3166-1. Only added organizations can be outside the United States. */
+export type DirectoryQuery = { state?: string; country?: string; source?: DirectorySource; name?: string; cursor?: string; filters?: DirectoryFilters };
 export type FilterOption = { id: string; label: string; note?: string; narrower?: boolean; count: number };
 export type FilterList = {
   /** Records the choices leave, before any name is applied. */
   total: number;
-  groups: { id: keyof DirectoryFilters; source: DirectorySource; label: string; note: string; options: FilterOption[] }[];
-  sources: Record<DirectorySource, number>;
+  groups: { id: keyof DirectoryFilters; source: RegistrySource; label: string; note: string; options: FilterOption[] }[];
+  sources: Record<RegistrySource, number>;
   states: Record<string, number>;
 };
 export type DirectoryEntry = Omit<Candidate, "ref"> & {
   // A charity can have neither a state business number nor an EIN.
   ref: string | null;
+  /** Where an added or web-found organization is. Any part can be missing. */
+  place?: Place;
+  website?: string | null;
+  /** The pages that say so, for an added or web-found organization. */
+  sources?: Link[];
+  /** Why a web find was offered, in a sentence. */
+  why?: string;
+  /** Identifies a find with no registry reference, e.g. "wikidata:Q5987345". */
+  key?: string;
+  /** Set once a steward has added it to MyOrgWallet. */
+  added?: { id: string; at: string };
   record?: {
-    kind: DirectorySource;
+    kind: RegistrySource;
     state: string;
     id: string;
     updated: string;
@@ -87,6 +102,14 @@ export type DirectoryEntry = Omit<Candidate, "ref"> & {
     maySolicit?: boolean | null;
   };
 };
+export type Link = { title: string; url: string };
+export type NewOrganization = {
+  key: string; fromRegistry: boolean; name: string; kind?: string; country?: string; region?: string; city?: string;
+  website?: string; ein?: string; source: string; sources: Link[];
+};
+/** The one name a listing goes by, to tell whether it has been added. A charity may have no reference of its own. */
+export const entryKey = (e: Pick<DirectoryEntry, "ref" | "key" | "record">) =>
+  e.record?.kind === "charity" ? "charity:" + e.record.state + ":" + e.record.id : e.ref ?? e.key ?? null;
 export type DirectoryPage = { candidates: DirectoryEntry[]; next: string | null };
 export type Profile = {
   organization: Organization;

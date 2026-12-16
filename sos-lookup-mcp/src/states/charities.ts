@@ -11,6 +11,7 @@ import { day, get, inOrder } from "./read";
 export interface Charity { state: string; id: string; name: string; ein: string | null; register: string | null; status: string | null; maySolicit: boolean | null; city: string | null; region: string | null; asOf: string }
 type Row = Record<string, string>;
 interface List { url: string; read: (r: Row, asOf: string) => Charity | null; least: number }
+/** No `lists`: the state's site refuses automated requests, so a person downloads its file and `npm run load -- charity-file` reads it. */
 export interface Registry { state: string; label: string; page: string; lists: List[] }
 
 const t = (v?: string) => v?.replace(/\s+/g, " ").trim() ?? "";
@@ -36,6 +37,9 @@ export const registries: Registry[] = [
     { url: CA + "charities-may-operate.csv", read: californiaMay, least: 120_000 },
     { url: CA + "charities-may-not-operate.csv", read: californiaMayNot, least: 35_000 },
   ] },
+  { state: "KS", label: "Kansas Attorney General, Charitable Organizations", page: "https://www.ag.ks.gov/divisions/public-protection/resources/registration-directory-for-charitable-organizations", lists: [] },
+  { state: "NH", label: "New Hampshire Department of Justice, Charitable Trusts Unit", page: "https://doj.nh.gov/charitable-trusts/registered-charities.htm", lists: [] },
+  { state: "OR", label: "Oregon Department of Justice, Charities", page: "https://justice.oregon.gov/charities", lists: [] },
 ];
 export const registryOf = (state: string) => registries.find((r) => r.state === state);
 
@@ -66,7 +70,9 @@ export async function readRegistry(registry: Registry, fetcher: typeof fetch = f
 
 const WEEK = 6.5 * 86400_000;
 export async function syncRegistry(db: D1Database, registry: Registry, { fetcher = fetch as typeof fetch, now = () => new Date(), force = false } = {}) {
-  const key = "CHARITY:" + registry.state, last = await readSync(db, key);
+  const key = "CHARITY:" + registry.state;
+  if (!registry.lists.length) return { state: key, skipped: "loaded by hand" };
+  const last = await readSync(db, key);
   if (!force && last?.last_run && !last.last_error && now().getTime() - Date.parse(last.last_run) < WEEK) return { state: key, skipped: "current" };
   const at = now().toISOString(), { rows, asOf } = await readRegistry(registry, fetcher);
   const insert = db.prepare(`INSERT OR REPLACE INTO charities (${columns}) VALUES (${columns.split(",").map(() => "?").join(",")})`);

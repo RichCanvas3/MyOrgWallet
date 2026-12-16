@@ -2,22 +2,22 @@
 // the exact values that mean it. `facets` holds how many records have each pair of values in each state. It gives the
 // counts beside each choice, and it says which index ranges to read, so a rare choice is found as fast as a common one.
 import { schemes, type Concept, type SchemeId } from "./concepts";
-import type { DirectoryFilters, DirectorySource, FilterList, FilterOption } from "./records";
+import type { DirectoryFilters, RegistrySource, FilterList, FilterOption } from "./records";
 import { registers } from "./states/registers";
 
 /** Which of a record's two counted values each filter reads. */
-const sides: Record<DirectorySource, Partial<Record<SchemeId, "a" | "b">>> = {
+const sides: Record<RegistrySource, Partial<Record<SchemeId, "a" | "b">>> = {
   business: { form: "a", standing: "b" },
   nonprofit: { exemption: "a", cause: "b" },
   charity: { donations: "b" },
 };
 /** The columns behind a and b. `facets` writes a missing value as "". */
-export const facetColumns: Record<DirectorySource, { a: string; b: string; index: string }> = {
+export const facetColumns: Record<RegistrySource, { a: string; b: string; index: string }> = {
   business: { a: "type", b: "status", index: "entities_facets" },
   nonprofit: { a: "subsection", b: "substr(ntee, 1, 1)", index: "nonprofits_facets" },
   charity: { a: "status", b: "may_solicit", index: "charities_facets" },
 };
-export type Pair = { kind: DirectorySource; state: string; a: string; b: string; n: number };
+export type Pair = { kind: RegistrySource; state: string; a: string; b: string; n: number };
 
 // "unstated": the source gives no value. "other": it gives one that no concept lists.
 const extra: FilterOption[] = [{ id: "other", label: "Other", count: 0 }, { id: "unstated", label: "Not stated", count: 0 }];
@@ -37,24 +37,24 @@ export const conceptLabel = (scheme: SchemeId, value?: string | null) => (value 
 
 const chosen = (filters: DirectoryFilters) => Object.entries(filters).filter(([, v]) => v) as [SchemeId, string][];
 /** The one kind of record these filters describe. A business registration has no cause, and an IRS listing no legal form. */
-export function kindFor(filters: DirectoryFilters): DirectorySource | "none" | undefined {
+export function kindFor(filters: DirectoryFilters): RegistrySource | "none" | undefined {
   const asked = chosen(filters);
   if (!asked.length) return undefined;
-  return (Object.keys(sides) as DirectorySource[]).find((k) => asked.every(([s]) => sides[k][s])) ?? "none";
+  return (Object.keys(sides) as RegistrySource[]).find((k) => asked.every(([s]) => sides[k][s])) ?? "none";
 }
 const matches = (pair: Pair, filters: DirectoryFilters, except?: SchemeId) => chosen(filters).every(([scheme, id]) => {
   const side = sides[pair.kind][scheme];
   return scheme === except || (!!side && conceptsFor(scheme, pair[side]).includes(id));
 });
 
-export async function pairs(db: D1Database, kind?: DirectorySource): Promise<Pair[]> {
+export async function pairs(db: D1Database, kind?: RegistrySource): Promise<Pair[]> {
   const { results } = await db.prepare(`SELECT kind, state, a, b, n FROM facets ${kind ? "WHERE kind = ?" : ""} ORDER BY kind, state, a, b`).bind(...(kind ? [kind] : [])).all<Pair>();
   return results;
 }
 export const pairsFor = (all: Pair[], filters: DirectoryFilters) => all.filter((p) => matches(p, filters));
 
 /** Each filter's choices with the number of records each would leave, given the other choices already made. */
-export function filterLists(all: Pair[], { state, source, filters = {} }: { state?: string; source?: DirectorySource; filters?: DirectoryFilters }): FilterList {
+export function filterLists(all: Pair[], { state, source, filters = {} }: { state?: string; source?: RegistrySource; filters?: DirectoryFilters }): FilterList {
   const kind = kindFor(filters) ?? source, total = new Map<string, number>(), add = (key: string, n: number) => total.set(key, (total.get(key) ?? 0) + n);
   for (const p of all) {
     const here = !state || p.state === state;
@@ -65,7 +65,7 @@ export function filterLists(all: Pair[], { state, source, filters = {} }: { stat
       if (matches(p, filters, scheme)) for (const id of conceptsFor(scheme, p[side])) add(scheme + ":" + id, p.n);
   }
   const count = (key: string) => total.get(key) ?? 0;
-  const groups = (Object.keys(sides) as DirectorySource[]).filter((k) => !kind || k === kind).flatMap((k) => (Object.keys(sides[k]) as SchemeId[]).map((scheme) => {
+  const groups = (Object.keys(sides) as RegistrySource[]).filter((k) => !kind || k === kind).flatMap((k) => (Object.keys(sides[k]) as SchemeId[]).map((scheme) => {
     const all = concepts(scheme), level = (c: Concept): number => c.broader ? 1 : 0;
     const ordered = all.filter((c) => !c.broader).flatMap((c) => [c, ...all.filter((n) => n.broader === c.id)]);
     return { id: scheme, source: k, label: schemes[scheme].label, note: schemes[scheme].note,
@@ -79,7 +79,7 @@ export function filterLists(all: Pair[], { state, source, filters = {} }: { stat
 
 const key = { business: "", nonprofit: "IRS:", charity: "CHARITY:" }, tables = { business: "entities", nonprofit: "nonprofits", charity: "charities" };
 type Count = { a: string | null; b: string | number | null; n: number };
-async function countState(db: D1Database, kind: DirectorySource, state: string) {
+async function countState(db: D1Database, kind: RegistrySource, state: string) {
   const at = new Date().toISOString(), { a, b } = facetColumns[kind], rows: Count[] = [];
   const count = async (where: string, ...values: string[]) => rows.push(...(await db.prepare(`SELECT ${a} AS a, ${b} AS b, count(*) AS n FROM ${tables[kind]} WHERE state = ? ${where} GROUP BY 1, 2`).bind(state, ...values).all<Count>()).results);
   if (kind === "business") {
@@ -102,7 +102,7 @@ export async function countFacets(db: D1Database) {
   const synced = new Map((await db.prepare("SELECT state, last_run FROM sync_state").all<{ state: string; last_run: string | null }>()).results.map((r) => [r.state, r.last_run ?? ""]));
   const counted = new Map((await db.prepare("SELECT kind, state, min(counted) AS at FROM facets GROUP BY kind, state").all<{ kind: string; state: string; at: string }>()).results.map((r) => [r.kind + r.state, r.at]));
   const done: string[] = [], failed: string[] = [];
-  for (const kind of Object.keys(sides) as DirectorySource[]) for (const state of Object.keys(registers)) {
+  for (const kind of Object.keys(sides) as RegistrySource[]) for (const state of Object.keys(registers)) {
     const last = synced.get(key[kind] + state);
     if (last === undefined || (counted.get(kind + state) ?? "") > last) continue;
     const count = () => countState(db, kind, state);
