@@ -5,6 +5,7 @@ import { writeEntities } from "../src/store.ts";
 import { syncAllNonprofits } from "../src/irs.ts";
 import { registries, syncRegistry } from "../src/states/charities.ts";
 import { csv, florida, floridaRole, iowa, syncFile, files, zipStart } from "../src/states/files.ts";
+import { liveCharities } from "../src/states/charity-search.ts";
 import { readRegister } from "../src/states/index.ts";
 import { byAuthority, registers } from "../src/states/registers.ts";
 import { day } from "../src/states/read.ts";
@@ -189,4 +190,31 @@ test("the IRS files of every state are loaded, and answer beside a register that
   assert.equal(a.outcome, "access_required");
   assert.deepEqual([a.taxExempt.length, a.taxExempt[0]!.name, a.taxExempt[0]!.state, a.taxExempt[0]!.asOf], [1, "LANTERN 5", "DE", "2026-12-07"]);
   assert.doesNotMatch(JSON.stringify(a), /SECRET/);
+});
+
+test("live charity registries: the entry of that name, its own words for standing, and no street", async () => {
+  const says = (label: string, v: string) => `<p><strong>${label}:</strong> <var>${v}</var></p>`;
+  const md = transport(() => Response.json({ total_count: 1, entries: [{ "f_aedd5545-808f-4725-9b1d-5fa61e994a75": "Lantern House", view_data: { content_element_data: { a: says("Registration Status", "Not Current"), b: says("Charity EIN", "82-4630058"), c: says("Charity ID", "39366"), d: says("Charity Address", "9 Hush Ave, Suite 2, Bethesda, Maryland, 20814") } } }] }));
+  const [m] = await liveCharities(md, "MD", { name: "Lantern House, Inc." });
+  assert.deepEqual([m!.number, m!.ein, m!.status, m!.maySolicit, m!.city, m!.state], ["39366", "824630058", "Not Current", null, "Bethesda", "MD"]);
+  assert.doesNotMatch(JSON.stringify(m), /Hush/);
+  await assert.rejects(liveCharities(transport(() => Response.json({ total_count: 35636, entries: [] })), "MD", { name: "Lantern House" }));
+
+  const mn = transport((url) => url.includes("General") ? html('<tr><td><strong>Status</strong></td> <td>Active</font></td></tr>') : html('Conduct New Search<table><tr><td>Charity</td><td><a href="CHR_GeneralInfo.asp?FederalID=411634218&amp;Yr=CURR">Lantern House</a></td><td></td><td>Sauk Rapids, MN</td></tr><tr><td>Charity</td><td><a href="CHR_GeneralInfo.asp?FederalID=411781942&amp;Yr=CURR">Lantern House North</a></td><td></td><td>Cambridge, MN</td></tr></table>'));
+  assert.deepEqual((await liveCharities(mn, "MN", { name: "Lantern House" })).map((r) => [r.ein, r.status, r.city]), [["411634218", "Active", "Sauk Rapids"]]);
+  assert.equal(mn.asked.length, 2); // the other organization's page is not opened
+
+  const oh = transport(() => html('<form id="frmResearchCharities"></form><table><tr>' + ["Lantern House, Inc.", "", "23-7122205", "K Food", "Cincinnati", "Ohio", "45204", "Hamilton", "<span>No</span>", "View"].map((c) => `<td>${c}</td>`).join("") + "</tr></table>"));
+  assert.deepEqual((await liveCharities(oh, "OH", { eins: ["237122205"] })).map((r) => [r.status, r.maySolicit]), [["Not in compliance", null]]);
+  assert.equal(new URLSearchParams(String(oh.asked[0]!.init.body)).get("EIN"), "23-7122205");
+
+  const sc = transport((_u, init) => String(init.body ?? "").includes("GetCharityDetail") ? html('<span id="MainContent_lbl_CharityName">Lantern House</span><span id="MainContent_lblCharityID">P63494</span><span id="MainContent_lblCharity_Contact_Address1">9 SECRET ST</span><span id="MainContent_lblCharity_Contact_Address2">WINNSBORO, SC 29180</span><span id="MainContent_lblCharityDetail_Status">Registered. More below.</span>')
+    : init.method === "POST" ? html('<input type="hidden" name="__VIEWSTATE" value="b" /><a href="javascript:CharityInfo(63494)">Lantern House</a>') : html('<input type="hidden" name="__VIEWSTATE" value="a" />'));
+  const [s] = await liveCharities(sc, "SC", { name: "Lantern House" });
+  assert.deepEqual([s!.number, s!.status, s!.maySolicit, s!.city], ["P63494", "Registered", true, "WINNSBORO"]);
+  assert.doesNotMatch(JSON.stringify(s), /SECRET/);
+
+  // A registry that is down leaves the register's own answer as it was.
+  const down = await readRegister(transport((url) => url.includes("gleif") ? Response.json({ data: [] }) : new Response("", { status: 503 })), "OH", { name: "Lantern House" });
+  assert.deepEqual([down.outcome, down.charities], ["access_required", []]);
 });

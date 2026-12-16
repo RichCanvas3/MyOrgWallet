@@ -9,6 +9,7 @@ import { samEntities, secCompanies } from "./federal";
 import { getAuthority } from "./authorities";
 import { asStored, getEntity, matchKey, nameKey, nonprofitByEin, nonprofitsNamed, rankEntities, readSync, searchEntities, type Stored, type StoredNonprofit } from "./store";
 import { readRegister } from "./states";
+import { liveCharityStates } from "./states/charity-search";
 import type { ReadContext } from "./states/read";
 import { byAuthority, NUMBER, registers, type RegisterRow } from "./states/registers";
 import type { Source } from "./types";
@@ -200,7 +201,7 @@ async function resolveRegistered(ctx: Context, state: string, number: string): P
   b.identify({ scheme: "sos", value: row.number, authority: info.authority, authorityName: office, evidence: ev });
   b.registrations.push({ kind: "business", authority: info.authority, authorityName: office, localId: row.number, legalName: row.name, status: row.status || null, entityType: row.type || null, formed: row.formed || null, address: rowPlace(row), url: row.url, evidence: ev });
   if (row.ein) b.identify({ scheme: "ein", value: formatEin(row.ein), authority: "IRS", authorityName: "Internal Revenue Service", evidence: ev });
-  for (const c of answer.charities.filter((c) => c.registerNumber === row.number || (row.ein && c.ein === row.ein))) {
+  for (const c of answer.charities.filter((c) => (c.registerNumber && c.registerNumber === row.number) || (row.ein && c.ein === row.ein))) {
     const at = b.prove({ claim: "registered charity", value: [c.name, c.number, c.status].filter(Boolean).join(" · "), source: c.registry, method: "registry copy", confidence: "authoritative", "prov:wasDerivedFrom": c.url, sourceUpdated: c.asOf });
     if (c.ein) b.identify({ scheme: "ein", value: formatEin(c.ein), authority: "IRS", authorityName: "Internal Revenue Service", evidence: at });
     b.registrations.push({ kind: "charity", authority: "US-" + state + "-CHARITIES", authorityName: c.registry, localId: c.number || row.number, legalName: c.name, status: c.status || null, address: [c.city, c.state].filter(Boolean).join(", ") || null, url: c.url, evidence: at });
@@ -604,7 +605,7 @@ export async function syncStatus(ctx: Context) {
       lastError: co?.last_error ?? null,
     },
     irsExemptOrganizations: { fileModified: irs?.high_water ?? null, rows: irs?.rows_written ?? 0, lastRun: irs?.last_run ?? null, lastError: irs?.last_error ?? null, states: about("IRS:") },
-    charityRegistries: about("CHARITY:"),
+    charityRegistries: [...about("CHARITY:"), ...liveCharityStates.map((state) => ({ state, live: true }))],
     gleifRegistrationAuthorities: { rows: ra?.rows_written ?? 0, lastRun: ra?.last_run ?? null },
     registers: Object.values(registers).map((r) => ({ state: r.state, name: r.name, access: r.access, ...(r.covers && { covers: r.covers }), ...(r.why && { why: r.why }), searchPage: r.page,
       ...(files.has(r.state) && { rows: files.get(r.state)?.rows_written ?? 0, asOf: files.get(r.state)?.high_water ?? null, lastError: files.get(r.state)?.last_error ?? null }) })),

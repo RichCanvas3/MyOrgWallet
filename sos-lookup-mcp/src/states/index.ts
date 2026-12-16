@@ -1,6 +1,7 @@
 // One question, any state: what does this state's business register say about this name or this number?
 import { getEntity, nonprofitByEin, nonprofitsNamed, readSync, searchEntities, type Stored } from "../store";
 import { charitiesOf, type CharityRow } from "./charities";
+import { liveCharities } from "./charity-search";
 import { elsewhere } from "./elsewhere";
 import { idaho, kentucky, newJersey, virginia } from "./live";
 import { bare, Failed, outcomeOf, type Outcome, type ReadContext } from "./read";
@@ -33,9 +34,11 @@ export interface RegisterAnswer {
   taxExempt: { ein: string; name: string; city: string; state: string; subsection: string; ruling: string; asOf: string }[];
 }
 async function beside(ctx: ReadContext, state: string, w: Wanted, rows: RegisterRow[]): Promise<Pick<RegisterAnswer, "charities" | "taxExempt">> {
-  if (!ctx.db) return { charities: [], taxExempt: [] };
-  const db = ctx.db, given = rows.flatMap((r) => r.ein ?? []);
-  const charities = await charitiesOf(db, state, { ...w, eins: given });
+  const given = rows.flatMap((r) => r.ein ?? []), db = ctx.db;
+  // A registry that is slow or down leaves this list empty. It never holds up or changes the register's answer.
+  const asked = liveCharities(ctx, state, { name: w.name ?? rows[0]?.name, eins: given }).catch(() => []);
+  if (!db) return { charities: await asked, taxExempt: [] };
+  const charities = [...await charitiesOf(db, state, { ...w, eins: given }), ...await asked];
   const eins = [...new Set([...given, ...charities.flatMap((c) => c.ein || [])])].slice(0, 10);
   const listed = [...await nonprofitsNamed(db, state, [w.name, ...rows.slice(0, 5).map((r) => r.name)].filter((n): n is string => !!n)), ...(await Promise.all(eins.map((e) => nonprofitByEin(db, e)))).flatMap((n) => n ?? [])];
   return { charities: charities.slice(0, 10), taxExempt: [...new Map(listed.map((n) => [n.ein, n])).values()].slice(0, 10).map((n) => ({ ein: n.ein, name: n.name, city: n.city ?? "", state: n.state, subsection: n.subsection ?? "", ruling: n.ruling ?? "",
