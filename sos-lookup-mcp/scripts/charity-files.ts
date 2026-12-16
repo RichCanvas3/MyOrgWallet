@@ -180,10 +180,35 @@ async function kentucky(path: string): Promise<Read> {
   return read;
 }
 
+/** "Gaming Organization Current Licensed Report": nonprofits licensed to run charitable gaming. Not the state's full charity list. */
+async function northDakota(path: string): Promise<Read> {
+  const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path))), read: Read = { rows: [], skipped: [] };
+  let asOf = "";
+  for (let n = 1; n <= pdf.numPages; n++) {
+    const page = await pdf.getPage(n), height = page.getViewport({ scale: 1 }).height;
+    const items = (await page.getTextContent()).items.flatMap((i) => "str" in i && i.str.trim() ? [{ across: i.transform[4] as number, down: height - (i.transform[5] as number), text: t(i.str) }] : [])
+      .sort((a, b) => Math.abs(a.down - b.down) < 3 ? a.across - b.across : a.down - b.down);
+    const made = /current as of (\d+)\/(\d+)\/(\d{4})/.exec(items.map((i) => i.text).join(" "));
+    if (made) asOf = day(made[3]!, made[1]!.padStart(2, "0"), made[2]!.padStart(2, "0"));
+    if (!asOf) throw Error("The North Dakota file does not say when it was made.");
+    const numbers = items.filter((i) => i.across < 90 && /^G\d{4}$/.test(i.text));
+    numbers.forEach((g, k) => {
+      const until = (numbers[k + 1]?.down ?? Infinity) - 3, column = (from: number, to: number) => items.filter((i) => i.across >= from && i.across < to && i.down > g.down - 3 && i.down < until).map((i) => i.text);
+      const name = t(column(95, 350).join(" ")), town = column(350, 545).map((l) => /^([A-Z .'-]+), ?ND\b/.exec(l)?.[1]).find(Boolean);
+      if (!name) { read.skipped.push(`page ${n}: ${g.text}`); return; }
+      // The street and town often share a line. Then the town is left out, since where it starts is a guess.
+      read.rows.push({ state: "ND", id: g.text, name, ein: null, register: null, status: "Licensed for charitable gaming", maySolicit: null, city: town ?? null, region: "ND", asOf });
+    });
+    page.cleanup();
+  }
+  return read;
+}
+
 export const charityFiles: Record<string, { read: (path: string) => Promise<Read>; least: number }> = {
   KS: { read: kansas, least: 5000 },
   KY: { read: kentucky, least: 5000 },
   MS: { read: mississippi, least: 10000 },
+  ND: { read: northDakota, least: 200 },
   NH: { read: newHampshire, least: 10000 },
   OR: { read: oregon, least: 20000 },
 };
