@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Box, Button, Chip, Dialog, DialogContent, DialogTitle, Divider, IconButton,
-  InputAdornment, LinearProgress, ListItemButton, MenuItem, Paper, Stack, Tab, Tabs,
+  Alert, Box, Button, Chip, Dialog, DialogActions, DialogContent, DialogTitle, Divider, IconButton,
+  InputAdornment, LinearProgress, ListItemButton, ListSubheader, MenuItem, Paper, Stack, Tab, Tabs,
   TextField, Typography,
 } from "@mui/material";
 import { useMediaQuery, useTheme } from "@mui/material";
@@ -10,16 +10,20 @@ import ArrowBack from "@mui/icons-material/ArrowBack";
 import ArrowForward from "@mui/icons-material/ArrowForward";
 import ChevronRight from "@mui/icons-material/ChevronRight";
 import Close from "@mui/icons-material/Close";
+import Public from "@mui/icons-material/Public";
 import Search from "@mui/icons-material/Search";
+import { countries } from "../../sos-lookup-mcp/src/countries";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
-import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectorySource, FilterList, Profile } from "../../sos-lookup-mcp/src/records";
+import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectorySource, type FilterList, type Profile } from "../../sos-lookup-mcp/src/records";
 import { useFaithnetSession } from "../context/faithnetSession";
 import { AgentError, callSkill } from "../service/workspaceAgent";
+import { AddButton, AddDialog, type Addition } from "./AddOrganization";
 import { OrganizationDetails, RegistryLink, statusColor } from "./OrganizationDetails";
 
 type Query = {
   action: "browse" | "search";
   state?: string;
+  country?: string;
   source?: DirectorySource;
   name?: string;
   cursor?: string;
@@ -31,7 +35,11 @@ type Results = Partial<Pick<DirectoryPage, "next">> & {
   sources?: { source: string; status: string }[];
   otherRegistries?: { name: string; url: string; source?: string; scheme?: string; value?: string; registrationNumber?: string }[];
 };
-const sourceNames = { business: "Business registers", nonprofit: "IRS nonprofits", charity: "Charity registries" };
+const sourceNames = { business: "Business registers", nonprofit: "IRS nonprofits", charity: "Charity registries", added: "Added to MyOrgWallet" };
+type Found = { candidates: DirectoryEntry[]; searched: { web: boolean; note?: string } };
+/** One value for the location select: "US-CO" for a state, "CH" for a country, "" for everywhere. */
+const inPlace = (place: string) => place.startsWith("US-") ? { state: place.slice(3) } : { country: place || undefined };
+const placeLabel = (place: string) => place.startsWith("US-") ? registers[place.slice(3)]?.name : countries[place] ?? "All locations";
 const states = Object.values(registers);
 const amount = (n: number) => n.toLocaleString("en-US");
 const unavailable = /unavailable|rate_limited|parse_failed|access_required|not asked/i;
@@ -66,11 +74,12 @@ function identifier(row: DirectoryEntry) {
   return row.ref?.replace("US-CO-SOS-CHARITIES:", "Charity ID ");
 }
 
-function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void }) {
+function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; close: () => void; add: (row: Addition) => void; remove: (row: DirectoryEntry) => Promise<void> }) {
   const mobile = useMediaQuery(useTheme().breakpoints.down("sm"));
   const [request] = useState(() => row.ref ? { action: "profile", ref: row.ref, name: row.name } : null);
   const { data, loading, error, retry } = useAdminRequest<Profile>(request);
   const stored = row.record;
+  const [removing, setRemoving] = useState<"" | "busy" | "failed">("");
   const extra = [
     stored?.dba && "Also listed as " + stored.dba,
     stored?.cause && "Cause: " + stored.cause,
@@ -95,12 +104,20 @@ function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void
           {(!data || stored?.kind === "charity" || stored?.kind === "nonprofit" || data.organization.legalName !== row.name) && (
             <Box>
               <Typography variant="body2">
-                {[identifier(row), row.status, row.entityType, row.formed, stored?.jurisdiction, row.address].filter(Boolean).join(" · ")}
+                {[identifier(row), row.status, row.entityType, row.formed && (row.formed.length === 4 ? "Founded " + row.formed : row.formed), stored?.jurisdiction, row.address].filter(Boolean).join(" · ")}
               </Typography>
               {stored?.agent && <Typography variant="body2">Registered agent · {stored.agent}</Typography>}
-              {row.ein && !row.ref?.startsWith("ein:") && (
+              {row.ein && identifier(row) !== "EIN " + row.ein && (
                 <Typography variant="body2">EIN {row.ein}{row.einSource && " · " + row.einSource}</Typography>
               )}
+            </Box>
+          )}
+          {row.why && <Typography variant="body2">{row.why}</Typography>}
+          {row.website && <Typography variant="body2"><RegistryLink url={row.website}>{row.website}</RegistryLink></Typography>}
+          {!!row.sources?.length && (
+            <Box>
+              <Typography variant="subtitle2">Sources</Typography>
+              {row.sources.map((s) => <Typography key={s.url} variant="body2"><RegistryLink url={s.url}>{s.title}</RegistryLink></Typography>)}
             </Box>
           )}
           {stored && (
@@ -121,32 +138,46 @@ function RegistryDialog({ row, close }: { row: DirectoryEntry; close: () => void
           )}
         </Stack>
       </DialogContent>
+      <DialogActions sx={{ px: 3, py: 1.5, gap: 1, flexWrap: "wrap" }}>
+        {removing === "failed" && <Typography role="alert" variant="body2" color="error">It was not removed. Try again.</Typography>}
+        {row.added && (
+          <>
+            <Typography variant="body2" color="text.secondary" sx={{ mr: "auto" }}>Added {new Date(row.added.at).toLocaleDateString()}</Typography>
+            <Button color="error" disabled={removing === "busy"} sx={{ textTransform: "none" }} onClick={() => {
+              setRemoving("busy");
+              remove(row).catch(() => setRemoving("failed"));
+            }}>Remove from MyOrgWallet</Button>
+          </>
+        )}
+        {!row.added && <AddButton row={row} open={add} size="medium" />}
+      </DialogActions>
     </Dialog>
   );
 }
 
 const columns = { xs: "minmax(0, 1fr) auto", md: "minmax(0, 2.1fr) minmax(0, 1.3fr) minmax(0, 1fr) 24px" };
 const minimumLength = (action: Query["action"], state: string) => action === "browse" || state === "CO" ? 2 : 3;
-function ResultsList({ results, choose }: { results: Results; choose: (row: DirectoryEntry) => void }) {
+function ResultsList({ results, choose, add, empty }: { results: Results; choose: (row: DirectoryEntry) => void; add: (row: Addition) => void; empty: string }) {
   const missing = results.sources?.filter((s) => unavailable.test(s.status)).map((s) => s.source);
   return (
     <>
       {!!missing?.length && <Alert severity="info">Results may be incomplete. Could not read {missing.join(", ")}.</Alert>}
       {!results.candidates.length ? (
         <Typography sx={{ p: 4, textAlign: "center" }} color="text.secondary">
-          No matching records in the available sources. Try a shorter name, another state or fewer filters.
+          {empty}
         </Typography>
       ) : (
         <>
-          <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: columns, gap: 2, px: 3, py: 1.25, bgcolor: "grey.50", color: "text.secondary" }}>
+          <Box sx={{ display: { xs: "none", md: "grid" }, gridTemplateColumns: columns, gap: 2, pl: 3, pr: "132px", py: 1.25, bgcolor: "grey.50", color: "text.secondary" }}>
             {["Organization", "Registry", "Status"].map((label) => <Typography key={label} variant="subtitle2">{label}</Typography>)}
           </Box>
           {results.candidates.map((row, i) => {
             const registry = [row.record?.state, row.source].filter(Boolean).join(" · ");
             return (
-              <ListItemButton component="button" key={i} divider onClick={() => choose(row)}
-                sx={{ width: "100%", display: "grid", gridTemplateColumns: columns, gap: { xs: 1, md: 2 },
-                  px: { xs: 2, md: 3 }, py: 1.75, overflowWrap: "anywhere", "&:hover": { bgcolor: "#f4f9ff" } }}>
+              <Box key={entryKey(row) ?? i} sx={{ display: "flex", alignItems: "center", borderBottom: 1, borderColor: "divider", pr: 2 }}>
+              <ListItemButton component="button" onClick={() => choose(row)}
+                sx={{ flex: 1, minWidth: 0, display: "grid", gridTemplateColumns: columns, gap: { xs: 1, md: 2 },
+                  pl: { xs: 2, md: 3 }, pr: 2, py: 1.75, overflowWrap: "anywhere", "&:hover": { bgcolor: "#f4f9ff" } }}>
                 <Box component="span">
                   <Typography component="span" display="block" fontWeight={600} color="text.primary">{row.name}</Typography>
                   <Typography component="span" display="block" variant="body2" color="text.secondary">
@@ -164,6 +195,8 @@ function ResultsList({ results, choose }: { results: Results; choose: (row: Dire
                 </Box>
                 <ChevronRight color="action" />
               </ListItemButton>
+              <Box sx={{ flex: "0 0 100px", textAlign: "center" }}><AddButton row={row} open={add} /></Box>
+              </Box>
             );
           })}
         </>
@@ -208,31 +241,46 @@ function Filters({ list, filters, choose }: { list?: FilterList; filters: Direct
 export function AdminOrganizations() {
   const [mode, setMode] = useState<Query["action"]>("browse");
   const [name, setName] = useState("");
-  const [state, setState] = useState("");
+  const [place, setPlace] = useState("");
   const [source, setSource] = useState<DirectorySource | "">("");
   const [filters, setFilters] = useState<DirectoryFilters>({});
   const [query, setQuery] = useState<Query | null>({ action: "browse" });
   const [previous, setPrevious] = useState<Query[]>([]);
   const [selected, setSelected] = useState<DirectoryEntry | null>(null);
+  const [adding, setAdding] = useState<Addition | null>(null);
+  const [notice, setNotice] = useState("");
+  // What was added or removed since the rows were read.
+  const [marks, setMarks] = useState<Record<string, DirectoryEntry["added"]>>({});
+  const mark = (row: DirectoryEntry) => { const key = entryKey(row) ?? ""; return Object.hasOwn(marks, key) ? { ...row, added: marks[key] } : row; };
+  const [widened, setWidened] = useState<Query | null>(null);
   const start = useRef<HTMLDivElement>(null);
   const { data: result, error, loading, retry } = useAdminRequest<Results>(query);
-  const data = result?.stateCharities ? { ...result, candidates: [...result.candidates, ...result.stateCharities] } : result;
+  const data = result && { ...result, candidates: [...result.candidates, ...(result.stateCharities ?? [])].map(mark) };
   const browse = mode === "browse";
-  const asked = useMemo(() => browse ? { action: "filters", state: state || undefined, source: source || undefined, filters } : null, [browse, state, source, filters]);
+  const { state = "", country = "" } = inPlace(place);
+  // Only added organizations can be outside the United States, so the registries' filters do not apply there.
+  const registries = !country && source !== "added";
+  const asked = useMemo(() => browse && registries ? { action: "filters", state: state || undefined, source: source || undefined, filters } : null, [browse, registries, state, source, filters]);
   const options = useAdminRequest<FilterList>(asked);
   // Keep the last lists on screen while the next counts load, so the selects do not jump.
   const lastList = useRef<FilterList>(undefined);
   if (options.data) lastList.current = options.data;
   const list = options.data ?? lastList.current;
   const filtered = Object.values(filters).some(Boolean);
+  // A name no register has is looked for worldwide. With rows, filters or a source chosen, the steward asks for that.
+  const nothing = !!result && !data?.candidates.length;
+  const canWiden = !!result && !!query?.name && query.name.length >= 3 && !query.cursor;
+  const wider = canWiden && (widened === query || (nothing && !query.source && !query.filters));
+  const wide = useMemo(() => wider && query ? { action: "find", name: query.name, state: query.state, country: query.country } : null, [wider, query]);
+  const found = useAdminRequest<Found>(wide);
   const register = state && registers[state];
   const min = minimumLength(mode, state);
   const valid = name.trim().length >= min || (browse && !name.trim());
-  const submit = (action: Query["action"], region: string, filter: DirectorySource | "", term: string, chosen: DirectoryFilters = filters) => {
-    setPrevious([]);
-    const trimmed = term.trim();
-    setQuery((action === "search" || trimmed) && trimmed.length < minimumLength(action, region) ? null : {
-      action, state: region || undefined, name: trimmed || undefined, source: filter || undefined,
+  const submit = (action: Query["action"], where: string, filter: DirectorySource | "", term: string, chosen: DirectoryFilters = filters) => {
+    setPrevious([]); setNotice("");
+    const trimmed = term.trim(), region = inPlace(where);
+    setQuery((action === "search" || trimmed) && trimmed.length < minimumLength(action, region.state ?? "") ? null : {
+      action, ...region, name: trimmed || undefined, source: filter || undefined,
       ...(action === "browse" && Object.values(chosen).some(Boolean) && { filters: chosen }),
     });
   };
@@ -241,7 +289,7 @@ export function AdminOrganizations() {
     const { [id]: _was, ...rest } = filters, next = value ? { ...rest, [id]: value } : rest;
     const kind = value ? from : source;
     setFilters(next); setSource(kind);
-    submit("browse", state, kind, name, next);
+    submit("browse", place, kind, name, next);
   };
   const page = (next?: string) => {
     if (!query) return;
@@ -257,13 +305,13 @@ export function AdminOrganizations() {
         <Typography variant="overline" fontWeight={600}>Admin</Typography>
       </Stack>
       <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Organizations</Typography>
-      <Typography color="text.secondary">Browse records held by SOS Lookup MCP or search a state register by name.</Typography>
+      <Typography color="text.secondary">Browse the registries and what has been added to MyOrgWallet, or search one state's register by name.</Typography>
       <Paper ref={start} variant="outlined" sx={{ mt: 3, borderRadius: 2, overflow: "hidden" }}>
         <Tabs aria-label="Organization search" value={mode} sx={{ px: 1 }}
           onChange={(_, action: Query["action"]) => {
-            const region = action === "search" ? state || "CO" : state;
+            const region = action === "search" && !state ? "US-CO" : place;
             setMode(action);
-            setState(region);
+            setPlace(region);
             setSource(""); setFilters({});
             submit(action, region, "", name, {});
           }}>
@@ -272,7 +320,7 @@ export function AdminOrganizations() {
         </Tabs>
         <Divider />
         <Stack component="form" spacing={2} sx={{ p: { xs: 2, sm: 3 } }}
-          onSubmit={(e) => { e.preventDefault(); if (valid) submit(mode, state, source, name); }}>
+          onSubmit={(e) => { e.preventDefault(); if (valid) submit(mode, place, source, name); }}>
           <Box sx={{ display: "grid", gap: 1.5, gridTemplateColumns: {
             xs: "minmax(0, 1fr) minmax(0, 1fr)",
             md: browse ? "minmax(0, 1fr) 185px 195px auto" : "minmax(0, 1fr) 220px auto",
@@ -280,25 +328,29 @@ export function AdminOrganizations() {
             <TextField label="Organization name" size="small" type="search" value={name}
               onChange={(e) => setName(e.target.value)} sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }}
               slotProps={{ htmlInput: { maxLength: 200 }, input: { startAdornment: <InputAdornment position="start"><Search /></InputAdornment> } }} />
-            <TextField select label="State" size="small" value={state || "all"}
-              slotProps={{ select: { renderValue: (value) => value === "all" ? "All states" : registers[value as string]?.name } }} onChange={(e) => {
-              const region = e.target.value === "all" ? "" : e.target.value;
-              setState(region);
-              submit(mode, region, source, name);
+            <TextField select label={browse ? "State or country" : "State"} size="small" value={place || "all"}
+              slotProps={{ select: { renderValue: (value) => placeLabel(value === "all" ? "" : value as string), MenuProps: { slotProps: { paper: { sx: { maxHeight: 480 } } } } } }} onChange={(e) => {
+              const where = e.target.value === "all" ? "" : e.target.value, abroad = !!inPlace(where).country;
+              setPlace(where);
+              if (abroad) { setSource(""); setFilters({}); }
+              submit(mode, where, abroad ? "" : source, name, abroad ? {} : filters);
             }}>
-              {browse && <MenuItem value="all">All states</MenuItem>}
+              {browse && <MenuItem value="all">All locations</MenuItem>}
+              {browse && <ListSubheader>United States</ListSubheader>}
               {states.map((r) => (
-                <MenuItem key={r.state} value={r.state} sx={{ gap: 2, justifyContent: "space-between" }}>
+                <MenuItem key={r.state} value={"US-" + r.state} sx={{ gap: 2, justifyContent: "space-between" }}>
                   <span>{r.name}</span>
                   {browse && list && <Typography component="span" variant="body2" color="text.secondary">{amount(list.states[r.state] ?? 0)}</Typography>}
                 </MenuItem>
               ))}
+              {browse && <ListSubheader>Other countries</ListSubheader>}
+              {browse && Object.entries(countries).filter(([code]) => code !== "US").map(([code, label]) => <MenuItem key={code} value={code}>{label}</MenuItem>)}
             </TextField>
             {browse && (
-              <TextField select size="small" label="Source" value={source || "all"} onChange={(e) => {
+              <TextField select size="small" label="Source" disabled={!!country} value={country ? "added" : source || "all"} onChange={(e) => {
                 const filter = e.target.value === "all" ? "" : e.target.value as DirectorySource;
                 setSource(filter); setFilters({});
-                submit(mode, state, filter, name, {});
+                submit(mode, place, filter, name, {});
               }}>
                 <MenuItem value="all">All sources</MenuItem>
                 {Object.entries(sourceNames).map(([id, label]) => <MenuItem key={id} value={id}>{label}</MenuItem>)}
@@ -307,10 +359,10 @@ export function AdminOrganizations() {
             <Button type="submit" variant="contained" disableElevation disabled={!valid || loading}
               sx={{ gridColumn: { xs: browse ? "1 / -1" : "auto", md: "auto" }, textTransform: "none", px: 3 }}>Search</Button>
           </Box>
-          {browse && <Filters list={list} filters={filters} choose={filterBy} />}
+          {browse && registries && <Filters list={list} filters={filters} choose={filterBy} />}
           {browse && options.error && <Alert severity="info" action={<Button onClick={options.retry}>Retry</Button>}>The filter lists could not be loaded.</Alert>}
           <Typography variant="body2" color="text.secondary">
-            {browse ? "Search by the start of a name, or leave it blank and narrow with the filters. Each registration is listed separately."
+            {country ? "The registries cover the United States. For other countries, this lists what has been added to MyOrgWallet. Search by name to look worldwide." : browse ? "Search by the start of a name, or leave it blank and narrow with the filters. Each registration is listed separately."
               : register && <>
                 {register.access === "by hand" ? "This state requires a manual search. SOS checks other available sources. " : register.covers && register.covers + " "}
                 <RegistryLink url={register.page}>Open the {register.name} register</RegistryLink>
@@ -318,6 +370,7 @@ export function AdminOrganizations() {
           </Typography>
           {!valid && <Typography variant="body2" color="text.secondary">Enter at least {min} characters to search.</Typography>}
         </Stack>
+        {notice && <Alert severity="success" onClose={() => setNotice("")}>{notice}</Alert>}
         {loading && <LinearProgress aria-label="Loading organizations" />}
         {error && <Alert severity="error" action={<Button onClick={retry}>Retry</Button>}>{error}</Alert>}
         {data && (
@@ -329,15 +382,43 @@ export function AdminOrganizations() {
                 {browse && !query?.name && options.data && " of " + amount(options.data.total)}
                 {browse && " · Page " + (previous.length + 1)}
               </Typography>
-              {(query?.name || (browse && (source || state || filtered))) && (
+              {(query?.name || (browse && (source || place || filtered))) && (
                 <Button size="small" onClick={() => {
                   setName(""); setSource(""); setFilters({});
-                  if (browse) setState("");
-                  submit(mode, browse ? "" : state, "", "", {});
+                  if (browse) setPlace("");
+                  submit(mode, browse ? "" : place, "", "", {});
                 }}>Clear</Button>
               )}
             </Stack>
-            <ResultsList results={data} choose={setSelected} />
+            <ResultsList results={data} choose={setSelected} add={setAdding}
+              empty={wider ? "Not in the registries searched." : "No matching records. Try a shorter name, another place or fewer filters."} />
+            {canWiden && !wider && (
+              <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ px: { xs: 2, md: 3 }, py: 1.5 }}>
+                <Typography variant="body2" color="text.secondary">Not the one you want?</Typography>
+                <Button size="small" startIcon={<Public />} sx={{ textTransform: "none" }} onClick={() => setWidened(query)}>Search worldwide</Button>
+              </Stack>
+            )}
+            {wider && (
+              <Box component="section" aria-labelledby="worldwide">
+                <Divider />
+                <Box sx={{ px: { xs: 2, md: 3 }, py: 1.5 }}>
+                  <Typography id="worldwide" variant="subtitle2">Worldwide matches</Typography>
+                  <Typography role="status" variant="body2" color="text.secondary">
+                    {found.loading ? "Searching Wikidata, GLEIF and the web for “" + query?.name + "”. This can take up to a minute."
+                      : found.data ? [found.data.searched.web && "Found by Claude Haiku on the web and in Wikidata and GLEIF. Check the sources before adding one.", found.data.searched.note].filter(Boolean).join(" ") : ""}
+                  </Typography>
+                </Box>
+                {found.loading && <LinearProgress aria-label="Searching worldwide" />}
+                {found.error && <Alert severity="error" action={<Button onClick={found.retry}>Retry</Button>}>{found.error}</Alert>}
+                {found.data && <ResultsList results={{ candidates: found.data.candidates.map(mark) }} choose={setSelected} add={setAdding} empty="No organization with this name was found." />}
+                {!found.loading && (
+                  <Stack direction="row" flexWrap="wrap" alignItems="center" gap={1} sx={{ px: { xs: 2, md: 3 }, py: 1.5 }}>
+                    <Typography variant="body2" color="text.secondary">Not listed?</Typography>
+                    <Button size="small" sx={{ textTransform: "none" }} onClick={() => setAdding({ name: query?.name ?? "" })}>Add it yourself</Button>
+                  </Stack>
+                )}
+              </Box>
+            )}
           </>
         )}
         {browse && (previous.length > 0 || data?.next) && (
@@ -347,7 +428,19 @@ export function AdminOrganizations() {
           </Stack>
         )}
       </Paper>
-      {selected && <RegistryDialog row={selected} close={() => setSelected(null)} />}
+      {selected && !adding && (
+        <RegistryDialog row={mark(selected)} close={() => setSelected(null)} add={setAdding} remove={async (row) => {
+          await callSkill("myorgwallet.admin.organizations", { action: "remove", id: row.added!.id });
+          setMarks((was) => ({ ...was, [entryKey(row) ?? ""]: undefined }));
+          setNotice(row.name + " was removed from MyOrgWallet.");
+          setSelected(null);
+        }} />
+      )}
+      {adding && <AddDialog row={adding} close={() => setAdding(null)} saved={(key, { organization, existed }) => {
+        if (key) setMarks((was) => ({ ...was, [key]: organization.added }));
+        setNotice(organization.name + (existed ? " was already in MyOrgWallet" : " was added to MyOrgWallet") + (organization.address ? ", in " + organization.address + "." : "."));
+        setAdding(null); setSelected(null);
+      }} />}
     </Box>
   );
 }

@@ -29,6 +29,9 @@ test("A2A checks the signed MyOrgWallet session and current stewardship before e
     SOS_DIRECTORY: {
       async browse(query: object) { calls.push(query); return { candidates: [], next: null }; },
       async filters(query: object) { calls.push(["filters", query]); return { total: 0, groups: [], sources: {}, states: {} }; },
+      async flag(entries: object[]) { return entries; },
+      async add(organization: { key: string }, by: string) { calls.push([organization, by]); return { organization: { name: "x" }, existed: false }; },
+      async remove(id: string) { calls.push(["remove", id]); return { removed: id }; },
       async profile(ref: string, name: string) { calls.push([ref, name]); return { organization: { ref } }; },
     },
     SOS_LOOKUP: { async fetch(req: Request) {
@@ -47,24 +50,32 @@ test("A2A checks the signed MyOrgWallet session and current stewardship before e
   const filters = { action: "filters", filters: { cause: "P" } };
   const search = { action: "search", state: "NY", name: " Example ", limit: 800, jurisdiction: "US-CO" };
   const profile = { action: "profile", ref: "RA000628:123", name: "Example" };
+  const add = { action: "add", by: "0xsomeone", organization: { key: "wikidata:Q1", name: " Red Cross ", country: "CH", city: "Geneva", ein: "98-6001029", website: "https://www.icrc.org/",
+    source: "Wikidata", sources: [{ title: "Wikidata", url: "https://www.wikidata.org/wiki/Q1", extra: 1 }], added_by: "0xsomeone" } };
+  const remove = { action: "remove", id: "1" };
+  const all = [browse, filters, search, profile, add, remove];
   assert.equal((await request(browse, await token("saltexchange"))).status, 401);
   assert.equal((await request(browse, "")).status, 401);
   assert.equal(checks, 0);
-  for (const input of [browse, filters, search, profile]) assert.equal((await request(input)).status, 403);
+  for (const input of [...all, { action: "find", name: "Red Cross" }]) assert.equal((await request(input)).status, 403);
   assert.deepEqual(calls, []);
   admin = true;
   const status = await request({ skill: "myorgwallet.admin.status" });
   assert.equal(status.status, 200);
   assert.equal((await status.json() as any).result.message.parts[0].data.admin, true);
-  for (const input of [browse, filters, search, profile]) assert.equal((await request(input)).status, 200);
+  for (const input of all) assert.equal((await request(input)).status, 200);
   admin = false;
   assert.equal((await request(profile)).status, 403);
-  assert.equal(checks, 10);
+  assert.equal(checks, 15);
   assert.deepEqual(calls, [
     { state: "FL", source: "business", cursor: "position", name: undefined, filters: { form: "llc" } },
     ["filters", { state: undefined, source: undefined, cursor: undefined, name: undefined, filters: { cause: "P" } }],
     { name: "organization.search", arguments: { name: "Example", jurisdiction: "US-NY", limit: 50 } },
     ["RA000628:123", "Example"],
+    // The account saved is the one that signed in, never one named in the request.
+    [{ key: "wikidata:Q1", fromRegistry: false, name: "Red Cross", kind: undefined, country: "CH", region: undefined, city: "Geneva", website: "https://www.icrc.org/", ein: "986001029",
+      source: "Wikidata", sources: [{ title: "Wikidata", url: "https://www.wikidata.org/wiki/Q1" }] }, who.address],
+    ["remove", "1"],
   ]);
 });
 
@@ -88,6 +99,8 @@ test("admin actions reject unsupported filters and arbitrary tools before contac
     { action: "browse", filters: { name: "x" } }, { action: "browse", filters: ["llc"] }, { action: "filters", filters: { form: 1 } },
     { action: "search", name: "ab", state: "CA" }, { action: "search", name: "test" },
     { action: "search", name: "x".repeat(201), state: "FL" }, { action: "profile", ref: "" },
-    { action: "organization.readPublicSource" },
+    { action: "organization.readPublicSource" }, { action: "browse", country: "Switzerland" }, { action: "find", name: "ab" }, { action: "find", name: "test", country: "ZZ" },
+    { action: "add" }, { action: "add", organization: { name: "" } }, { action: "add", organization: { name: "x", country: "US", region: "Geneva" } },
+    { action: "add", organization: { name: "x", website: "javascript:alert(1)" } }, { action: "add", organization: { name: "x", sources: [{ title: "x", url: "data:text/html,x" }] } },
   ]) await assert.rejects(adminOrganizations({} as AdminEnv, who, args), { status: 400 });
 });

@@ -8,6 +8,10 @@ When an answer requires the organization’s facts, the workspace sends the ques
 
 Sign in with FaithNet and choose **Admin** under **Workspace setup** in the account menu, or open [the admin directory](https://myorgwallet.com/admin). **Directory** browses the registrations synced into SOS Lookup MCP. Filter by the start of a name, state, source, legal form, standing, tax exemption, cause, or whether a charity may ask for donations. The last five lists come from the MyOrgWallet ontology and show how many records each choice leaves. **State lookup** asks SOS for matches by name in one state and links to the official register for manual searches. Select a result to see its available details and sources.
 
+When no register has the name, the directory looks worldwide (`src/find.ts`): it asks Wikidata and GLEIF, then Claude Haiku searches the web and says which results are the organization meant. A match needs a directory record or a page from the search behind it, and its sources are linked. The name typed is sent to those services. Haiku needs the worker secret `ANTHROPIC_API_KEY` (`npx wrangler secret put ANTHROPIC_API_KEY`). Without it, the Wikidata and GLEIF records are shown with a note that the web was not searched.
+
+**Add** on a row or in its details saves an organization to MyOrgWallet, in a US state, another country, or no place at all. **Remove** undoes it. The SOS Worker keeps these in `added_organizations`, with the account that added each one. Its public MCP does not serve them.
+
 As in SaltExchange, a current stewardship delegation from the workspace (`myorgwallet-app.workspace`) or its governing organization (`myorgwallet-app.org`) grants admin access. The workspace checks with FaithNet Home on each request. A membership or a selected organization alone cannot grant access.
 
 The workspace depends on Home's `/connect/related-orgs?view=myorgwallet-admin` check and the SOS Worker’s private `OrganizationDirectory` entry point. Deploy the SOS Worker before deploying the workspace with its `SOS_DIRECTORY` binding. If Home cannot confirm stewardship, the directory stays closed.

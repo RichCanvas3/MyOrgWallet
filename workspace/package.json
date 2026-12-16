@@ -18,6 +18,7 @@
     "@agenticprimitives/harness": "0.0.0-alpha.32",
     "@agenticprimitives/key-custody": "1.0.0-alpha.50",
     "@agenticprimitives/privacy-credentials": "0.0.0-alpha.24",
+    "@anthropic-ai/sdk": "1.21.0",
     "hono": "^4.13.18",
     "jose": "^6.2.17",
     "viem": "^2.52.2"
