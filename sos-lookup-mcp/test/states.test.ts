@@ -216,5 +216,5 @@ test("live charity registries: the entry of that name, its own words for standin
 
   // A registry that is down leaves the register's own answer as it was.
   const down = await readRegister(transport((url) => url.includes("gleif") ? Response.json({ data: [] }) : new Response("", { status: 503 })), "OH", { name: "Lantern House" });
-  assert.deepEqual([down.outcome, down.charities], ["access_required", []]);
+  assert.deepEqual([down.outcome, down.charities, down.unread], ["access_required", [], ["charities"]]);
 });

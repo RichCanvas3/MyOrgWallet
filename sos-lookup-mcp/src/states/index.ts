@@ -32,16 +32,20 @@ export interface RegisterAnswer {
   charities: CharityRow[];
   /** Tax-exempt organizations the IRS lists with this name in this state, or under an EIN the state gave. */
   taxExempt: { ein: string; name: string; city: string; state: string; subsection: string; ruling: string; asOf: string }[];
+  /** Lists that could not be read this time. An empty list named here is not an answer. */
+  unread?: string[];
 }
-async function beside(ctx: ReadContext, state: string, w: Wanted, rows: RegisterRow[]): Promise<Pick<RegisterAnswer, "charities" | "taxExempt">> {
+async function beside(ctx: ReadContext, state: string, w: Wanted, rows: RegisterRow[]): Promise<Pick<RegisterAnswer, "charities" | "taxExempt" | "unread">> {
+  const unread: string[] = [], failed = (list: string) => () => { unread.push(list); return []; };
   const given = rows.flatMap((r) => r.ein ?? []), db = ctx.db;
   // A registry that is slow or down leaves this list empty. It never holds up or changes the register's answer.
-  const asked = liveCharities(ctx, state, { name: w.name ?? rows[0]?.name, eins: given }).catch(() => []);
-  if (!db) return { charities: await asked, taxExempt: [] };
-  const charities = [...await charitiesOf(db, state, { ...w, eins: given }), ...await asked];
+  const asked = liveCharities(ctx, state, { name: w.name ?? rows[0]?.name, eins: given }).catch(failed("charities"));
+  if (!db) { const charities = await asked; return { charities, taxExempt: [], ...(unread.length && { unread }) }; }
+  const charities = [...await charitiesOf(db, state, { ...w, eins: given }).catch(failed("charities")), ...await asked];
   const eins = [...new Set([...given, ...charities.flatMap((c) => c.ein || [])])].slice(0, 10);
-  const listed = [...await nonprofitsNamed(db, state, [w.name, ...rows.slice(0, 5).map((r) => r.name)].filter((n): n is string => !!n)), ...(await Promise.all(eins.map((e) => nonprofitByEin(db, e)))).flatMap((n) => n ?? [])];
-  return { charities: charities.slice(0, 10), taxExempt: [...new Map(listed.map((n) => [n.ein, n])).values()].slice(0, 10).map((n) => ({ ein: n.ein, name: n.name, city: n.city ?? "", state: n.state, subsection: n.subsection ?? "", ruling: n.ruling ?? "",
+  const exempt = async () => [...await nonprofitsNamed(db, state, [w.name, ...rows.slice(0, 5).map((r) => r.name)].filter((n): n is string => !!n)), ...(await Promise.all(eins.map((e) => nonprofitByEin(db, e)))).flatMap((n) => n ?? [])];
+  const listed = await exempt().catch(failed("taxExempt"));
+  return { ...(unread.length && { unread }), charities: charities.slice(0, 10), taxExempt: [...new Map(listed.map((n) => [n.ein, n])).values()].slice(0, 10).map((n) => ({ ein: n.ein, name: n.name, city: n.city ?? "", state: n.state, subsection: n.subsection ?? "", ruling: n.ruling ?? "",
     asOf: new Date(n.file_modified).toISOString().slice(0, 10) })) };
 }
 /**
@@ -50,10 +54,10 @@ async function beside(ctx: ReadContext, state: string, w: Wanted, rows: Register
  */
 export async function readRegister(ctx: ReadContext, state: string, wanted: Wanted, near = false): Promise<RegisterAnswer> {
   const answer = await ask(ctx, state, wanted, near);
-  // The lists beside the register add to its answer. If they cannot be read, the register still answers.
-  return { ...answer, ...(await beside(ctx, state, wanted, answer.rows).catch(() => ({ charities: [], taxExempt: [] }))) };
+  // The lists beside the register add to its answer. One that cannot be read is named, and the register still answers.
+  return { ...answer, ...(await beside(ctx, state, wanted, answer.rows)) };
 }
-async function ask(ctx: ReadContext, state: string, wanted: Wanted, near: boolean): Promise<Omit<RegisterAnswer, "charities" | "taxExempt">> {
+async function ask(ctx: ReadContext, state: string, wanted: Wanted, near: boolean): Promise<Omit<RegisterAnswer, "charities" | "taxExempt" | "unread">> {
   const info = registers[state]!, { page, ...rest } = info, register = { ...rest, searchPage: page };
   try {
     const found = await (info.access === "copy" ? copied(ctx, info, wanted) : info.access === "live" ? live[state]!(ctx, info.authority, wanted) : elsewhere(ctx, info, wanted));
