@@ -3,7 +3,7 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] | alaska | iowa | outside [NY OR CT] | colorado | charities | irs [AL CA ...]
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | irs [AL CA ...]
 //
 // Florida publishes its file, and this login, for public use:
 // https://dos.fl.gov/sunbiz/other-services/data-downloads/quarterly-data
@@ -13,6 +13,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
 import sevenZip from "7zip-bin";
+import { getPlatformProxy } from "wrangler";
 import { colorado } from "../src/colorado";
 import { IRS_STATES, irsFile, nonprofit, nonprofitColumns, nonprofitValues } from "../src/irs";
 import { columns as charityColumns, readRegistry, registries, values as charityValues } from "../src/states/charities";
@@ -105,7 +106,28 @@ async function coloradoRest() {
     if (last) return;
   }
 }
-async function floridaFile(given?: string) {
+/** Writes a thousand rows at a time, so lookups are answered in between. A file import closes the database while it runs. */
+async function gently(columns: string, what: string, skip: number) {
+  const config = join(dir, "wrangler.json"), db = { binding: "DB", database_name: "sos-mcp", database_id: "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a", remote: true };
+  writeFileSync(config, JSON.stringify({ name: "sos-lookup-load", compatibility_date: "2026-06-01", d1_databases: [db] }));
+  const proxy = await getPlatformProxy<{ DB: D1Database }>({ configPath: config, persist: false, remoteBindings: true });
+  let rows: string[] = [], seen = 0;
+  const flush = async () => {
+    if (!rows.length) return;
+    const statements: D1PreparedStatement[] = [];
+    for (let i = 0; i < rows.length; i += 100) statements.push(proxy.env.DB.prepare(`INSERT OR REPLACE INTO entities (${columns}) VALUES ${rows.slice(i, i + 100).join(",")}`));
+    for (let tries = 1; ; tries++) try { await proxy.env.DB.batch(statements); break; } catch (e) {
+      if (tries === 8) throw Error(`D1 refused rows. Start again with --from ${seen - rows.length}. ` + String(e).slice(0, 300));
+      await new Promise((done) => setTimeout(done, tries * 5000));
+    }
+    rows = [];
+    if (seen % 50_000 === 0) console.log(`${new Date().toISOString().slice(11, 19)} ${what}: ${seen}`);
+  };
+  return { async add(v: () => Value[]) { if (++seen <= skip) return; rows.push("(" + v().map(q).join(",") + ")"); if (rows.length >= 1000) await flush(); }, flush, close: () => proxy.dispose(), get seen() { return seen; } };
+}
+
+/** `--from N` goes on after the first N records of an earlier load of the same file. */
+async function floridaFile(given?: string, from = 0) {
   let file = given;
   chmodSync(sevenZip.path7za, 0o755);
   if (!file) {
@@ -116,26 +138,27 @@ async function floridaFile(given?: string) {
     file = join(dir, "cordata.zip");
   }
   // -p keeps the state's own date on the file: that is how old the answer is.
-  const at = statSync(file).mtime.toISOString(), w = writer("entities", entityColumns, "FL");
+  const at = statSync(file).mtime.toISOString(), w = await gently(entityColumns, "FL", from);
   // The state compresses with Deflate64, which Node cannot read, so 7-Zip unpacks it as it is read. Two passes: active
   // entries and nonprofits first, then closed companies, so what is looked up most arrives first.
   for (const first of [true, false]) {
     const unpack = spawn(sevenZip.path7za, ["x", "-so", file], { stdio: ["ignore", "pipe", "inherit"] }), ended = new Promise<number | null>((done, fail) => { unpack.on("close", done); unpack.on("error", fail); });
     for await (const line of createInterface({ input: unpack.stdout.setEncoding("latin1"), crlfDelay: Infinity })) {
       const e = florida(line, at);
-      if (e && first === (e.status === "Active" || /nonprofit/i.test(e.type ?? ""))) w.add(entityValues(e));
+      if (e && first === (e.status === "Active" || /nonprofit/i.test(e.type ?? ""))) await w.add(() => entityValues(e));
     }
     if (await ended) throw Error("The file could not be unpacked in full. The older rows were kept.");
   }
   // Rows replace what is held as they load. Only a complete file may remove what it no longer lists.
-  if (w.written < 10_000_000) throw Error(`Only ${w.written} records were read. The older rows were kept.`);
-  w.flush();
-  run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';\n` + state("FL", at, w.written));
+  if (w.seen < 10_000_000) throw Error(`Only ${w.seen} records were read. The older rows were kept.`);
+  await w.flush();
+  await w.close();
+  run(`DELETE FROM entities WHERE state = 'FL' AND source_updated <> '${at}';\n` + state("FL", at, w.seen));
 }
 
 const [what, ...rest] = process.argv.slice(2);
 try {
-  if (what === "florida") await floridaFile(rest[0]);
+  if (what === "florida") { const i = rest.indexOf("--from"); await floridaFile(i === 0 ? undefined : rest[0], i < 0 ? 0 : Number(rest[i + 1])); }
   else if (what === "alaska") await register("AK");
   else if (what === "iowa") await register("IA");
   else if (what === "outside") for (const s of rest.length ? rest : ["NY", "OR", "CT"]) await register(s.toUpperCase());
