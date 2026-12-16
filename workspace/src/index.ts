@@ -261,7 +261,7 @@ app.get("/.well-known/agent-card.json", (c) =>
       {
         id: "myorgwallet.admin.organizations",
         name: "SOS organization directory",
-        description: "Workspace stewards can browse synced records, search a state by name and read a registry profile.",
+        description: "Workspace stewards can browse synced records, search a state by name, read a registry profile, and collect an organization's leader, contacts and finances from public filings and its own website.",
         tags: ["admin", "organizations"],
       },
       {

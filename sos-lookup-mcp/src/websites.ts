@@ -1,14 +1,9 @@
 // Websites, kept apart from the records because one organization is often in several lists. A website is held under the
 // organization's EIN where there is one, and otherwise under the charity registration or place that printed it.
+import { domainOf } from "./domains";
 import { insertMany } from "./states/nonprofits";
+export { domainOf };
 
-/** Pages on these are someone's page on a service, so the address says nothing about who it is. */
-const shared = /(^|\.)(facebook|fb|instagram|twitter|x|linkedin|youtube|linktr|google|sites\.google|wixsite|wordpress|blogspot|weebly|godaddysites|square|tripod|angelfire|meetup|gofundme|paypal|yelp|tiktok|yahoo|gmail|hotmail|aol|outlook|chamberofcommerce)\.(com|ee|me|site|net|org)$/;
-/** "https://www.Grace-Church.org/about" is grace-church.org. Null when it is not an organization's own address. */
-export function domainOf(website?: string | null): string | null {
-  const host = /^(?:https?:\/*)?(?:www\d?\.)?([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.[a-z]{2,})(?:[/:?#].*)?$/i.exec(website?.trim().replace(/\s+/g, "") ?? "")?.[1]?.toLowerCase();
-  return host && host.length <= 100 && !host.includes("..") && !shared.test(host) ? host : null;
-}
 export interface Website { owner: string; domain: string; url: string; source: string }
 /** The address to open. What was printed is kept only where it has a page as well as a domain. */
 export function website(owner: string, printed: string | null | undefined, source: string): Website | null {

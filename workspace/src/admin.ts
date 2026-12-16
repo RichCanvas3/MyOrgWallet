@@ -3,8 +3,9 @@ import { organizationTool, type Fetcher } from "./sos-lookup";
 import { schemes } from "../../sos-lookup-mcp/src/concepts";
 import { findOrganization, type FindEnv } from "./find";
 import { likelyOwners } from "./website";
+import { gather } from "./gather";
 import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
-import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectoryQuery, type DirectorySource, type FilterList, type NewOrganization, type Profile } from "../../sos-lookup-mcp/src/records";
+import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectoryQuery, type DirectorySource, type FilterList, type NewOrganization, type Profile, type Research, type ResearchStart } from "../../sos-lookup-mcp/src/records";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 
 type Person = { address: string; token: string };
@@ -18,6 +19,8 @@ export type AdminEnv = FindEnv & {
     profile(ref: string, name: string): Promise<Profile | Refusal>;
     flag(entries: DirectoryEntry[]): Promise<DirectoryEntry[]>;
     add(organization: NewOrganization, by: string): Promise<{ organization: DirectoryEntry; existed: boolean } | Refusal>;
+    researchStart(key: string, again?: boolean): Promise<ResearchStart | Refusal>;
+    saveResearch(research: Research): Promise<unknown>;
     remove(id: string): Promise<{ removed: string } | Refusal>;
   };
 };
@@ -117,6 +120,17 @@ export async function adminOrganizations(env: AdminEnv, who: Person, input: Inpu
     const near = input.state !== undefined ? usAreas[areaCode(input.state)] : input.country !== undefined ? countries[countryCode(input.country)] : undefined;
     const found = await findOrganization(env, field(input.name, "an organization name", 200, 3), near);
     return { ...found, candidates: await flagged(env, found.candidates) };
+  }
+  if (input.action === "research") {
+    // The directory's own record of this listing says what to read. Nothing the browser sends is read or saved.
+    const start = await env.SOS_DIRECTORY.researchStart(field(input.key, "an organization", 300), input.again === true).catch(() => { throw new Failure(503, "The SOS directory is unavailable. Try again."); });
+    if ("error" in start) throw new Failure(400, start.error);
+    if (start.saved && start.current) return { research: start.saved };
+    const research = await gather(env, start);
+    // What an earlier visit found is kept when nothing could be read this time.
+    if (research.partial && !research.leader && start.saved?.leader) return { research: { ...start.saved, notes: [...new Set([...start.saved.notes, ...research.notes])] } };
+    await env.SOS_DIRECTORY.saveResearch(research).catch((e) => console.error("research not saved", e instanceof Error ? e.name : ""));
+    return { research };
   }
   let request: Promise<Profile | DirectoryPage | FilterList | Refusal | { removed: string } | { organization: DirectoryEntry; existed: boolean }>;
   if (input.action === "profile") {

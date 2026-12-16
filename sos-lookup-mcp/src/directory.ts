@@ -1,6 +1,6 @@
 // Only the workspace's private service binding can page through the synced records.
 // Keep separate registrations separate, even if two sources report the same name.
-import { addedPage } from "./added";
+import { addedEntry, addedPage } from "./added";
 import { coloradoForms } from "./colorado";
 import { ABROAD, countries, placeName, usAreas } from "./countries";
 import { allKinds, conceptLabel, facetColumns, filterLists, isFilter, kindsFor, narrowed, pairs, pairsFor, tables, twice, valuesOf, type Pair } from "./facets";
@@ -183,6 +183,19 @@ async function atWebsite(db: D1Database, typed: string, fits: (r: Row) => boolea
   const unique = [...new Map(rows.map((r) => [r.kind + r.state + r.id, r])).values()].map((r) => ({ ...entry(r), held: true }));
   const rank = new Map(owners.map((o, i) => [o, i])), at = (e: DirectoryEntry) => Math.min(...ownersOf(e).map((o) => rank.get(o) ?? 1e9));
   return (await withWebsites(db, unique.sort((a, b) => at(a) - at(b)), typed)).slice(0, pageSize);
+}
+
+const authorities = new Map(Object.values(registers).map((r) => [r.authority, r.state]));
+/** The one listing `entryKey` names, with its website, from the tables kept here. */
+export async function entryOf(db: D1Database, key: string): Promise<DirectoryEntry | null> {
+  const [head = "", ...more] = key.split(":"), id = more.join(":"), read = (kind: RegistrySource, where: string, ...v: string[]) => db.prepare(`${select(kind)} WHERE ${where}`).bind(...v).first<Row>();
+  const listed = /^(charity|state):([A-Z]{2}):(.+)$/.exec(key), state = authorities.get(head);
+  const row = head === "ein" ? await read("nonprofit", "ein = ?", id.replace("-", ""))
+    : listed ? await read(listed[1] as RegistrySource, `state = ? AND ${sources[listed[1] as RegistrySource].id} = ?`, listed[2]!, listed[3]!)
+    : head === "overture" || head === "nces" ? await read("faith", "id = ?", key)
+    : state ? await read("business", "state = ? AND entity_id = ?", state, id) ?? await read("state", "state = ? AND number = ?", state, id) : null;
+  const found = row ? entry(row) : await addedEntry(db, key);
+  return found && (await withWebsites(db, [found]))[0]!;
 }
 
 export async function browse(db: D1Database, query: DirectoryQuery): Promise<DirectoryPage> {

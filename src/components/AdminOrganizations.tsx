@@ -14,10 +14,11 @@ import Public from "@mui/icons-material/Public";
 import Search from "@mui/icons-material/Search";
 import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
-import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectorySource, type FilterList, type Profile } from "../../sos-lookup-mcp/src/records";
+import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectorySource, type FilterList, type Profile, type Research } from "../../sos-lookup-mcp/src/records";
 import { useFaithnetSession } from "../context/faithnetSession";
 import { AgentError, callSkill } from "../service/workspaceAgent";
 import { AddButton, AddDialog, type Addition } from "./AddOrganization";
+import { OrganizationResearch } from "./OrganizationResearch";
 import { OrganizationDetails, RegistryLink, statusColor } from "./OrganizationDetails";
 
 type Query = {
@@ -84,6 +85,11 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
   const mobile = useMediaQuery(useTheme().breakpoints.down("sm"));
   const [request] = useState(() => row.ref ? { action: "profile", ref: row.ref, name: row.name } : null);
   const { data, loading, error, retry } = useAdminRequest<Profile>(request);
+  // The agent reads its filings and website the first time someone opens it, and saves what it finds.
+  const key = row.held || row.added ? entryKey(row) : row.ref;
+  const [collect, setCollect] = useState(() => key ? { action: "research", key, again: false } : null);
+  const research = useAdminRequest<{ research: Research }>(collect), [collected, setCollected] = useState<Research>();
+  useEffect(() => { if (research.data) setCollected(research.data.research); }, [research.data]);
   const stored = row.record;
   const [removing, setRemoving] = useState<"" | "busy" | "failed">("");
   const extra = [
@@ -140,6 +146,7 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
               <Typography variant="caption" color="text.secondary">Source updated {stored.updated}</Typography>
             </Box>
           )}
+          {key && <OrganizationResearch data={collected} loading={research.loading} error={research.error} again={() => setCollect({ action: "research", key, again: true })} />}
           {loading && <LinearProgress aria-label="Loading registration details" />}
           {error && <Alert severity="warning" action={<Button onClick={retry}>Retry</Button>}>{error}</Alert>}
           {data && (

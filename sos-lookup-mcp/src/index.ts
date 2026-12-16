@@ -6,9 +6,10 @@
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { addOrganization, flagHeld, removeOrganization } from "./added";
 import { importAuthorities } from "./authorities";
+import { researchStart, saveResearch } from "./research";
 import { browse, filterOptions, profile } from "./directory";
 import { countFacets } from "./facets";
-import type { DirectoryEntry, DirectoryQuery, NewOrganization } from "./records";
+import type { DirectoryEntry, DirectoryQuery, NewOrganization, Research } from "./records";
 import { colorado } from "./colorado";
 import { socrata } from "./colorado-live";
 import { syncAllNonprofits } from "./irs";
@@ -52,6 +53,13 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
   }
   async profile(ref: string, name: string) {
     return profile(context(this.env), ref, name).catch(directoryError);
+  }
+  /** What is known about one listing, and what was collected before. `again` reads the filings even when that is recent. */
+  async researchStart(key: string, again = false) {
+    return researchStart(context(this.env), key, again).catch(directoryError);
+  }
+  async saveResearch(research: Research) {
+    return saveResearch(this.env.DB, research);
   }
   /** Marks the entries the directory already has. */
   async flag(entries: DirectoryEntry[]) {

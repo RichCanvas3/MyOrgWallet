@@ -2,12 +2,14 @@
 // key (a State ID, a filing document ID or an EIN). The caller never names a URL: it names a source from the list
 // below, and this server builds the request, bounds it and reports how it went. Nothing is followed or redirected.
 import { RefError } from "./organization";
+import type { Return990 } from "./records";
 import { readRegister } from "./states";
 import { bare, Failed, get, legalKey, outcomeOf, type Outcome, type ReadContext } from "./states/read";
 import { NUMBER, registers } from "./states/registers";
 
 type Row = Record<string, string>;
-export type SourceContext = ReadContext;
+/** `pay`: also what people are paid, for the workspace only. The public tool never sets it. */
+export type SourceContext = ReadContext & { pay?: boolean };
 
 export const PUBLIC_SOURCES = ["colorado-open-data", "irs-exempt-organizations", "propublica-nonprofit-explorer", "nonprofit-search", "irs-form-990", "state-business-register"];
 /** Colorado open-data datasets this server reads, by Socrata ID. */
@@ -83,6 +85,24 @@ export function parseReturn(xml: string) {
     mission: first("MissionDesc") || first("ActivityOrMissionDesc") || first("PrimaryExemptPurposeTxt"),
     principalOfficer: first("PrincipalOfficerNm"), formed: first("FormationYr"), form: first("ReturnTypeCd"), period: first("TaxPeriodEndDt"),
     people, programs: [first("Desc"), ...programs].filter((p, i, list) => p.length > 10 && list.indexOf(p) === i).slice(0, 4).map((p) => p.slice(0, 500)),
+  };
+}
+
+/** The same filing with what it reports of pay, staff and money. Only the workspace's private binding reads these. */
+export function returnFigures(xml: string, ein: string, url: string): Return990 {
+  const r = parseReturn(xml);
+  if (r.ein !== ein) throw new Failed("parse_failed");
+  const first = (tag: string, from = xml) => entity(new RegExp("<" + tag + "(?:\\s[^>]*)?>([^<]*)<").exec(from)?.[1] ?? "").replace(/\s+/g, " ").trim();
+  const group = (tag: string) => [...xml.matchAll(new RegExp("<" + tag + "(?:\\s[^>]*)?>([^]*?)</" + tag + ">", "g"))].map((m) => m[1]!);
+  const amount = (from: string, ...tags: string[]) => { for (const t of tags) { const v = first(t, from); if (/^-?\d+$/.test(v)) return Number(v); } return null; };
+  const paid = ["Form990PartVIISectionAGrp", "OfficerDirectorTrusteeEmplGrp", "OfficerDirTrstKeyEmplGrp", "OfficerDirTrstKeyEmplInfoGrp"].flatMap(group), signer = group("BusinessOfficerGrp")[0] ?? "";
+  return {
+    url, form: r.form, period: r.period, name: r.name, phone: r.phone, website: r.website, mission: r.mission.slice(0, 1500), formed: r.formed, principalOfficer: r.principalOfficer, programs: r.programs,
+    signer: first("PersonNm", signer), signerTitle: first("PersonTitleTxt", signer),
+    people: r.people.map((p) => { const g = paid.find((x) => first("PersonNm", x) === p.name && first("TitleTxt", x) === p.role) ?? ""; return { ...p, pay: amount(g, "ReportableCompFromOrgAmt", "CompensationAmt"), otherPay: amount(g, "OtherCompensationAmt", "EmployeeBenefitProgramAmt", "EmployeeBenefitsAmt") }; }),
+    revenue: amount(xml, "CYTotalRevenueAmt", "TotalRevenueAmt", "TotalRevAndExpnssAmt"), expenses: amount(xml, "CYTotalExpensesAmt", "TotalExpensesAmt", "TotalExpensesRevAndExpnssAmt"),
+    assets: amount(xml, "TotalAssetsEOYAmt") ?? amount(group("Form990TotalAssetsGrp")[0] ?? "", "EOYAmt") ?? amount(xml, "TotalAssetsEOYFMVAmt", "FMVAssetsEOYAmt"),
+    employees: amount(xml, "TotalEmployeeCnt"), volunteers: amount(xml, "TotalVolunteersCnt"),
   };
 }
 
@@ -176,8 +196,8 @@ export async function readPublicSource(ctx: SourceContext, args: Record<string, 
       const latest = filed.filter((r) => r?.EIN === digits && /^990(?:EZ|PF|O)?$/.test(r.FormType ?? "") && typeof r.URL === "string" && r.URL.startsWith(RETURN_FILE) && /^\d{10,25}_public\.xml$/.test(r.URL.slice(RETURN_FILE.length)))
         .sort((x, y) => String(y.TaxPeriod).localeCompare(String(x.TaxPeriod)))[0];
       if (!latest) throw new Failed("not_found_in_source");
-      const record = parseReturn(await (await get(ctx, latest.URL!, 8_000_000, {}, 12000)).text());
-      if (record.ein !== digits) throw new Failed("parse_failed");
+      const xml = await (await get(ctx, latest.URL!, 8_000_000, {}, 12000)).text(), record = ctx.pay ? returnFigures(xml, digits, latest.URL!) : parseReturn(xml);
+      if ("ein" in record && record.ein !== digits) throw new Failed("parse_failed");
       return { ...about, label: "IRS Form " + (record.form || "990") + (record.period ? " · " + record.period.slice(0, 4) : ""), url: latest.URL!, ...(record.period && { date: record.period }), outcome: "ok" as Outcome, record };
     } catch (e) { return { ...about, outcome: outcomeOf(e), record: null }; }
   }

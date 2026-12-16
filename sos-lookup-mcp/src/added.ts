@@ -44,6 +44,12 @@ export async function addedPage(db: D1Database, { state, country, name, cursor }
   return { candidates: page.map(entry), next: last && results.length > pageSize ? JSON.stringify([last.name_key, last.id]) : null };
 }
 
+/** The added organization with this key. */
+export async function addedEntry(db: D1Database, key: string): Promise<DirectoryEntry | null> {
+  const row = await db.prepare("SELECT * FROM added_organizations WHERE source_key = ?").bind(key).first<Row>();
+  return row && entry(row);
+}
+
 type Known = { ref: string | null; ein: string | null; charity?: { state: string; id: string } };
 const homes = new Map(Object.values(registers).map((r) => [r.authority, r.state]));
 /** Whether a register, the IRS list or a charity registry kept here has each one, by its number or EIN. A name alone does not say. */
