@@ -3,12 +3,15 @@
 // registries (states/charities.ts), the IRS exempt organizations files of all 50 states and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
+import { WorkerEntrypoint } from "cloudflare:workers";
 import { importAuthorities } from "./authorities";
+import { browse, profile } from "./directory";
+import type { DirectoryQuery } from "./records";
 import { colorado } from "./colorado";
 import { socrata } from "./colorado-live";
 import { syncAllNonprofits } from "./irs";
 import { mcpResponse } from "./mcp";
-import type { Context } from "./organization";
+import { RefError, type Context } from "./organization";
 import { readSync } from "./store";
 import { files, syncFile } from "./states/files";
 import { registries, syncRegistry } from "./states/charities";
@@ -35,6 +38,20 @@ const context = (env: Env): Context => ({
   secUserAgent: env.SEC_USER_AGENT,
   socrataToken: env.SOCRATA_APP_TOKEN,
 });
+
+// Named RPC entry point for the MyOrgWallet workspace. Never mounted on public /mcp.
+export class OrganizationDirectory extends WorkerEntrypoint<Env> {
+  async browse(query: DirectoryQuery) {
+    return browse(this.env.DB, query).catch(directoryError);
+  }
+  async profile(ref: string, name: string) {
+    return profile(context(this.env), ref, name).catch(directoryError);
+  }
+}
+function directoryError(error: unknown) {
+  if (error instanceof RefError) return { error: error.message };
+  throw error;
+}
 
 async function logged(name: string, db: D1Database, key: string, run: () => Promise<unknown>) {
   try {

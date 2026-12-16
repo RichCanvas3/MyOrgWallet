@@ -17,6 +17,7 @@ type Account = SmartAccount & {
 };
 type ConnectState = {
   account: Account | null;
+  adminAccess: 'checking' | 'granted' | 'denied' | 'unavailable';
   busy: boolean;
   error: string;
   start: (template: Template) => Promise<void>;
@@ -109,6 +110,8 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
   if (window.location.pathname === '/' && (params.has('code') || params.has('error') || params.has('state'))) {
     const setupState = sessionStorage.getItem('mow.workspace-login');
     const returnToSetup = !!setupState && params.get('state') === setupState;
+    const adminState = sessionStorage.getItem('mow.admin-login');
+    sessionStorage.removeItem('mow.admin-login');
     const recordsState = sessionStorage.getItem('mow.records-login');
     sessionStorage.removeItem('mow.records-login');
     sessionStorage.removeItem('mow.workspace-login');
@@ -120,6 +123,7 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
         if (session) saveSession({ ...session, preferredOrg: result.preferredOrg });
       }
       if (result.returnTo === '/workspace' || returnToSetup) window.location.replace('/workspace');
+      else if (adminState && params.get('state') === adminState) window.location.replace('/admin');
       else if (recordsState && params.get('state') === recordsState) window.location.replace('/records');
       return { account: await loadAccount() };
     } catch (err) {
@@ -144,6 +148,8 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
 let initialSession: ReturnType<typeof restore> | undefined;
 export function FaithnetConnectProvider({ children }: { children: ReactNode }) {
   const [account, setAccount] = useState<Account | null>(null);
+  const [access, setAccess] = useState<{ person: string; status: ConnectState['adminAccess'] }>();
+  const adminAccess = access && access.person === account?.address ? access.status : 'checking';
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState('');
   useEffect(() => {
@@ -161,13 +167,26 @@ export function FaithnetConnectProvider({ children }: { children: ReactNode }) {
     return () => { active = false; };
   }, []);
   useEffect(() => {
-    if (!account) return;
+    if (!account) { setAccess(undefined); return; }
     let active = true;
+    let checking = false;
+    const checkAdmin = async () => {
+      if (checking || !active) return;
+      checking = true;
+      let status: ConnectState['adminAccess'] = 'unavailable';
+      try {
+        const result = await callSkill<{ admin: boolean }>('myorgwallet.admin.status');
+        status = result.admin === true ? 'granted' : 'denied';
+      } catch { /* Never grant access if the workspace cannot verify the role. */ }
+      if (active) setAccess({ person: account.address, status });
+      checking = false;
+    };
+    void checkAdmin();
     const leave = () => { if (active) window.location.replace('/'); };
     // A FaithNet sign-out elsewhere makes Home refuse this tab's token; loadAccount then clears the session.
     const check = () => {
       if (document.visibilityState === 'visible') void loadAccount()
-        .then((value) => { if (!value) leave(); }).catch(() => {});
+        .then((value) => { if (!value) leave(); else void checkAdmin(); }).catch(() => {});
     };
     const changed = (event: StorageEvent) => { if (event.key === signedOutKey) { clearSession(); leave(); } };
     const restored = (event: PageTransitionEvent) => { if (event.persisted) check(); };
@@ -200,9 +219,10 @@ export function FaithnetConnectProvider({ children }: { children: ReactNode }) {
   };
   const start = (template: Template) => run(async () => {
     const url = await startConnect(template, account?.organization?.address);
-    if (window.location.pathname === '/workspace' || window.location.pathname === '/records') {
+    const page = window.location.pathname.replace(/\/$/, '').slice(1);
+    if (['workspace', 'records', 'admin'].includes(page)) {
       const state = new URL(url).searchParams.get('state');
-      if (state) sessionStorage.setItem(window.location.pathname === '/workspace' ? 'mow.workspace-login' : 'mow.records-login', state);
+      if (state) sessionStorage.setItem('mow.' + page + '-login', state);
     }
     window.location.assign(url);
   });
@@ -225,7 +245,7 @@ export function FaithnetConnectProvider({ children }: { children: ReactNode }) {
     target.searchParams.set('return', new URL('/', window.location.origin).href);
     window.location.replace(target.href);
   });
-  return <Context.Provider value={{ account, busy, error, start, chooseOrganization, refresh, logout }}>{children}</Context.Provider>;
+  return <Context.Provider value={{ account, adminAccess, busy, error, start, chooseOrganization, refresh, logout }}>{children}</Context.Provider>;
 }
 
 export function useFaithnetSession() {

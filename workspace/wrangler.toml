@@ -20,6 +20,10 @@ entrypoint = "MyOrgWalletIssuance"
 [[services]]
 binding = "SOS_LOOKUP"
 service = "sos-lookup-mcp-faithnet"
+[[services]]
+binding = "SOS_DIRECTORY"
+service = "sos-lookup-mcp-faithnet"
+entrypoint = "OrganizationDirectory"
 [ai]
 binding = "AI"
 

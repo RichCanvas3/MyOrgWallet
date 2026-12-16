@@ -44,12 +44,13 @@ import {
   readBalance,
 } from "./wallet-skills";
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos-lookup";
+import { adminOrganizations, adminStatus, type AdminEnv } from "./admin";
 import { vetOrganization } from "./vet";
 import { registrationDraft } from "./registration";
 import { challenge, checkDomain, normalizeDomain } from "./domain";
 import { nextStep, onboardingInput } from "./onboarding";
 
-interface Env extends AuthorityEnv, SigningEnv, IssuerEnv {
+interface Env extends AuthorityEnv, SigningEnv, IssuerEnv, AdminEnv {
   GRANTS: Kv;
   MCP: { fetch(req: Request): Promise<Response> };
   SKILLS: { fetch(req: Request): Promise<Response> };
@@ -250,6 +251,18 @@ app.get("/.well-known/agent-card.json", (c) =>
         name: "Next badge",
         description: "From the badges a person and their organization hold, the next step: a work email gives the domain, the website gives the name, the name finds the state registration.",
         tags: ["onboarding"],
+      },
+      {
+        id: "myorgwallet.admin.status",
+        name: "Admin access",
+        description: "Check the signed-in person’s current stewardship of the MyOrgWallet workspace.",
+        tags: ["admin"],
+      },
+      {
+        id: "myorgwallet.admin.organizations",
+        name: "SOS organization directory",
+        description: "Workspace stewards can browse synced records, search a state by name and read a registry profile.",
+        tags: ["admin", "organizations"],
       },
       {
         id: "myorgwallet.workspace.status",
@@ -601,6 +614,8 @@ const walletSkills: Record<
   "myorgwallet.org-email.confirm": async (env, who, input) =>
     confirmOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.state, input.code),
   "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS_LOOKUP, onboardingInput(input)),
+  "myorgwallet.admin.status": (_env, who) => adminStatus(who),
+  "myorgwallet.admin.organizations": adminOrganizations,
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),

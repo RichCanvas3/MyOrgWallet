@@ -9,80 +9,22 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
-  Divider,
   IconButton,
-  Link,
   List,
   ListItemButton,
   ListItemText,
   Stack,
   TextField,
-  Tooltip,
   Typography,
 } from "@mui/material";
-import ContentCopyIcon from "@mui/icons-material/ContentCopy";
 import ArrowBackIcon from "@mui/icons-material/ArrowBack";
 import { callSkill } from "../service/workspaceAgent";
 
-type Candidate = {
-  ref: string;
-  name: string;
-  status: string | null;
-  entityType: string | null;
-  formed: string | null;
-  address: string | null;
-  ein: string | null;
-  einSource: string | null;
-  source: string;
-};
+import type { Candidate, Organization, Profile } from "../../sos-lookup-mcp/src/records";
+import { OrganizationDetails, statusColor } from "./OrganizationDetails";
+
 type SearchResult = { candidates: Candidate[]; sources: { source: string; status: string }[] };
-type Identifier = { scheme: string; value: string; authorityName: string; evidence: string };
-type Evidence = { id: string; claim: string; source: string; method: string; confidence: string; "prov:wasDerivedFrom": string };
-type Organization = {
-  ref: string;
-  legalName: string;
-  entityType: string | null;
-  jurisdictionOfFormation: string | null;
-  formed: string | null;
-  legalStatus: { status: string | null; goodStanding: boolean; legallyExists: boolean };
-  principalAddress: string | null;
-  registeredAgent: string | null;
-  website: string | null;
-  identifiers: Identifier[];
-  registrations: { kind: string; authorityName: string; localId: string; status: string | null; url: string }[];
-  evidence: Evidence[];
-};
-type Details = {
-  people: { people: { name: string; role: string; source: string }[]; charitablePurpose: string | null };
-  history: { filings: { id: string; filing: string; comment: string | null; received: string | null }[]; tradeNames: { name: string }[] };
-};
-
-const schemeLabel: Record<string, string> = {
-  sos: "State ID",
-  ein: "EIN",
-  lei: "LEI",
-  charity: "Charity ID",
-  uei: "UEI",
-  cik: "SEC CIK",
-  registration: "Registration",
-};
-const statusColor = (s: string | null) =>
-  !s ? "default" : /good|active|exempt|exists/i.test(s) ? "success" : /delinquent|noncompliant/i.test(s) ? "warning" : "default";
-
-function Copy({ value }: { value: string }) {
-  const [copied, setCopied] = useState(false);
-  return (
-    <Tooltip title={copied ? "Copied" : "Copy"}>
-      <IconButton
-        size="small"
-        aria-label={"Copy " + value}
-        onClick={() => void navigator.clipboard.writeText(value).then(() => setCopied(true))}
-      >
-        <ContentCopyIcon fontSize="inherit" />
-      </IconButton>
-    </Tooltip>
-  );
-}
+type Details = Pick<Profile, "people" | "history">;
 
 /** Find an organization's state ID and EIN in public registries, then see everything linked to it. */
 export default function OrgLookup({
@@ -232,102 +174,7 @@ export default function OrgLookup({
             )}
           </>
         )}
-        {org && !busy && (
-          <Stack spacing={2}>
-            <Stack direction="row" gap={1} flexWrap="wrap" alignItems="center">
-              <Chip
-                label={org.legalStatus.status ?? "Status unknown"}
-                color={statusColor(org.legalStatus.status)}
-              />
-              {org.entityType && <Typography variant="body2">{org.entityType}</Typography>}
-              {org.formed && <Typography variant="body2" color="text.secondary">formed {org.formed}</Typography>}
-            </Stack>
-            <Box>
-              <Typography variant="subtitle2" gutterBottom>Identifiers</Typography>
-              {org.identifiers.map((i) => {
-                const ev = org.evidence.find((e) => e.id === i.evidence);
-                return (
-                  <Stack key={i.scheme + i.value} direction="row" alignItems="center" gap={1}>
-                    <Typography variant="body2" sx={{ minWidth: 90, color: "text.secondary" }}>
-                      {schemeLabel[i.scheme] ?? i.scheme}
-                    </Typography>
-                    <Typography variant="body2" sx={{ fontFamily: "monospace" }}>{i.value}</Typography>
-                    <Copy value={i.value} />
-                    {ev?.confidence === "probable" && (
-                      <Tooltip title={"Linked by name from " + ev.source + ". Confirm it before relying on it."}>
-                        <Chip size="small" variant="outlined" color="warning" label="name match" />
-                      </Tooltip>
-                    )}
-                  </Stack>
-                );
-              })}
-              {!org.identifiers.some((i) => i.scheme === "ein") && (
-                <Typography variant="caption" color="text.secondary">
-                  No public EIN: the IRS publishes EINs only for tax-exempt organizations.
-                </Typography>
-              )}
-            </Box>
-            {(org.principalAddress || org.registeredAgent || org.website) && (
-              <Box>
-                {org.principalAddress && <Typography variant="body2">{org.principalAddress}</Typography>}
-                {org.registeredAgent && (
-                  <Typography variant="body2" color="text.secondary">Registered agent: {org.registeredAgent}</Typography>
-                )}
-                {org.website && (
-                  <Link variant="body2" href={org.website} target="_blank" rel="noreferrer">{org.website}</Link>
-                )}
-              </Box>
-            )}
-            <Divider />
-            <Box>
-              <Typography variant="subtitle2" gutterBottom>Registrations</Typography>
-              {org.registrations.map((r) => (
-                <Typography key={r.kind + r.localId} variant="body2">
-                  <Link href={r.url} target="_blank" rel="noreferrer">{r.authorityName}</Link> · {r.localId}
-                  {r.status ? " · " + r.status : ""}
-                </Typography>
-              ))}
-            </Box>
-            {!details ? (
-              <CircularProgress size={20} />
-            ) : (
-              <>
-                {details.people.people.length > 0 && (
-                  <Box>
-                    <Typography variant="subtitle2" gutterBottom>People listed</Typography>
-                    {details.people.people.slice(0, 12).map((p) => (
-                      <Typography key={p.name + p.role} variant="body2">
-                        {p.name} <Typography component="span" variant="body2" color="text.secondary">· {p.role}</Typography>
-                      </Typography>
-                    ))}
-                    <Typography variant="caption" color="text.secondary">
-                      A registry listing shows association, not authority to act for the organization.
-                    </Typography>
-                  </Box>
-                )}
-                {details.people.charitablePurpose && (
-                  <Typography variant="body2" color="text.secondary">{details.people.charitablePurpose}</Typography>
-                )}
-                {details.history.tradeNames.length > 0 && (
-                  <Typography variant="body2">
-                    Trade names: {details.history.tradeNames.map((t) => t.name).join(", ")}
-                  </Typography>
-                )}
-                {details.history.filings.length > 0 && (
-                  <Box>
-                    <Typography variant="subtitle2" gutterBottom>Recent filings</Typography>
-                    {details.history.filings.slice(0, 5).map((f) => (
-                      <Typography key={f.id} variant="body2">
-                        {f.received} · {f.filing}
-                        {f.comment ? <Typography component="span" variant="body2" color="text.secondary"> · {f.comment}</Typography> : null}
-                      </Typography>
-                    ))}
-                  </Box>
-                )}
-              </>
-            )}
-          </Stack>
-        )}
+        {org && !busy && <OrganizationDetails org={org} details={details} loading={!details && !error} />}
       </DialogContent>
       <DialogActions>
         {org && badgeFor && onAddBadge && org.registrations.some((r) => r.kind === "business") && (

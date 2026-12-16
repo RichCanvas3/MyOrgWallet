@@ -20,13 +20,14 @@ import { FaithnetWalletChat } from "./components/FaithnetWalletChat";
 import { OrganizationWalletSelect } from "./components/OrganizationWalletSelect";
 import LinkedinCallback from "./components/LinkedinCallback";
 import { WalletRecords } from "./components/WalletRecords";
+import { AdminOrganizations } from "./components/AdminOrganizations";
 import { WorkspaceSetup } from "./components/WorkspaceSetup";
 import AboutUs from "./components/AboutUs";
 import ReadmeViewer from "./components/ReadmeViewer";
 import "./App.css";
 
 function Navigation() {
-  const { account, busy, error, logout } = useFaithnetSession();
+  const { account, adminAccess, busy, error, logout } = useFaithnetSession();
   const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const close = () => setAnchor(null);
   return (
@@ -71,6 +72,11 @@ function Navigation() {
               <MenuItem component={Link} to="/workspace" onClick={close}>
                 Workspace setup
               </MenuItem>
+              {adminAccess === "granted" && (
+                <MenuItem component={Link} to="/admin" onClick={close}>
+                  Admin
+                </MenuItem>
+              )}
               <MenuItem
                 disabled={busy}
                 onClick={() => {
@@ -88,9 +94,9 @@ function Navigation() {
     </AppBar>
   );
 }
-type View = "home" | "welcome" | "chat" | "wallet" | "records" | "workspace";
+type View = "home" | "welcome" | "chat" | "wallet" | "records" | "workspace" | "admin";
 function WalletRoute({ page }: { page: View }) {
-  const { account, busy } = useFaithnetSession();
+  const { account, adminAccess, busy, refresh } = useFaithnetSession();
   if (!account && busy)
     return <Typography role="status">Connecting to FaithNet…</Typography>;
   if (!account || page === "wallet")
@@ -99,6 +105,8 @@ function WalletRoute({ page }: { page: View }) {
         <Typography variant="h4" gutterBottom>
           {account
             ? "Connected accounts"
+            : page === "admin"
+              ? "Admin"
             : page === "workspace"
               ? "Workspace setup"
               : page === "welcome"
@@ -119,6 +127,29 @@ function WalletRoute({ page }: { page: View }) {
         )}
       </Box>
     );
+  if (page === "admin") {
+    if (adminAccess === "granted") return <AdminOrganizations key={account.address} />;
+    return (
+      <Box component="main" sx={{ maxWidth: 640, mx: "auto", my: 4, p: 2 }}>
+        <Typography variant="h4" component="h1" gutterBottom>Admin</Typography>
+        {adminAccess === "checking" ? (
+          <Typography role="status">Checking admin access…</Typography>
+        ) : (
+          <Stack spacing={2}>
+            <Alert severity={adminAccess === "denied" ? "info" : "warning"}>
+              {adminAccess === "denied"
+                ? "Only stewards of the MyOrgWallet workspace or its governing organization have admin access."
+                : "FaithNet could not verify your admin access."}
+            </Alert>
+            <Stack direction="row">
+              <Button onClick={refresh} disabled={busy}>Check again</Button>
+              <Button component={Link} to="/chat/">Back to chat</Button>
+            </Stack>
+          </Stack>
+        )}
+      </Box>
+    );
+  }
   const key = account.address + (account.organization?.address ?? "personal");
   if (page === "workspace") return <WorkspaceSetup key={key} />;
   if (page === "records") return <WalletRecords key={key} />;
@@ -144,6 +175,7 @@ export default function App() {
           <Route path="/chat/*" element={<WalletRoute page="chat" />} />
           <Route path="/wallet" element={<WalletRoute page="wallet" />} />
           <Route path="/records" element={<WalletRoute page="records" />} />
+          <Route path="/admin" element={<WalletRoute page="admin" />} />
           <Route path="/workspace" element={<WalletRoute page="workspace" />} />
           <Route path="/setup" element={<Navigate to="/wallet" replace />} />
           <Route

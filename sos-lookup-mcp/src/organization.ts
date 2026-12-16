@@ -13,6 +13,8 @@ import { liveCharityStates } from "./states/charity-search";
 import type { ReadContext } from "./states/read";
 import { byAuthority, NUMBER, registers, type RegisterRow } from "./states/registers";
 import type { Source } from "./types";
+import type { Candidate, Evidence, Identifier, Organization, Registration } from "./records";
+export type { Candidate, Evidence, Identifier, Organization, Registration } from "./records";
 
 export type Context = {
   db: D1Database;
@@ -33,52 +35,6 @@ export const authorities = {
   CO_CHARITIES: "US-CO-SOS-CHARITIES", // Colorado Secretary of State, charitable solicitations registry
   IRS: "US-IRS-EO", // IRS Exempt Organizations Business Master File
 } as const;
-
-type Method = "registry copy" | "registry query" | "identifier match" | "name match";
-export type Evidence = {
-  id: string;
-  claim: string;
-  value: string;
-  source: string;
-  method: Method;
-  /** authoritative: the registry states it for this record. probable: linked across registries by name. */
-  confidence: "authoritative" | "probable";
-  "prov:wasDerivedFrom": string;
-  "prov:generatedAtTime": string;
-  sourceUpdated?: string | null;
-};
-export type Identifier = { scheme: string; value: string; authority: string; authorityName: string; evidence: string };
-export type Registration = {
-  kind: "business" | "charity" | "tax-exempt" | "legal-entity-identifier" | "federal";
-  authority: string;
-  authorityName: string;
-  localId: string;
-  legalName: string;
-  status: string | null;
-  entityType?: string | null;
-  formed?: string | null;
-  address?: string | null;
-  url: string;
-  evidence: string;
-};
-export type Organization = {
-  ref: string;
-  legalName: string;
-  entityType: string | null;
-  jurisdictionOfFormation: string | null;
-  formed: string | null;
-  /** null: the register this came from does not say. */
-  legalStatus: { status: string | null; goodStanding: boolean | null; legallyExists: boolean | null; authority: string | null };
-  /** People the state register names, for states that publish them. */
-  people?: { name: string; role: string }[];
-  principalAddress: string | null;
-  registeredAgent: string | null;
-  website: string | null;
-  identifiers: Identifier[];
-  registrations: Registration[];
-  evidence: Evidence[];
-  sources: { source: string; status: string }[];
-};
 
 // Colorado statuses under which the entity still legally exists (delinquent entities exist but are not in good standing).
 const existing = new Set(["Good Standing", "Delinquent", "Noncompliant", "Exists", "Registered Agent Resigned"]);
@@ -187,9 +143,9 @@ const rowPlace = (r: RegisterRow) => [r.city, r.state].filter(Boolean).join(", "
 const ended = /\b(?:inactive|merged|dissolv\w*|forfeit\w*|revoked|terminated|withdrawn|cancell?ed|expired)\b/i;
 
 /** An organization registered outside Colorado: its register entry, the LEI that names that entry, and the EIN where the register prints one. */
-async function resolveRegistered(ctx: Context, state: string, number: string): Promise<Organization> {
+async function resolveRegistered(ctx: Context, state: string, number: string, name?: string): Promise<Organization> {
   const b = new Builder((ctx.now?.() ?? new Date()).toISOString()), info = registers[state]!, office = info.name + " " + info.office;
-  const [answer, leis] = await Promise.all([readRegister(readContext(ctx), state, { number }), leiFor({ authority: info.authority, number }, ctx.fetch ?? fetch)]);
+  const [answer, leis] = await Promise.all([readRegister(readContext(ctx), state, { number, name }), leiFor({ authority: info.authority, number }, ctx.fetch ?? fetch)]);
   const row = answer.rows[0], lei = leis?.[0] ?? null;
   b.source(office, row?.via ? "by hand only: read from " + row.via : answer.outcome === "ok" ? "ok" : answer.outcome);
   b.source("GLEIF", leis ? "ok" : "unavailable");
@@ -219,7 +175,7 @@ async function resolveRegistered(ctx: Context, state: string, number: string): P
     b.registrations.push({ kind: "legal-entity-identifier", authority: "GLEIF", authorityName: "GLEIF", localId: lei.lei, legalName: lei.legalName, status: lei.registrationStatus, address: lei.address, url: lei.url, evidence: at });
   }
   return {
-    ref: rowRef(row), legalName: row.name, entityType: row.type || null, jurisdictionOfFormation: lei?.jurisdiction ?? null, formed: row.formed || null,
+    ref: rowRef(row), legalName: row.name, entityType: row.type || null, jurisdictionOfFormation: row.formedIn ?? lei?.jurisdiction ?? null, formed: row.formed || null,
     legalStatus: { status: row.status || null, goodStanding: /good standing/i.test(row.status) && !ended.test(row.status) ? true : row.status && ended.test(row.status) ? false : null,
       legallyExists: row.status ? !ended.test(row.status) : null, authority: row.status ? row.via ?? office : null },
     principalAddress: rowPlace(row), registeredAgent: row.agent || null, website: null, people: row.people,
@@ -228,9 +184,9 @@ async function resolveRegistered(ctx: Context, state: string, number: string): P
 }
 
 /** Anchors a reference to its Colorado registration where one can be found, then gathers everything linked to it. */
-export async function resolveOrganization(ctx: Context, ref: string): Promise<Organization> {
+export async function resolveOrganization(ctx: Context, ref: string, name?: string): Promise<Organization> {
   const r = parseRef(ref);
-  if (r.kind === "register") return resolveRegistered(ctx, r.state, r.value);
+  if (r.kind === "register") return resolveRegistered(ctx, r.state, r.value, name);
   const b = new Builder((ctx.now?.() ?? new Date()).toISOString());
   const co = ctx.sources.find((s) => s.state === "CO")!;
   let entity: Stored | null = null;
@@ -271,7 +227,7 @@ export async function resolveOrganization(ctx: Context, ref: string): Promise<Or
     anchorName = sam.matches[0]?.name ?? null;
   }
   // Without a direct Colorado ID, link by name: an exact match on the name without legal suffixes.
-  if (!entity && anchorName) {
+  if (!entity && anchorName && (!nonprofit || nonprofit.state === "CO" || charity) && (!lei?.jurisdiction || lei.jurisdiction === "US-CO")) {
     const key = matchKey(anchorName);
     entity = (await entitiesNamed(ctx, co, anchorName.replace(/^the\s+/i, ""), 10)).rows.find((e) => matchKey(e.name) === key) ?? null;
   }
@@ -339,7 +295,7 @@ export async function resolveOrganization(ctx: Context, ref: string): Promise<Or
   }
 
   // EIN: Colorado charity registrations state it; the IRS lists exempt organizations by name and EIN.
-  if (!charity && key.length >= 3) {
+  if (!charity && key.length >= 3 && (!nonprofit || nonprofit.state === "CO")) {
     try {
       charity = (await charitiesNamed(ctx.query, key, 10)).find((c) => matchKey(c.name) === key) ?? null;
       b.source("Colorado charity registrations", "ok");
@@ -436,18 +392,6 @@ export async function resolveOrganization(ctx: Context, ref: string): Promise<Or
   };
 }
 
-export type Candidate = {
-  ref: string;
-  name: string;
-  status: string | null;
-  entityType: string | null;
-  formed: string | null;
-  address: string | null;
-  ein: string | null;
-  einSource: string | null;
-  source: string;
-};
-
 /** Candidates for a name across every source, each with a reference that organization.resolve accepts. */
 export async function searchOrganizations(ctx: Context, name: string, jurisdiction: string, limit = 10) {
   const state = jurisdiction.replace(/^US-/i, "").toUpperCase();
@@ -537,7 +481,10 @@ export async function searchOrganizations(ctx: Context, name: string, jurisdicti
 
 /** Filing history and trade names: Colorado registrations only. */
 export async function filingHistory(ctx: Context, ref: string) {
-  const org = await resolveOrganization(ctx, ref);
+  return filingsFor(ctx, await resolveOrganization(ctx, ref));
+}
+
+export async function filingsFor(ctx: Context, org: Organization) {
   const sos = org.identifiers.find((i) => i.authority === authorities.CO);
   if (!sos) return { ref: org.ref, legalName: org.legalName, filings: [], tradeNames: [], note: "No Colorado business registration to read filings from." };
   const extras = await entityExtras(ctx.query, sos.value);
@@ -551,11 +498,14 @@ export async function filingHistory(ctx: Context, ref: string) {
 }
 
 export async function officers(ctx: Context, ref: string) {
-  const org = await resolveOrganization(ctx, ref);
+  return officersFor(ctx, await resolveOrganization(ctx, ref));
+}
+
+export async function officersFor(ctx: Context, org: Organization) {
   const people: { name: string; role: string; source: string }[] = [];
   if (org.registeredAgent) people.push({ name: org.registeredAgent, role: "Registered agent", source: org.registrations[0]?.authorityName ?? "Secretary of State" });
   for (const p of org.people ?? []) people.push({ ...p, source: org.registrations[0]!.authorityName });
-  const charity = org.registrations.find((r) => r.kind === "charity");
+  const charity = org.registrations.find((r) => r.authority === authorities.CO_CHARITIES);
   let purpose: string | null = null;
   if (charity) {
     const details = await charityDetails(ctx.query, charity.localId);
