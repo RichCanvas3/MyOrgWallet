@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "tsx --test test/*.test.ts",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "load": "tsx scripts/load.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20260601.0",

@@ -17,7 +17,7 @@ import {
 const ref = {
   type: "string",
   description:
-    "The organization: RA000599:<Colorado entity ID>, ein:<EIN>, lei:<LEI>, US-CO-SOS-CHARITIES:<charity ID> or uei:<UEI>. organization.search returns these.",
+    "The organization: <registration authority>:<registration number> such as RA000599:<Colorado entity ID> or RA000607:<Idaho number>, ein:<EIN>, lei:<LEI>, US-CO-SOS-CHARITIES:<charity ID> or uei:<UEI>. organization.search returns these.",
 };
 const tool = (name: string, description: string, properties: object = {}, required: string[] = []) => ({
   name,
@@ -28,10 +28,10 @@ const tool = (name: string, description: string, properties: object = {}, requir
 const tools = [
   tool(
     "organization.search",
-    "Find a legal organization by name across the Secretary of State (Colorado synced), Colorado charity registrations, IRS tax-exempt organizations (EINs), GLEIF LEIs and, when configured, OpenCorporates, SAM.gov and SEC. Returns candidates with a ref for the other tools.",
+    "Find a legal organization by name across the business register of the state you name (all 50 states; organization.syncStatus says how each is read), Colorado charity registrations, IRS tax-exempt organizations (EINs), GLEIF LEIs and, when configured, OpenCorporates, SAM.gov and SEC. Returns candidates with a ref for the other tools.",
     {
       name: { type: "string", minLength: 2, maxLength: 200 },
-      jurisdiction: { type: "string", default: "US-CO", description: "US-<state>. Colorado is synced today." },
+      jurisdiction: { type: "string", default: "US-CO", description: "US-<state>, any of the 50 states." },
       limit: { type: "integer", minimum: 1, maximum: 50, default: 10 },
     },
     ["name"],
@@ -69,7 +69,7 @@ const tools = [
     "organization.findNonprofits",
     "List IRS tax-exempt organizations in a state by city, by NTEE code (what the organization does, e.g. P for human services, I21 for youth violence prevention) and by words in the name. Returns a name, city, state, EIN and NTEE code for each, and the total that match. Use it to find organizations of a kind in a place; use organization.search to find one by name.",
     {
-      state: { type: "string", default: "CO", description: "Two-letter state. Colorado is synced today." },
+      state: { type: "string", default: "CO", description: "Two-letter state, any of the 50." },
       city: { type: "string", maxLength: 80 },
       ntee: { type: "string", maxLength: 4, description: "An NTEE major group letter or a longer code prefix." },
       keyword: { type: "string", maxLength: 100, description: "Words that must appear in the name." },
@@ -79,11 +79,11 @@ const tools = [
   ),
   tool(
     "organization.readPublicSource",
-    "One exact read of a named public record source by a key the caller already holds. colorado-open-data: rows of a Colorado Secretary of State dataset (business register 4ykn-tg5h, charity disclosures 37wu-kn3g, charitable purpose 7jm9-f28m, reported officers mr4v-jz8u, transaction history casm-dbbj, trade names u7sb-g482) by select, where, order and limit. irs-exempt-organizations: the IRS Business Master File row for an EIN, or for a legal name and mailing city. propublica-nonprofit-explorer: the filing summary for an EIN, any state. nonprofit-search: IRS tax-exempt organizations in any state by name. irs-form-990: what the newest open Form 990 for an EIN says: mission, website, office phone, officers and programs. state-business-register: businesses with this legal name on the Connecticut, New York, Oregon, Pennsylvania or Texas register. Returns the source's URL, when it was read and an outcome (ok, not_found_in_source, ambiguous_match, rate_limited, access_required, source_unavailable, parse_failed).",
+    "One exact read of a named public record source by a key the caller already holds. colorado-open-data: rows of a Colorado Secretary of State dataset (business register 4ykn-tg5h, charity disclosures 37wu-kn3g, charitable purpose 7jm9-f28m, reported officers mr4v-jz8u, transaction history casm-dbbj, trade names u7sb-g482) by select, where, order and limit. irs-exempt-organizations: the IRS Business Master File row for an EIN, or for a legal name and mailing city. propublica-nonprofit-explorer: the filing summary for an EIN, any state. nonprofit-search: IRS tax-exempt organizations in any state by name. irs-form-990: what the newest open Form 990 for an EIN says: mission, website, office phone, officers and programs. state-business-register: the business with this legal name or number on any of the 50 state registers. 13 states are read from the state itself. The others refuse automated searches: their answer comes from the state's charity registry, GLEIF or OpenCorporates (the row's `via`) or is access_required, and `register.searchPage` is where a person can look. Beside the rows, `taxExempt` lists the IRS tax-exempt organizations of that name in the state (all 50 states), and `charities` the state charity registry's entries with their standing to ask for donations (California). Returns the source's URL, when it was read and an outcome (ok, not_found_in_source, ambiguous_match, rate_limited, access_required, source_unavailable, parse_failed).",
     {
       source: { type: "string", enum: PUBLIC_SOURCES },
       state: { type: "string", description: "nonprofit-search (optional) and state-business-register: a two-letter state." },
-      number: { type: "string", description: "state-business-register: the registration number, in place of a name." },
+      number: { type: "string", description: "state-business-register: the registration number, in place of a name or with one. New Jersey needs the name too." },
       dataset: { type: "string", description: "colorado-open-data: the dataset ID." },
       select: { type: "string", description: "colorado-open-data: comma-separated columns." },
       where: { type: "string", description: "colorado-open-data: the SoQL filter." },
@@ -96,7 +96,7 @@ const tools = [
     },
     ["source"],
   ),
-  tool("organization.syncStatus", "How current each synced registry is, and which live sources are configured."),
+  tool("organization.syncStatus", "How current each synced registry is, how each of the 50 state registers is read, and which live sources are configured."),
 ];
 
 type Rpc = { jsonrpc?: string; id?: string | number | null; method?: string; params?: any };
@@ -163,7 +163,7 @@ export async function callTool(ctx: Context, name: string, args: Record<string, 
     case "organization.listRegistrationAuthorities":
       return { authorities: await searchAuthorities(ctx.db, str(args.query, "a code, country or name", 100)) };
     case "organization.readPublicSource":
-      return readPublicSource({ fetch: ctx.fetch, socrataToken: ctx.socrataToken, now: ctx.now }, args);
+      return readPublicSource({ db: ctx.db, fetch: ctx.fetch, socrataToken: ctx.socrataToken, openCorporatesToken: ctx.openCorporatesToken, now: ctx.now }, args);
     case "organization.syncStatus":
       return syncStatus(ctx);
   }

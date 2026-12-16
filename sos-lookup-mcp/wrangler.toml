@@ -14,8 +14,10 @@ database_id = "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a"
 
 # Once a day at 09:00 UTC (2-3 AM in Colorado): the Secretary of State, IRS and GLEIF lists. During the
 # Secretary of State backfill each run writes up to 100,000 rows; afterwards it pulls only that day's changes.
+# At 10:00 UTC: the Alaska and Iowa register files, each once a week. Florida's quarterly file is loaded with
+# `npm run load -- florida`.
 [triggers]
-crons = ["0 9 * * *"]
+crons = ["0 9 * * *", "0 10 * * *"]
 
 [limits]
 cpu_ms = 300000

@@ -1,14 +1,17 @@
-// SOS Lookup MCP: organization identity. Secretary of State registrations (Colorado synced into D1), the IRS exempt
-// organizations list and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
+// SOS Lookup MCP: organization identity. Business registers of all 50 states (states/registers.ts says how each is read;
+// Colorado, Alaska, Iowa and Florida nonprofits are synced into D1), state charity
+// registries (states/charities.ts), the IRS exempt organizations files of all 50 states and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
 import { importAuthorities } from "./authorities";
 import { colorado } from "./colorado";
 import { socrata } from "./colorado-live";
-import { syncNonprofits } from "./irs";
+import { syncAllNonprofits } from "./irs";
 import { mcpResponse } from "./mcp";
 import type { Context } from "./organization";
 import { readSync } from "./store";
+import { files, syncFile } from "./states/files";
+import { registries, syncRegistry } from "./states/charities";
 import { syncSource } from "./sync";
 
 export interface Env {
@@ -49,7 +52,7 @@ export default {
     if (pathname === "/mcp") return mcpResponse(request, context(env));
     if (pathname === "/health") {
       const states = await Promise.all(
-        ["CO", "IRS:CO", "GLEIF:RA"].map(async (s) => {
+        ["CO", "AK", "FL", "IA", "CHARITY:CA", "IRS:CO", "GLEIF:RA"].map(async (s) => {
           const sync = await readSync(env.DB, s);
           return { source: s, phase: sync?.phase ?? "not started", lastRun: sync?.last_run ?? null };
         }),
@@ -59,12 +62,22 @@ export default {
     return new Response("Not found", { status: 404 });
   },
 
-  async scheduled(_event: ScheduledController, env: Env, ctx: ExecutionContext) {
+  async scheduled(event: ScheduledController, env: Env, ctx: ExecutionContext) {
+    // The published files: Alaska's and Iowa's registers and the charity registries once a week each, then the IRS file of
+    // every state that has a new one.
+    if (event.cron !== "0 9 * * *") {
+      const until = Date.now() + 11 * 60_000;
+      ctx.waitUntil((async () => {
+        for (const file of files) await logged("Register file", env.DB, file.state, () => syncFile(env.DB, file));
+        for (const registry of registries) await logged("Charity registry", env.DB, "CHARITY:" + registry.state, () => syncRegistry(env.DB, registry));
+        await logged("IRS sync", env.DB, "IRS:CO", () => syncAllNonprofits(env.DB, until));
+      })());
+      return;
+    }
     const deadline = Date.now() + 8 * 60_000;
     ctx.waitUntil(
       (async () => {
-        // The small, monthly or weekly lists first; then the Secretary of State pages for the rest of the run.
-        await logged("IRS sync", env.DB, "IRS:CO", () => syncNonprofits(env.DB, "CO"));
+        // The small weekly list first; then the Secretary of State pages for the rest of the run.
         await logged("GLEIF authorities", env.DB, "GLEIF:RA", () => importAuthorities(env.DB));
         for (const source of sources(env))
           await logged("SOS sync", env.DB, source.state, () => syncSource(env.DB, source, { maxPages: 20, deadline }));

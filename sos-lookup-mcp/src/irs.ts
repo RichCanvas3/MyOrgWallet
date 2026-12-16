@@ -1,5 +1,6 @@
 // IRS Exempt Organizations Business Master File (irs.gov/pub/irs-soi/eo_<state>.csv): EINs of tax-exempt
-// organizations. Each state's file is small and published monthly, so a sync reloads it whenever it changes.
+// organizations in all 50 states. Each file is published monthly, so a sync reloads it whenever it changes.
+import { csv, text as decoded } from "./states/files";
 import { matchKey } from "./store";
 
 export type Nonprofit = {
@@ -16,84 +17,48 @@ export type Nonprofit = {
   deductibility: string | null;
 };
 
-/** RFC 4180 rows: quoted fields may hold commas, quotes ("") and newlines. */
-export function parseCsv(text: string): string[][] {
-  const rows: string[][] = [];
-  let row: string[] = [], field = "", quoted = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (quoted) {
-      if (c === '"' && text[i + 1] === '"') (field += '"'), i++;
-      else if (c === '"') quoted = false;
-      else field += c;
-    } else if (c === '"') quoted = true;
-    else if (c === ",") row.push(field), (field = "");
-    else if (c === "\n" || c === "\r") {
-      if (c === "\r" && text[i + 1] === "\n") i++;
-      row.push(field), rows.push(row), (row = []), (field = "");
-    } else field += c;
-  }
-  if (field || row.length) row.push(field), rows.push(row);
-  return rows.filter((r) => r.some((f) => f));
-}
-
 const text = (v: string | undefined) => (v && v.trim() ? v.trim() : null);
-
-export function parseNonprofits(csv: string): Nonprofit[] {
-  const [header, ...rows] = parseCsv(csv);
-  const col = (name: string) => header?.indexOf(name) ?? -1;
-  const at = {
-    ein: col("EIN"), name: col("NAME"), street: col("STREET"), city: col("CITY"), state: col("STATE"),
-    zip: col("ZIP"), subsection: col("SUBSECTION"), ruling: col("RULING"), deductibility: col("DEDUCTIBILITY"),
-    ntee: col("NTEE_CD"), dba: col("SORT_NAME"),
-  };
-  if (Object.values(at).some((i) => i < 0)) throw Error("The IRS file's columns changed");
-  const out: Nonprofit[] = [];
-  for (const r of rows) {
-    const ein = r[at.ein]?.trim(), name = text(r[at.name]), state = text(r[at.state]);
-    if (!ein || !/^\d{9}$/.test(ein) || !name || !state) continue;
-    out.push({
-      ein, name, state,
-      dba: text(r[at.dba]), street: text(r[at.street]), city: text(r[at.city]), zip: text(r[at.zip]),
-      subsection: text(r[at.subsection]), ntee: text(r[at.ntee]), ruling: text(r[at.ruling]),
-      deductibility: text(r[at.deductibility]),
-    });
-  }
-  return out;
-}
 
 /** "12-3456789", the way an EIN is written. */
 export const formatEin = (ein: string) => ein.slice(0, 2) + "-" + ein.slice(2);
 
+/** The 50 states. The IRS publishes one file for each. */
+export const IRS_STATES = "AL AK AZ AR CA CO CT DE FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" ");
+export const irsFile = (state: string) => "https://www.irs.gov/pub/irs-soi/eo_" + state.toLowerCase() + ".csv";
+
+/** One row of the file. The street is kept for Colorado only, where the identity tools already use it. */
+export function nonprofit(r: Record<string, string>, street: boolean): Nonprofit | null {
+  const ein = r.EIN?.trim(), name = text(r.NAME), state = text(r.STATE);
+  if (!ein || !/^\d{9}$/.test(ein) || !name || !state) return null;
+  return { ein, name, state, dba: text(r.SORT_NAME), street: street ? text(r.STREET) : null, city: text(r.CITY), zip: street ? text(r.ZIP) : null, subsection: text(r.SUBSECTION), ntee: text(r.NTEE_CD), ruling: text(r.RULING), deductibility: text(r.DEDUCTIBILITY) };
+}
+export const nonprofitColumns = "ein, name, dba, match_key, street, city, state, zip, subsection, ntee, ruling, deductibility, file_modified";
+export const nonprofitValues = (n: Nonprofit, modified: string) =>
+  [n.ein, n.name, n.dba, matchKey(n.name), n.street, n.city, n.state, n.zip, n.subsection, n.ntee, n.ruling, n.deductibility, modified];
+
 /** Reloads the state's IRS file when it has changed since the last load. Returns the rows written. */
 export async function syncNonprofits(db: D1Database, state: string, fetcher: typeof fetch = fetch) {
   const key = "IRS:" + state;
-  const last = await db.prepare("SELECT high_water FROM sync_state WHERE state = ?").bind(key).first<{ high_water: string }>();
-  const res = await fetcher("https://www.irs.gov/pub/irs-soi/eo_" + state.toLowerCase() + ".csv", {
+  const last = await db.prepare("SELECT high_water, rows_written FROM sync_state WHERE state = ?").bind(key).first<{ high_water: string; rows_written: number }>();
+  const res = await fetcher(irsFile(state), {
     headers: last?.high_water ? { "if-modified-since": last.high_water } : {},
-    signal: AbortSignal.timeout(120000),
+    signal: AbortSignal.timeout(300000),
   });
   if (res.status === 304) return 0;
   if (!res.ok) throw Error(`The IRS returned ${res.status} for ${state}`);
   const modified = res.headers.get("last-modified") ?? new Date().toUTCString();
-  if (modified === last?.high_water) return 0;
-  const rows = parseNonprofits(await res.text());
-  if (rows.length < 100) throw Error(`The IRS file for ${state} looks incomplete`);
-  const insert = db.prepare(
-    `INSERT INTO nonprofits (ein, name, dba, match_key, street, city, state, zip, subsection, ntee, ruling,
-      deductibility, file_modified) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (ein) DO UPDATE SET name = excluded.name, dba = excluded.dba, match_key = excluded.match_key,
-      street = excluded.street, city = excluded.city, state = excluded.state, zip = excluded.zip,
-      subsection = excluded.subsection, ntee = excluded.ntee, ruling = excluded.ruling,
-      deductibility = excluded.deductibility, file_modified = excluded.file_modified`,
-  );
-  for (let i = 0; i < rows.length; i += 400)
-    await db.batch(
-      rows.slice(i, i + 400).map((n) =>
-        insert.bind(n.ein, n.name, n.dba, matchKey(n.name), n.street, n.city, n.state, n.zip, n.subsection,
-          n.ntee, n.ruling, n.deductibility, modified),
-      ),
-    );
+  if (modified === last?.high_water) { await res.body?.cancel(); return 0; }
+  const insert = db.prepare(`INSERT OR REPLACE INTO nonprofits (${nonprofitColumns}) VALUES (${nonprofitColumns.split(",").map(() => "?").join(",")})`);
+  let batch: Nonprofit[] = [], rows = 0;
+  const flush = async () => { if (batch.length) await db.batch(batch.map((n) => insert.bind(...nonprofitValues(n, modified)))); rows += batch.length; batch = []; };
+  // Read as it arrives: California's file is 35 MB, too much to hold as rows.
+  for await (const r of csv(decoded(res.body!))) {
+    const n = nonprofit(r, state === "CO");
+    if (n && batch.push(n) >= 1000) await flush();
+  }
+  await flush();
+  // A short file is a failed download. What was held stays, and the next run reads the file again.
+  if (rows < Math.max(100, (last?.rows_written ?? 0) * 0.8)) throw Error(`The IRS file for ${state} looks incomplete`);
   // Organizations the IRS no longer lists for this state leave with the old file.
   await db.prepare("DELETE FROM nonprofits WHERE state = ? AND file_modified <> ?").bind(state, modified).run();
   await db
@@ -102,7 +67,25 @@ export async function syncNonprofits(db: D1Database, state: string, fetcher: typ
        ON CONFLICT (state) DO UPDATE SET high_water = excluded.high_water, rows_written = excluded.rows_written,
        last_run = excluded.last_run, last_error = NULL`,
     )
-    .bind(key, modified, rows.length, new Date().toISOString())
+    .bind(key, modified, rows, new Date().toISOString())
     .run();
-  return rows.length;
+  return rows;
+}
+
+/** Every state, until the deadline. A state whose file has not changed costs one short request. The stalest goes first. */
+export async function syncAllNonprofits(db: D1Database, deadline: number, fetcher: typeof fetch = fetch) {
+  const { results } = await db.prepare("SELECT state, last_run FROM sync_state WHERE state LIKE 'IRS:%'").all<{ state: string; last_run: string | null }>();
+  const ran = new Map(results.map((r) => [r.state, r.last_run ?? ""]));
+  const done: Record<string, number> = {}, failed: string[] = [];
+  for (const state of [...IRS_STATES].sort((a, b) => (ran.get("IRS:" + a) ?? "").localeCompare(ran.get("IRS:" + b) ?? ""))) {
+    if (Date.now() >= deadline) break;
+    try {
+      const n = await syncNonprofits(db, state, fetcher);
+      if (n) done[state] = n;
+    } catch (e) {
+      failed.push(state);
+      await db.prepare("UPDATE sync_state SET last_error = ? WHERE state = ?").bind((e instanceof Error ? e.message : String(e)).slice(0, 300), "IRS:" + state).run();
+    }
+  }
+  return { loaded: done, failed };
 }

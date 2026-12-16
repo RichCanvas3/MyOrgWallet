@@ -4,7 +4,7 @@ import { readPublicSource } from "../src/public-source";
 import { testDb } from "./d1.ts";
 import { colorado, coloradoEntity } from "../src/colorado.ts";
 import { matchKey, nameKey, nonprofitByEin } from "../src/store.ts";
-import { parseNonprofits, syncNonprofits } from "../src/irs.ts";
+import { nonprofit, syncNonprofits } from "../src/irs.ts";
 import type { Context } from "../src/organization.ts";
 import type { Query } from "../src/colorado-live.ts";
 import { pageSize, syncSource } from "../src/sync.ts";
@@ -157,10 +157,10 @@ test("match keys drop what differs between registries", () => {
 });
 
 test("the IRS file is parsed, loaded once per publication, and replaced when it changes", async () => {
-  const rows = parseNonprofits(irsCsv);
-  assert.equal(rows.length, 122);
-  assert.equal(rows[1].name, "CALVARY BIBLE CHURCH, INC.");
-  assert.equal(rows[0].street, "6100 SMITH RD");
+  const row = { EIN: "840000001", NAME: "CALVARY BIBLE CHURCH, INC.", STATE: "CO", CITY: "DENVER", STREET: "6100 SMITH RD", ZIP: "80216" };
+  assert.equal(nonprofit(row, true)!.street, "6100 SMITH RD");
+  assert.equal(nonprofit({ ...row, STATE: "CA" }, false)!.street, null); // elsewhere only the city is kept
+  assert.equal(nonprofit({ ...row, EIN: "84" }, true), null);
   const db = testDb();
   assert.equal(await syncNonprofits(db, "CO", irsFetch), 122);
   assert.equal(await syncNonprofits(db, "CO", irsFetch), 0);
@@ -352,7 +352,7 @@ test("other states: nonprofits by name, a filed Form 990 and state business regi
   assert.equal(pa.rows.length, 1);
   assert.deepEqual(pa.rows[0].people.map((p: any) => p.name + " " + p.role), ["Jo Kush Treasurer", "Jo Arter President"]);
   assert.doesNotMatch(JSON.stringify(pa.rows), /Oak St/);
-  assert.equal((await read({ source: "state-business-register", state: "UT", name: "Lantern & Harbor" })).outcome, "unsupported_record_type");
+  assert.equal((await read({ source: "state-business-register", state: "PR", name: "Lantern & Harbor" })).outcome, "unsupported_record_type");
   assert.equal((await read({ source: "state-business-register", state: "NY", name: "Lantern & Harbor" })).outcome, "source_unavailable");
   await assert.rejects(read({ source: "state-business-register", state: "PA", number: "1' OR '1'='1" }), /registration number/);
 });

@@ -126,7 +126,7 @@ export async function leiFor(
       : new URL("https://api.gleif.org/api/v1/lei-records");
     if (!by.lei) {
       url.searchParams.set("filter[entity.registeredAs]", by.number!);
-      url.searchParams.set("filter[entity.registeredAt.id]", by.authority!);
+      url.searchParams.set("filter[entity.registeredAt]", by.authority!);
     }
     const res = await fetcher(url, { headers: { accept: "application/vnd.api+json" }, signal: AbortSignal.timeout(8000) });
     if (res.status === 404) return [];

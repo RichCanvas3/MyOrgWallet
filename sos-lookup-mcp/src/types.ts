@@ -14,6 +14,10 @@ export type Entity = {
   country: string | null;
   agent: string | null;
   sourceUpdated: string;
+  /** Nine digits, where the register prints it. */
+  ein?: string | null;
+  /** Officers the register names. Never with an address. */
+  people?: { name: string; role: string }[];
 };
 
 type Row = Record<string, string | undefined>;

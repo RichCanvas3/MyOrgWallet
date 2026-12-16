@@ -1,0 +1,90 @@
+// State charity registries published as files. They answer for states whose business register refuses automation, and
+// some print the business register's own number beside the EIN. A registry says whether an organization may ask for
+// donations. It does not say whether the corporation exists, so its status is never given as the register's status.
+import { matchKey, readSync, saveSync } from "../store";
+import { csv, text } from "./files";
+import { day, get, inOrder } from "./read";
+
+export interface Charity { state: string; id: string; name: string; ein: string | null; register: string | null; status: string | null; maySolicit: boolean | null; city: string | null; region: string | null; asOf: string }
+type Row = Record<string, string>;
+interface List { url: string; read: (r: Row, asOf: string) => Charity | null; least: number }
+export interface Registry { state: string; label: string; page: string; lists: List[] }
+
+const t = (v?: string) => v?.replace(/\s+/g, " ").trim() ?? "";
+const digits = (v?: string) => { const d = t(v).replace(/\D/g, ""); return /^\d{9}$/.test(d) && !/^(\d)\1{8}$/.test(d) ? d : null; };
+function charity(state: string, r: Omit<Charity, "state">): Charity | null {
+  const id = r.id || (r.register ? "SOS:" + r.register : r.ein ? "EIN:" + r.ein : "");
+  return id && r.name ? { state, ...r, id, name: inOrder(r.name) } : null;
+}
+
+/** Seven digits, or B and eleven. Numbers that start with 8 or 9 are the Franchise Tax Board's, for trusts and associations. */
+const californiaNumber = (v?: string) => /^(?:[0-7]\d{6}|B\d{11})$/.test(t(v)) ? t(v) : null;
+/** Charities in good standing. The state stopped refreshing this list in August 2026; each row says its own date. */
+export const californiaMay = (r: Row): Charity | null => charity("CA", { id: t(r["State Charity Reg#"]), name: t(r.Name), ein: digits(r.FEIN), register: californiaNumber(r["SOS/FTB#"]), status: t(r["Registry Status"]) || null,
+  maySolicit: true, city: t(r.City) || null, region: t(r.State) || null, asOf: day(t(r["As-of Date"]).replaceAll("/", "-")) });
+/** Charities that may not operate or ask for donations in California. Updated twice a month. */
+export const californiaMayNot = (r: Row, asOf: string): Charity | null => charity("CA", { id: t(r["Registration Number"]), name: t(r["Entity Name"]), ein: digits(r.FEIN), register: californiaNumber(r["SOS Entity Number"]),
+  status: [t(r["Registration Status"]), t(r["Entity Status"])].filter((s) => s && s !== "Listed").join(" · ") || null, maySolicit: false, city: t(r.City) || null, region: t(r.State) || null, asOf });
+
+const CA = "https://oag.ca.gov/sites/all/files/agweb/pdfs/charities/reports/";
+/** Lists are read in order. A later one is newer, and its row replaces an earlier one. */
+export const registries: Registry[] = [
+  { state: "CA", label: "California Attorney General, Registry of Charities", page: "https://ca-rcf.evokeplatform.com/app/publicPortal/verification", lists: [
+    { url: CA + "charities-may-operate.csv", read: californiaMay, least: 120_000 },
+    { url: CA + "charities-may-not-operate.csv", read: californiaMayNot, least: 35_000 },
+  ] },
+];
+export const registryOf = (state: string) => registries.find((r) => r.state === state);
+
+export const columns = "state, charity_id, name, match_key, ein, register_number, status, may_solicit, city, region, as_of, loaded";
+export const values = (c: Charity, loaded: string) => [c.state, c.id, c.name, matchKey(c.name), c.ein, c.register, c.status, c.maySolicit === null ? null : Number(c.maySolicit), c.city, c.region, c.asOf, loaded];
+
+/** Every charity in the registry's lists, once each. A list that arrives short stops the load before anything is written. */
+export async function readRegistry(registry: Registry, fetcher: typeof fetch = fetch) {
+  const all = new Map<string, Charity>();
+  let newest = "";
+  for (const list of registry.lists) {
+    const res = await get({ fetch: fetcher }, list.url, 120_000_000, {}, 120_000);
+    const modified = new Date(res.headers.get("last-modified") ?? Date.now()).toISOString().slice(0, 10);
+    let n = 0;
+    for await (const r of csv(text(res.body!))) {
+      const c = list.read(r, modified);
+      if (!c) continue;
+      n++;
+      c.asOf ||= modified;
+      if (c.asOf > newest) newest = c.asOf;
+      // The same organization can sit in an older list under its number and in a newer one without it.
+      all.set(c.id, c);
+    }
+    if (n < list.least) throw Error(`${registry.state}: only ${n} charities arrived from ${list.url.split("/").pop()}`);
+  }
+  return { rows: [...all.values()], asOf: newest };
+}
+
+const WEEK = 6.5 * 86400_000;
+export async function syncRegistry(db: D1Database, registry: Registry, { fetcher = fetch as typeof fetch, now = () => new Date(), force = false } = {}) {
+  const key = "CHARITY:" + registry.state, last = await readSync(db, key);
+  if (!force && last?.last_run && !last.last_error && now().getTime() - Date.parse(last.last_run) < WEEK) return { state: key, skipped: "current" };
+  const at = now().toISOString(), { rows, asOf } = await readRegistry(registry, fetcher);
+  const insert = db.prepare(`INSERT OR REPLACE INTO charities (${columns}) VALUES (${columns.split(",").map(() => "?").join(",")})`);
+  for (let i = 0; i < rows.length; i += 1000) await db.batch(rows.slice(i, i + 1000).map((c) => insert.bind(...values(c, at))));
+  await db.prepare("DELETE FROM charities WHERE state = ? AND loaded < ?").bind(registry.state, at).run();
+  await saveSync(db, { state: key, phase: "incremental", backfill_started: null, cursor_id: null, high_water: asOf, rows_written: rows.length, last_run: at, last_error: null });
+  return { state: key, rows: rows.length };
+}
+
+export interface CharityRow { registry: string; number: string; name: string; ein: string; registerNumber: string; status: string; maySolicit: boolean | null; city: string; state: string; asOf: string; url: string }
+type Stored = { charity_id: string; name: string; ein: string | null; register_number: string | null; status: string | null; may_solicit: number | null; city: string | null; region: string | null; as_of: string };
+/** The registry's entries with this exact name (legal suffixes aside), this business register number or this EIN. */
+export async function charitiesOf(db: D1Database, state: string, w: { name?: string; number?: string; eins?: string[] }): Promise<CharityRow[]> {
+  const registry = registryOf(state);
+  if (!registry) return [];
+  const where: string[] = [], args: string[] = [];
+  if (w.number) { where.push("(state = ? AND register_number = ?)"); args.push(state, w.number); }
+  else if (w.name) { where.push("(state = ? AND match_key = ?)"); args.push(state, matchKey(w.name)); }
+  for (const ein of w.eins ?? []) { where.push("(state = ? AND ein = ?)"); args.push(state, ein); }
+  if (!where.length) return [];
+  const { results } = await db.prepare(`SELECT * FROM charities WHERE ${where.join(" OR ")} LIMIT 25`).bind(...args).all<Stored>();
+  return results.map((c) => ({ registry: registry.label, number: c.charity_id.includes(":") ? "" : c.charity_id, name: c.name, ein: c.ein ?? "", registerNumber: c.register_number ?? "", status: c.status ?? "",
+    maySolicit: c.may_solicit === null ? null : !!c.may_solicit, city: c.city ?? "", state: c.region ?? "", asOf: c.as_of, url: registry.page }));
+}
