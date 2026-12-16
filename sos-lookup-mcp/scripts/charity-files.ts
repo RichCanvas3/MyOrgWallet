@@ -3,6 +3,8 @@
 import { execFileSync } from "node:child_process";
 import { chmodSync, readFileSync } from "node:fs";
 import sevenZip from "7zip-bin";
+import { irsFile } from "../src/irs";
+import { csv, text } from "../src/states/files";
 import { matchKey } from "../src/store";
 import readXlsx from "read-excel-file/node";
 import { getDocumentProxy } from "unpdf";
@@ -183,6 +185,11 @@ async function kentucky(path: string): Promise<Read> {
 /** "Gaming Organization Current Licensed Report": nonprofits licensed to run charitable gaming. Not the state's full charity list. */
 async function northDakota(path: string): Promise<Read> {
   const pdf = await getDocumentProxy(new Uint8Array(readFileSync(path))), read: Read = { rows: [], skipped: [] };
+  // The street runs straight into the town, so the town is the longest one the IRS list knows that the address ends with.
+  const res = await fetch(irsFile("ND")), towns = new Set<string>();
+  if (!res.ok) throw Error("The IRS returned " + res.status + " for ND, whose towns this file needs.");
+  for await (const r of csv(text(res.body!))) if (r.CITY) towns.add(t(r.CITY).toUpperCase());
+  const longest = [...towns].sort((a, b) => b.length - a.length);
   let asOf = "";
   for (let n = 1; n <= pdf.numPages; n++) {
     const page = await pdf.getPage(n), height = page.getViewport({ scale: 1 }).height;
@@ -194,9 +201,8 @@ async function northDakota(path: string): Promise<Read> {
     const numbers = items.filter((i) => i.across < 90 && /^G\d{4}$/.test(i.text));
     numbers.forEach((g, k) => {
       const until = (numbers[k + 1]?.down ?? Infinity) - 3, column = (from: number, to: number) => items.filter((i) => i.across >= from && i.across < to && i.down > g.down - 3 && i.down < until).map((i) => i.text);
-      const name = t(column(95, 350).join(" ")), town = column(350, 545).map((l) => /^([A-Z .'-]+), ?ND\b/.exec(l)?.[1]).find(Boolean);
+      const name = t(column(95, 350).join(" ")), address = " " + t(column(350, 545).join(" ").split(/, ?ND\b/)[0]).toUpperCase(), town = longest.find((c) => address.endsWith(" " + c));
       if (!name) { read.skipped.push(`page ${n}: ${g.text}`); return; }
-      // The street and town often share a line. Then the town is left out, since where it starts is a guess.
       read.rows.push({ state: "ND", id: g.text, name, ein: null, register: null, status: "Licensed for charitable gaming", maySolicit: null, city: town ?? null, region: "ND", asOf });
     });
     page.cleanup();
