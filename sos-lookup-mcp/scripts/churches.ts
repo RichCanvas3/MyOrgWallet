@@ -104,6 +104,20 @@ export function build(x: Exported, held: Held, at: string) {
     if (twin) Object.assign(twin, join(twin, ch)); else for (const k of keys.length ? keys : ["x" + ch.ids[0]]) pool.set(k, [...pool.get(k) ?? [], ch]);
   }
   churches = [...new Set([...pool.values()].flat())];
+  // ── The same name in the same town again, now without "of <town>": one telephone, one website, or one record that gives no address and
+  // nothing that disagrees. Locations of one organization stay apart, and so do names many congregations in a town share.
+  const together = new Map<string, Set<string>>(); for (const g of x.organizations) if (g.campusCandidateIds.length > 1) for (const i of g.campusCandidateIds) together.set(i, new Set(g.campusCandidateIds));
+  const base = (n: string, city: string) => { const w = " " + matchKey(n.replace(/['’]/g, "")).replace(/\bSAINTS?\b/g, "ST") + " ", t = nameKey(city); return w.replace(new RegExp(` (?:(?:OF|IN|AT) )?${t}(?: (?:CO|COLORADO))? $`), " ").replace(/ (?:THE|OF|IN|AT|A|AND) (?:(?:THE|OF|IN|AT|A|AND) )*/g, " ").trim(); };
+  const call = (c: Church) => new Set(c.c.map((k) => (k.phone ?? "").replace(/\D/g, "").replace(/^1(?=\d{10}$)/, "").slice(0, 10)).filter((v) => v.length === 10)), size = (c: Church) => rows(c.c).length, named = new Map<string, Church[]>();
+  for (const ch of [...churches].sort((a, b) => size(b) - size(a))) {
+    const k = ch.city && base(ch.name, ch.city); if (!k || /LATTER DAY|JEHOVAH|^CHURCH CHRIST$|^(?:SEVENTH DAY ADVENTIST )?CHURCH$/.test(k)) continue;
+    const at = k + "|" + ch.city, twin = (named.get(at) ?? []).find((o) => {
+      if (tongueOf(o.name) !== tongueOf(ch.name) || o.ids.some((i) => ch.ids.some((j) => together.get(i)?.has(j)))) return false;
+      const a = call(o), b = call(ch), d = domainOf(o.website), e = domainOf(ch.website), far = !!door(o.street) && !!door(ch.street) && door(o.street) !== door(ch.street);
+      return [...a].some((v) => b.has(v)) || (!!d && d === e) || (!far && ((!(d && e) && !(a.size && b.size)) || (size(o) >= 5 && size(ch) <= 2)));
+    });
+    if (twin) { Object.assign(twin, join(twin, ch)); churches = churches.filter((c) => c !== ch); } else named.set(at, [...named.get(at) ?? [], ch]);
+  }
   const byId = new Map(churches.flatMap((ch) => ch.ids.map((i) => [i, ch] as const)));
   // ── One organization with several locations, or only one website between them.
   const parents: { key: string; name: string; website: string; sites: Church[] }[] = [], sharing: Church[][] = [], networks = new Map<Church, string>();

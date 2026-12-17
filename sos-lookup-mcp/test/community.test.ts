@@ -118,3 +118,8 @@ test("the directory narrows by tradition, town, language and whether anyone is o
   assert.deepEqual([page.profiles.map((p) => p.id), page.traditions.map((t) => ({ ...t }))], [[erie], [{ id: "tradition:baptist", name: "Baptist", n: 1 }]]);
   assert.equal((await profilesPage(db, { people: "yes" })).total, 0);
 });
+test("one church under two spellings of its name and town is one record, and two with nothing in common stay two", () => {
+  const none = { website: undefined }, src = ["a", "b", "c", "d"].map((n) => ({ id: "s" + n, dataset: "irs-list", rawName: "x", observedAt: "2026-12-17" }));
+  const { profiles } = build(alone([church("a", "Revelation Church", "La Junta", { ...none, address: "1004 Adams Ave, La Junta, CO" }), church("b", "Revelation Church of La Junta", "La Junta", none), church("c", "Christ Lutheran Church", "Denver", { website: "https://one.example.org", address: "2695 S Franklin St, Denver, CO" }), church("d", "Christ Lutheran Church", "Denver", { website: "https://two.example.org", address: "3460 N Humboldt St, Denver, CO" })], src), { nonprofits: [], places: [], websites: [] }, "2026-12-17T00:00:00.000Z");
+  assert.deepEqual(profiles.map((p) => p.fields.name).sort(), ["Christ Lutheran Church", "Christ Lutheran Church", "Revelation Church"]);
+});

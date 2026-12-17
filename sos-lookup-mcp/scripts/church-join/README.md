@@ -14,3 +14,5 @@ What is kept, and what is not:
 - People: a name, the title printed beside it and the page. No photo, email or telephone number is taken in bulk.
 - Languages are the organization's own words on its own pages. Race is never guessed. Census figures describe the town.
 - OpenStreetMap data needs the credit "© OpenStreetMap contributors", which the page shows as the source name.
+
+Last step, before `npm run load -- churches`: `python3 -I wrong-sites.py <joined file> <Census gazetteer>` takes off websites that belong to a First Church in another town.
