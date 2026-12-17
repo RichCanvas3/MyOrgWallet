@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { build, namesIn, streetOf, tidy, type Exported, type Held } from "../scripts/churches";
+import { denominationOf, faithOf } from "../scripts/denominations";
 import { structure } from "../src/community";
 import { listColumns, openListing, profilesPage, published } from "../src/profiles";
 import { areaOf, chartOf, relationLabel } from "../src/profile/community";
@@ -20,6 +21,14 @@ test("a title says which part of the chart somebody is in, and a plain Director 
   const chart = chartOf([{ id: "1", key: "pa", name: "B", role: "Elder", board: false, confirmed: false }, { id: "2", key: "pb", name: "A", role: "Lead Pastor", board: false, confirmed: false }]);
   assert.deepEqual(chart.map((c) => [c.label, c.people.length]), [["Senior leadership", 1], ["Elders and board", 1]]);
   assert.deepEqual([relationLabel("site-of"), relationLabel("site-of", true)], ["Location of", "Location"]);
+});
+
+test("a tradition is what the sources say, not a likeness of words", () => {
+  const of = (name: string, ...words: string[]) => denominationOf(words.map((w) => ({ words: w, weight: 2 })), name)?.id;
+  assert.deepEqual([of("Waves of Mercy Church", "Pentecostal"), of("Payne Chapel AME Church", "Methodist"), of("Trinity Anglican Church", "Anglican"), of("St. Catherine Greek Orthodox Church", "Orthodox"), of("All Saints", "Episcopal Church")],
+    ["pentecostal", "african-methodist-episcopal", "episcopal", "greek-orthodox", "episcopal-church"]);
+  assert.deepEqual([of("First Church", "Baptist"), of("First Church", "Baptist", "Southern Baptist Convention"), of("Echo Church", "Protestant", "Unknown"), of("Unity Church", "Independent"), of("Hope", "Assemblies of God (Pentecostal)")], ["baptist", "southern-baptist", undefined, "non-denominational", "assemblies-of-god"]);
+  assert.equal(faithOf("southern-baptist"), "baptist");
 });
 
 const church = (id: string, preferredName: string, city: string, more: object = {}) => ({ crowdChurchId: id, demoId: id, preferredName, competingNames: [preferredName], city, sourceRecordIds: ["s" + id], socials: [], verificationState: "observed", places: [], website: "https://grace.example.org", ...more });

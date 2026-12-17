@@ -7,6 +7,7 @@
 import { createHash } from "node:crypto";
 import { domainOf } from "../src/domains";
 import { traditionOf } from "../src/classify";
+import { bodyNamed, denominationOf, faithOf } from "./denominations";
 import { areaOf, type Community, type Relation, type SourceRow } from "../src/profile/community";
 import { organizationSiteUrl } from "../src/profile/organization-sites";
 import { personKey } from "../src/profile/person-record";
@@ -69,7 +70,7 @@ const link = (u?: string) => {
   return domainOf(t) && t.length <= 200 && !/[\s<>"]/.test(t) ? t.replace(/[?#].*$/, "") : "";
 };
 const networkNames: Record<string, string> = { "Converge Rock Mountain": "Converge Rocky Mountain", "Colorado council of churches": "Colorado Council of Churches", "U.S. Conferene of Mennonite Brethren Churches": "U.S. Conference of Mennonite Brethren Churches", "Archdioces of Denver": "Archdiocese of Denver", "the church of jesus christ of latter-day saints": "The Church of Jesus Christ of Latter-day Saints", "Jehovahs Witnesses": "Jehovah’s Witnesses", "The Calvary": "Calvary Chapel", "Disciples of Christ": "Christian Church (Disciples of Christ)" };
-const denominations: Record<string, string> = { "southern-baptist": "Southern Baptist Convention", "american-baptist": "American Baptist Churches USA", "united-methodist": "United Methodist Church", pcusa: "Presbyterian Church (USA)", pca: "Presbyterian Church in America", elca: "Evangelical Lutheran Church in America", lcms: "Lutheran Church—Missouri Synod", "roman-catholic": "Roman Catholic Church", episcopal: "Episcopal Church", "assemblies-of-god": "Assemblies of God", foursquare: "Foursquare Church", "calvary-chapel": "Calvary Chapel", "evangelical-free": "Evangelical Free Church of America", "christian-reformed": "Christian Reformed Church", nazarene: "Church of the Nazarene", orthodox: "Orthodox Church in America", "non-denominational": "Non-denominational or independent" };
+const weight: Record<string, number> = { "web-enrichment": 4, "web-social-crawl": 3, "denomination-directory": 3, "commercial-list": 3, "global-church-api": 2 };
 const slug = (s: string) => nameKey(s).toLowerCase().replace(/ /g, "-").slice(0, 60);
 const clip = (s: string | undefined, n: number) => { const t = (s ?? "").replace(/[\u0000-\u0009\u000b-\u001f\u007f]/g, " ").replace(/[ \t]+/g, " ").trim(); return t.length <= n ? t : t.slice(0, n - 1).replace(/\s+\S*$/, "") + "…"; };
 
@@ -152,7 +153,6 @@ export function build(x: Exported, held: Held, at: string) {
     const community = { ...emptyCommunity(), support: "corroborated" as const, sources: [{ publisher: "Grouped from its locations, which share a website or a name", name: p.name, observedAt: at.slice(0, 10), count: p.sites.length }] };
     out.push({ ...s, community, relations: [], fields: { name: p.name, city: town(legal?.city) || (new Set(p.sites.map((q) => q.city)).size === 1 ? home.city : ""), state: "CO", website: p.website ? new URL(p.website).origin : "", ein: s.ein, mission: clip(p.sites.flatMap((q) => q.c).map((c) => c.missionStatement).find(Boolean), 1200), source: "Colorado church directory", evidence: [] } });
   }
-  const denom = new Map(x.networks);
   for (const ch of churches) {
     const s = settle(ch, null, ch.ids[0]!), all = rows(ch.c), hidden = guarded(ch.name), best = <K extends keyof Candidate>(k: K) => ch.c.map((c) => c[k]).find((v) => v && (!Array.isArray(v) || v.length)) as Candidate[K] | undefined;
     profileOf.set(ch, s.id);
@@ -164,12 +164,10 @@ export function build(x: Exported, held: Held, at: string) {
     }
     const relations: Relation[] = [], relate = (r: Relation) => { if (r.target !== s.id && !relations.some((o) => o.kind === r.kind && o.target === r.target)) relations.push(r); };
     if (ch.parent) relate({ kind: "site-of", target: parentId.get(ch.parent)!, name: parents.find((p) => p.key === ch.parent)!.name, source: "Its locations share a website or a name" });
-    const tradition = ch.c.map((c) => c.denominationUri?.split(/[/#]/).at(-1)).find(Boolean);
-    if (tradition) relate({ kind: "tradition", target: "tradition:" + tradition, name: denominations[tradition] ?? tradition, source: publishers[all.find((r) => r.rawDenomination)?.dataset ?? ""] });
-    for (const n of new Set([...ch.c.flatMap((c) => c.networks ?? []), ...(networks.has(ch) ? [networks.get(ch)!] : [])])) {
-      const plain = n.replace(/ \(network\)$/, ""), name = networkNames[plain] ?? tidy(plain), d = denom.get(plain) ?? Object.keys(denominations).find((k) => denominations[k] === name || denominations[k] === name + " Church");
-      if (d && d !== "non-denominational") relate({ kind: "tradition", target: "tradition:" + d, name: denominations[d] ?? name }); else relate({ kind: "network-member", target: "network:" + slug(name), name });
-    }
+    const belongs = [...new Set([...ch.c.flatMap((c) => c.networks ?? []), ...(networks.has(ch) ? [networks.get(ch)!] : [])])].map((n) => { const plain = n.replace(/ \(network\)$/, ""); return networkNames[plain] ?? tidy(plain); });
+    const tradition = denominationOf([...all.flatMap((r) => r.rawDenomination ? [{ words: r.rawDenomination, weight: weight[r.dataset] ?? 1, source: publishers[r.dataset] }] : []), ...belongs.filter(bodyNamed).map((words) => ({ words, weight: 4 }))], ch.name);
+    if (tradition) relate({ kind: "tradition", target: "tradition:" + tradition.id, name: tradition.label, ...(tradition.source && { source: tradition.source }) });
+    for (const name of belongs) if (!bodyNamed(name)) relate({ kind: "network-member", target: "network:" + slug(name), name });
     for (const p of best("partners") ?? []) relate({ kind: "partner", target: "named:" + slug(p), name: tidy(p) });
     for (const r of all) if (r.rawParentOrg && r.rawParentOrg.length <= 80 && !/[;/]/.test(r.rawParentOrg) && !ch.parent && matchKey(r.rawParentOrg) !== matchKey(ch.name)) {
       const up = parents.find((p) => matchKey(p.name) === matchKey(r.rawParentOrg!));
@@ -189,7 +187,7 @@ export function build(x: Exported, held: Held, at: string) {
       ...(live && { working: { level: live.status === "likely_active" ? "likely" : live.status === "likely_inactive" ? "unlikely" : "unclear", reasons: live.reasons.slice(0, 5).map((r) => clip(r, 200)) } }),
       sources: [...listed.values()].slice(0, 20), ...(ch.c.some((c) => c.places.length) && { mapIds: [...new Set(ch.c.flatMap((c) => c.places))].slice(0, 4) }),
     };
-    const faith = traditionOf(ch.name) ?? ({ "southern-baptist": "baptist", "american-baptist": "baptist", "united-methodist": "methodist", pcusa: "presbyterian", pca: "presbyterian", elca: "lutheran", lcms: "lutheran", "roman-catholic": "catholic", episcopal: "episcopal", "assemblies-of-god": "pentecostal", foursquare: "pentecostal", nazarene: "nazarene", orthodox: "orthodox", "christian-reformed": "reformed" } as Record<string, string>)[tradition ?? ""] ?? (tradition ? "christian" : null);
+    const faith = tradition ? faithOf(tradition.id) : traditionOf(ch.name);
     out.push({ ...s, ...(s.place && { place: { ...s.place, city: hidden ? "" : ch.city, faith } }), community, relations, fields: { name: ch.name.slice(0, 200), city: hidden ? "" : ch.city, state: "CO", ...(!hidden && ch.street && { street: ch.street }), ...(!hidden && ch.zip && { postalCode: ch.zip }), website: ch.website, ein: s.ein, mission: clip(best("missionStatement"), 1200), sites, source: "Colorado church directory", evidence } });
   }
   for (const group of sharing) for (const a of group) for (const b of group) if (a !== b && !(a.parent && a.parent === b.parent)) { const r = out.find((o) => o.id === profileOf.get(a))!; if (r.relations.filter((v) => v.kind === "shares-website").length < 8) r.relations.push({ kind: "shares-website", target: profileOf.get(b)!, name: b.name }); }
