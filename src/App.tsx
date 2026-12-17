@@ -105,6 +105,19 @@ function Navigation() {
     </AppBar>
   );
 }
+/** Where anyone the workspace does not let in yet lands after connecting. They are already signed out. */
+function ComingSoon() {
+  return (
+    <Box component="main" sx={{ maxWidth: 560, mx: "auto", my: { xs: 5, sm: 10 }, px: 2, textAlign: "center" }}>
+      <Typography variant="overline" color="primary" fontWeight={700}>MyOrgWallet</Typography>
+      <Typography variant="h3" component="h1" fontWeight={700} gutterBottom>Coming soon</Typography>
+      <Typography color="text.secondary" sx={{ mb: 3 }}>
+        Thank you for connecting. MyOrgWallet isn’t open yet. We’re letting people in a few at a time, and you’ll be able to sign in once it opens.
+      </Typography>
+      <Button component={Link} to="/aboutus" variant="outlined">About MyOrgWallet</Button>
+    </Box>
+  );
+}
 type View = "home" | "welcome" | "chat" | "wallet" | "records" | "workspace" | "admin" | "claim";
 function WalletRoute({ page }: { page: View }) {
   const { account, adminAccess, busy, refresh } = useFaithnetSession();
@@ -197,6 +210,7 @@ export default function App() {
             path="/organizations"
             element={<Navigate to="/wallet" replace />}
           />
+          <Route path="/coming-soon" element={<ComingSoon />} />
           <Route path="/readme" element={<ReadmeViewer />} />
           <Route path="/aboutus" element={<AboutUs />} />
           <Route path="*" element={<Navigate to="/chat/" replace />} />

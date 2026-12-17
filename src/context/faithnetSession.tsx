@@ -104,6 +104,20 @@ function message(err: unknown) {
   return err instanceof Error ? err.message : 'Could not reach FaithNet Connect.';
 }
 
+/** MyOrgWallet is coming soon: the workspace lets in only the accounts it names. Anyone else is signed out and sees the coming-soon page. */
+async function turnedAway(): Promise<boolean> {
+  if (!currentSession()) return false;
+  try {
+    await callSkill('myorgwallet.access');
+    return false;
+  } catch (err) {
+    if (!(err instanceof AgentError && err.status === 403)) return false;
+    clearSession();
+    window.location.replace('/coming-soon');
+    return true;
+  }
+}
+
 async function restore(): Promise<{ account: Account | null; error?: string }> {
   if (window.location.pathname === '/records') captureWalletReturn();
   const params = new URLSearchParams(window.location.search);
@@ -121,6 +135,7 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
     window.history.replaceState({}, '', '/');
     try {
       const result = await completeConnect(params);
+      if (await turnedAway()) return { account: null };
       if (result.preferredOrg) {
         const session = currentSession();
         if (session) saveSession({ ...session, preferredOrg: result.preferredOrg });
@@ -139,6 +154,7 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
       return { account: await loadAccount(), error: message(err) };
     }
   }
+  if (window.location.pathname !== '/coming-soon' && (await turnedAway())) return { account: null };
   const account = await loadAccount();
   if (window.location.pathname === '/workspace') {
     const error = sessionStorage.getItem('mow.workspace-error');

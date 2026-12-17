@@ -11,7 +11,7 @@ const skill = "myorgwallet.admin.organizations";
 test("A2A checks the signed MyOrgWallet session and current stewardship before every admin action", async (t) => {
   const { privateKey, publicKey } = await generateKeyPair("ES256");
   const key = { ...await exportJWK(publicKey), kid: "test", alg: "ES256" };
-  const token = (aud: string) => new SignJWT({})
+  const token = (aud: string) => new SignJWT({ name: "steward.me" })
     .setProtectedHeader({ alg: "ES256", kid: "test", typ: "JWT" })
     .setIssuer(home).setSubject("eip155:34348:" + who.address).setAudience(aud)
     .setExpirationTime("1h").sign(privateKey);
@@ -26,6 +26,7 @@ test("A2A checks the signed MyOrgWallet session and current stewardship before e
   });
   const calls: unknown[] = [];
   const env = {
+    EARLY_ACCESS: "steward.me",
     SOS_DIRECTORY: {
       async browse(query: object) { calls.push(query); return { candidates: [], next: null }; },
       async filters(query: object) { calls.push(["filters", query]); return { total: 0, groups: [], sources: {}, states: {} }; },

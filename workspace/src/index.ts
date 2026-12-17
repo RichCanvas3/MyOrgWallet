@@ -54,6 +54,8 @@ import { nextStep, onboardingInput } from "./onboarding";
 
 interface Env extends AuthorityEnv, SigningEnv, IssuerEnv, AdminEnv {
   GRANTS: Kv;
+  /** Home account names that may use the site while it is coming soon (comma separated). A secret, so a deploy keeps it. */
+  EARLY_ACCESS?: string;
   MCP: { fetch(req: Request): Promise<Response> };
   SKILLS: { fetch(req: Request): Promise<Response> };
   SOS_LOOKUP: Fetcher;
@@ -91,6 +93,11 @@ const skillsOrigins = new Set([
   "http://localhost:5190",
 ]);
 const app = new Hono<{ Bindings: Env }>();
+/** Who may use the site before it opens: Home account names, comma separated, in the EARLY_ACCESS setting. None set lets nobody in. */
+export const earlyAccess = (env: { EARLY_ACCESS?: string }, names: string[]) => {
+  const allowed = (env.EARLY_ACCESS ?? "").split(",").map((n) => n.trim().toLowerCase()).filter(Boolean);
+  return names.some((n) => allowed.includes(n));
+};
 const session = (r: Request, auds = "myorgwallet") =>
   verifyRequest(r, { HOME_URL: home, SESSION_AUDS: auds });
 const workspaceName = domain.charterLabel + ".workspace";
@@ -609,6 +616,8 @@ const walletSkills: Record<
   // `keep` lets work already begun finish after the answer is sent.
   (env: Env, who: Who, input: Record<string, unknown>, keep: (work: Promise<unknown>) => void) => Promise<object>
 > = {
+  // Answers only for someone the coming-soon gate lets in: the site asks this right after Home sign-in.
+  "myorgwallet.access": async () => ({ open: true }),
   "myorgwallet.account.organizations": async (env, who) => ({
     organizations: await listOrganizations(who.token, who.address),
   }),
@@ -696,6 +705,9 @@ app.post("/a2a", async (c) => {
       c.req.raw,
       typeof skill === "string" && partnerSkills.has(skill) ? "myorgwallet,saltexchange" : "myorgwallet",
     );
+    // Coming soon: only the accounts named in EARLY_ACCESS come in. A partner app's registry lookups are not the site.
+    if (!(typeof skill === "string" && partnerSkills.has(skill)) && !earlyAccess(c.env, who.names))
+      throw new Failure(403, "MyOrgWallet is coming soon.");
     const walletSkill =
       msg?.role === "ROLE_USER" && msg.parts?.length === 1 && typeof skill === "string"
         ? walletSkills[skill]

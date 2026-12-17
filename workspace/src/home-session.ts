@@ -42,6 +42,8 @@ export async function verifyRequest(
       token,
       expiresAt: payload.exp!,
       account: { address, label: label?.trim() ?? null },
+      /** The account names Home signed: who may come in while the site is coming soon. */
+      names: [payload.name, payload.agent_name].filter((n): n is string => typeof n === 'string').map((n) => n.trim().toLowerCase()),
     };
   } catch {
     throw new AuthError('The Home sign-in could not be verified.');
