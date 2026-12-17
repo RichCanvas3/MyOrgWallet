@@ -1,5 +1,8 @@
 // SOS Lookup MCP over Streamable HTTP (JSON responses): organization identity tools over Secretary of State, IRS, GLEIF and
 // federal registries. Every tool is read-only; syncing runs only on the Worker's schedule.
+import { PHASES, published, publishedPage } from "./profiles";
+import type { ProfileQuery, PublishedProfile } from "./profile/directory";
+import { Refusal } from "./profile/fields";
 import { searchAuthorities } from "./authorities";
 import { findNonprofits } from "./store";
 import { PUBLIC_SOURCES, readPublicSource } from "./public-source";
@@ -96,6 +99,20 @@ const tools = [
     },
     ["source"],
   ),
+  tool(
+    "organization.getProfile",
+    "The MyOrgWallet directory's own profile of an organization: what it does, its phase and topics, website, place, identifiers and the source of each. Its directory ID stays the same, so a system that copies it can keep the ID and ask again. People are not in this answer.",
+    { ref: { type: "string", description: "A directory ID such as ein-123456789, or an EIN." } }, ["ref"],
+  ),
+  tool(
+    "organization.listProfiles",
+    "Organizations that have a directory profile, 50 at a time, by phase, topic, state, list or part of the name. With `since`, the ones changed after that time, oldest change first, so a copy can be kept current. Give `next` back as `cursor` for the next page.",
+    {
+      name: { type: "string" }, state: { type: "string", description: "Two letters, such as CO." },
+      phase: { type: "string", enum: PHASES }, topic: { type: "string", description: "Such as foster care." },
+      collection: { type: "string", description: "A list the directory loaded." }, since: { type: "string", description: "A date or time, such as 2026-12-17." }, cursor: { type: "string" },
+    },
+  ),
   tool("organization.syncStatus", "How current each synced registry is, how each of the 50 state registers is read, and which live sources are configured."),
 ];
 
@@ -164,11 +181,24 @@ export async function callTool(ctx: Context, name: string, args: Record<string, 
       return { authorities: await searchAuthorities(ctx.db, str(args.query, "a code, country or name", 100)) };
     case "organization.readPublicSource":
       return readPublicSource({ db: ctx.db, fetch: ctx.fetch, socrataToken: ctx.socrataToken, openCorporatesToken: ctx.openCorporatesToken, now: ctx.now }, args);
+    case "organization.getProfile": {
+      const p = await published(ctx.db, str(args.ref, "a directory ID or an EIN")).catch(asRefError);
+      if (!p) throw new RefError("The directory has no profile of this organization yet.");
+      return unnamed(p);
+    }
+    case "organization.listProfiles": {
+      const { name, state, phase, topic, collection, since, cursor } = args as ProfileQuery, page = await publishedPage(ctx.db, { name, state, phase, topic, collection, since, cursor }).catch(asRefError);
+      return { ...page, profiles: page.profiles.map(unnamed) };
+    }
     case "organization.syncStatus":
       return syncStatus(ctx);
   }
   throw new RefError("Unknown tool " + name + ".");
 }
+
+/** This endpoint answers anyone, so nobody's name is in it. A system with its own agreement reads names and IDs over DirectoryFeed (index.ts). */
+const unnamed = ({ people: _people, ...profile }: PublishedProfile) => profile;
+const asRefError = (e: unknown): never => { throw e instanceof Refusal ? new RefError(e.message) : e; };
 
 export async function mcpResponse(request: Request, ctx: Context) {
   if (request.method !== "POST")

@@ -236,7 +236,7 @@ test("speaks MCP: initialize, tools/list, notifications and unknown methods", as
     "organization.search", "organization.resolve", "organization.getRegistrations", "organization.getIdentifiers",
     "organization.verifyLegalStatus", "organization.getFilingHistory", "organization.getOfficers",
     "organization.getEvidence", "organization.verifyRepresentative", "organization.listRegistrationAuthorities",
-    "organization.findNonprofits", "organization.readPublicSource", "organization.syncStatus",
+    "organization.findNonprofits", "organization.readPublicSource", "organization.getProfile", "organization.listProfiles", "organization.syncStatus",
   ]);
   assert.equal((await post({ jsonrpc: "2.0", method: "notifications/initialized" })).status, 202);
   const bad = (await (await post({ jsonrpc: "2.0", id: 3, method: "resources/list" })).json()) as any;

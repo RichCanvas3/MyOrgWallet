@@ -21,6 +21,10 @@ import { files, syncFile } from "./states/files";
 import { stateLists, syncStateList } from "./states/nonprofits";
 import { registries, syncRegistry } from "./states/charities";
 import { syncSource } from "./sync";
+import { people } from "./people";
+import type { PeopleQuery, ProfileQuery, ProfileStore, Steward } from "./profile/directory";
+import * as profiles from "./profiles";
+import { Refusal } from "./profile/fields";
 
 export interface Env {
   /** Every list but the business registers (src/shards.ts). */
@@ -48,7 +52,7 @@ const context = (env: Env): Context => ({
 });
 
 // Named RPC entry point for the MyOrgWallet workspace. Never mounted on public /mcp.
-export class OrganizationDirectory extends WorkerEntrypoint<Env> {
+export class OrganizationDirectory extends WorkerEntrypoint<Env> implements ProfileStore {
   async browse(query: DirectoryQuery) {
     return browse(open(this.env), query).catch(directoryError);
   }
@@ -75,6 +79,33 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> {
   async remove(id: string) {
     return removeOrganization(open(this.env), id);
   }
+  // The profiles and people MyOrgWallet keeps. The workspace has checked that `by` is a steward.
+  async profiles(query: ProfileQuery) { return kept(profiles.profilesPage(this.env.LISTS, query)); }
+  async people(query: PeopleQuery) { return kept(people(this.env.LISTS, query)); }
+  async openListing(key: string, by: Steward) { return kept(profiles.openListing(open(this.env), key, by)); }
+  async readProfile(id: string) { return kept(profiles.readProfile(this.env.LISTS, id)); }
+  async personIds(id: string) { return kept(profiles.personIds(this.env.LISTS, id)); }
+  async recordProfile(args: Record<string, unknown>, by: Steward) { return kept(profiles.recordProfile(this.env.LISTS, args, by)); }
+  async markProfile(args: Record<string, unknown>, by: Steward) { return kept(profiles.markProfile(this.env.LISTS, args, by)); }
+  async researchSeed(args: Record<string, unknown>) { return kept(profiles.profileResearchSeed(this.env.LISTS, args)); }
+  async keepResearch(args: Record<string, unknown>, result: unknown, by: Steward) { return kept(profiles.keepResearch(this.env.LISTS, args, result, by)); }
+  async readDiscussion(by: Steward, id: string, person?: string) { return kept(profiles.readDiscussion(this.env.LISTS, by, id, person)); }
+  async keepDiscussion(by: Steward, id: string, requestId: string, entries: unknown, person?: string) { return kept(profiles.keepDiscussion(this.env.LISTS, by, id, requestId, entries, person)); }
+  async readImage(id: string, about: string) { return kept(profiles.readImage(this.env.LISTS, id, about)); }
+  async keepImage(by: Steward, id: string, about: string, image: unknown) { return kept(profiles.keepImage(this.env.LISTS, by, id, about, image)); }
+  async readPhotos(refs: unknown) { return kept(profiles.readPhotos(this.env.LISTS, refs)); }
+  async photographed(id: string) { return kept(profiles.photographed(this.env.LISTS, id)); }
+}
+/** What another system's own directory may copy, over a service binding the operator set up: each organization's public details and
+ *  directory ID, and the directory ID and name of each person there. No email, phone, LinkedIn, photo, note or street leaves here. */
+export class DirectoryFeed extends WorkerEntrypoint<Env> {
+  async profile(ref: string) { return kept(profiles.published(this.env.LISTS, ref)); }
+  async page(query: ProfileQuery) { return kept(profiles.publishedPage(this.env.LISTS, query)); }
+}
+/** A refusal crosses the binding as data: an error thrown there loses its status. As text, so the binding has one simple type. */
+async function kept(work: Promise<unknown>): Promise<string> {
+  try { return JSON.stringify({ value: await work }); }
+  catch (e) { if (e instanceof Refusal) return JSON.stringify({ error: e.message, status: e.status }); throw e; }
 }
 function directoryError(error: unknown) {
   if (error instanceof RefError) return { error: error.message };

@@ -45,6 +45,7 @@ import {
 } from "./wallet-skills";
 import { organizationDetails, resolveOrganization, searchOrganizations, type Fetcher } from "./sos-lookup";
 import { adminOrganizations, adminStatus, type AdminEnv } from "./admin";
+import { directoryAssistant, type DirectoryEnv } from "./directory-assistant";
 import { vetOrganization } from "./vet";
 import { registrationDraft } from "./registration";
 import { challenge, checkDomain, normalizeDomain } from "./domain";
@@ -55,6 +56,8 @@ interface Env extends AuthorityEnv, SigningEnv, IssuerEnv, AdminEnv {
   MCP: { fetch(req: Request): Promise<Response> };
   SKILLS: { fetch(req: Request): Promise<Response> };
   SOS_LOOKUP: Fetcher;
+  /** The profiles and people beside the directory's own listings. */
+  SOS_DIRECTORY: AdminEnv["SOS_DIRECTORY"] & DirectoryEnv["SOS_DIRECTORY"];
   AI: Ai;
 }
 // The MyOrgWallet web app calls /a2a from these origins with the person's Home ID token.
@@ -262,6 +265,12 @@ app.get("/.well-known/agent-card.json", (c) =>
         id: "myorgwallet.admin.organizations",
         name: "SOS organization directory",
         description: "Workspace stewards can browse synced records, search a state by name, read a registry profile, and collect an organization's leader, contacts and finances from public filings and its own website.",
+        tags: ["admin", "organizations"],
+      },
+      {
+        id: "myorgwallet.admin.directory",
+        name: "Directory assistant",
+        description: "Workspace stewards keep an organization's profile and the people reported there: check its state and tax ID, read its website, returns, audits and registers, find who leads it, and save what is confirmed with its source.",
         tags: ["admin", "organizations"],
       },
       {
@@ -578,7 +587,8 @@ type Who = Awaited<ReturnType<typeof session>>;
 /** Web app skills: each takes the verified Home session and the request's data part. */
 const walletSkills: Record<
   string,
-  (env: Env, who: Who, input: Record<string, unknown>) => Promise<object>
+  // `keep` lets work already begun finish after the answer is sent.
+  (env: Env, who: Who, input: Record<string, unknown>, keep: (work: Promise<unknown>) => void) => Promise<object>
 > = {
   "myorgwallet.account.organizations": async (env, who) => ({
     organizations: await listOrganizations(who.token, who.address),
@@ -616,6 +626,7 @@ const walletSkills: Record<
   "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS_LOOKUP, onboardingInput(input)),
   "myorgwallet.admin.status": (_env, who) => adminStatus(who),
   "myorgwallet.admin.organizations": adminOrganizations,
+  "myorgwallet.admin.directory": (env, who, input, keep) => directoryAssistant(env as unknown as DirectoryEnv, who, input, keep),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),
@@ -662,7 +673,7 @@ app.post("/a2a", async (c) => {
         ? walletSkills[skill]
         : undefined;
     if (walletSkill) {
-      const data = await walletSkill(c.env, who, msg.parts[0].data);
+      const data = await walletSkill(c.env, who, msg.parts[0].data, (work) => c.executionCtx.waitUntil(work));
       return c.json({
         jsonrpc: "2.0",
         id,

@@ -152,3 +152,49 @@ CREATE TABLE IF NOT EXISTS revocations (
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS revocations_match ON revocations (state, match_key, ein);
 CREATE INDEX IF NOT EXISTS revocations_kinds ON revocations (state, cause, faith, match_key, ein);
+-- What MyOrgWallet keeps about an organization beyond the registers' rows (src/profiles.ts). `id` is the organization's directory ID:
+-- it never changes and is the one other systems carry. `record` is a ProfileFields, `research` its saved reports, newest first.
+CREATE TABLE IF NOT EXISTS directory_profiles (
+  id TEXT PRIMARY KEY,
+  listing TEXT NOT NULL UNIQUE,    -- "ein:123456789", or the key of the one listing it was opened from
+  name TEXT NOT NULL, name_key TEXT NOT NULL, state TEXT NOT NULL DEFAULT '', ein TEXT, phase TEXT, collection TEXT,
+  standing TEXT NOT NULL DEFAULT 'Listed' CHECK (standing IN ('Listed', 'Closed')),
+  record TEXT NOT NULL CHECK (json_valid(record)), research TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(research)),
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS directory_profiles_names ON directory_profiles (name_key, id);
+CREATE INDEX IF NOT EXISTS directory_profiles_states ON directory_profiles (state, name_key, id);
+CREATE INDEX IF NOT EXISTS directory_profiles_phases ON directory_profiles (phase, name_key, id);
+CREATE INDEX IF NOT EXISTS directory_profiles_ein ON directory_profiles (ein);
+CREATE INDEX IF NOT EXISTS directory_profiles_updated ON directory_profiles (updated_at, id);
+-- The people directory (src/people.ts). `id` is the person's directory ID, and `details` their email, phone and LinkedIn. Details never
+-- leave MyOrgWallet: another system is given the ID and the name.
+CREATE TABLE IF NOT EXISTS directory_people (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, name_key TEXT NOT NULL, email TEXT, linkedin TEXT,
+  details TEXT NOT NULL CHECK (json_valid(details)), created_at TEXT NOT NULL, updated_at TEXT NOT NULL
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS directory_people_names ON directory_people (name_key, id);
+CREATE INDEX IF NOT EXISTS directory_people_email ON directory_people (email) WHERE email IS NOT NULL;
+CREATE INDEX IF NOT EXISTS directory_people_linkedin ON directory_people (linkedin) WHERE linkedin IS NOT NULL;
+-- Who is reported at which organization. `person_key` finds the same person on the organization's own record.
+CREATE TABLE IF NOT EXISTS directory_affiliations (
+  profile TEXT NOT NULL, person TEXT NOT NULL, person_key TEXT NOT NULL, role TEXT, board INTEGER NOT NULL DEFAULT 0,
+  confirmed INTEGER NOT NULL DEFAULT 0, -- 1: a steward saved them as a contact. 0: a source names them
+  source TEXT, url TEXT, updated_at TEXT NOT NULL, PRIMARY KEY (profile, person)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS directory_affiliations_person ON directory_affiliations (person, profile);
+CREATE UNIQUE INDEX IF NOT EXISTS directory_affiliations_key ON directory_affiliations (profile, person_key);
+-- The assistant's conversation about an organization, or about one person there.
+CREATE TABLE IF NOT EXISTS directory_discussions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT, profile TEXT NOT NULL, person TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL, label TEXT NOT NULL,
+  request_id TEXT NOT NULL, at TEXT NOT NULL, entries TEXT NOT NULL CHECK (json_valid(entries)), UNIQUE (actor, request_id)
+);
+CREATE INDEX IF NOT EXISTS directory_discussions_about ON directory_discussions (profile, person, id);
+-- Finances, checks and other registrations, one current answer of each kind.
+CREATE TABLE IF NOT EXISTS directory_facts (
+  profile TEXT NOT NULL, kind TEXT NOT NULL CHECK (kind IN ('finances', 'checks', 'ids')), at TEXT NOT NULL, data TEXT NOT NULL CHECK (json_valid(data)), PRIMARY KEY (profile, kind)
+) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS directory_images (
+  profile TEXT NOT NULL, about TEXT NOT NULL, type TEXT NOT NULL CHECK (type IN ('image/jpeg', 'image/png', 'image/webp')), data TEXT NOT NULL,
+  source TEXT NOT NULL DEFAULT '', actor TEXT NOT NULL, at TEXT NOT NULL, people INTEGER, PRIMARY KEY (profile, about)
+);

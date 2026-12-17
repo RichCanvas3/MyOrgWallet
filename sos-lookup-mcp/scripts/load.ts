@@ -3,13 +3,13 @@
 // an SFTP server a Worker cannot reach, so it is always loaded here, after each release (early January, April, July and
 // October).
 //
-//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MA|MD|MS|ND|NH|OH|OR|WA|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards <path> | revoked <data-download-revocation.txt> | filings | audits [general.csv] | counts
+//   npm run load -- florida [path/to/cordata.zip] [--from N] | alaska | iowa | outside [NY OR CT] | colorado | charities | charity-file KS|KY|LA|MA|MD|MS|ND|NH|OH|OR|WA|WV <path> [--check] | resort KS ... | irs [AL CA ...] [--again] | nonprofits [NY TX ...] | faith <places.csv> <pss.csv> | websites postcards <path> | revoked <data-download-revocation.txt> | filings | audits [general.csv] | profiles <rows.json> <list name> | counts
 // Each load ends by counting what changed, for the admin directory's filters. `counts` does only that.
 //
 // Florida publishes its file, and this login, for public use:
 // https://dos.fl.gov/sunbiz/other-services/data-downloads/quarterly-data
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -26,6 +26,7 @@ import { stateLists, syncStateList } from "../src/states/nonprofits";
 import { faithPlaces, revokedFile, websiteFile } from "./places";
 import { audits, filings } from "./filings";
 import { homeOf } from "../src/states/registers";
+import { listColumns, listRow } from "../src/profiles";
 import { nameKey } from "../src/store";
 import type { Entity } from "../src/types";
 
@@ -74,6 +75,13 @@ async function register(code: string) {
   w.flush();
   run(`DELETE FROM entities WHERE state = '${code}' AND source_updated < '${at}';`, registerOf(code));
   run(state(code, at, w.written));
+}
+/** A list of organizations with what is known of each (the fields of src/profile/fields.ts), as directory profiles. One already there is left as it is. */
+async function profileList(path: string, name: string) {
+  const at = new Date().toISOString(), rows = (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>[]).map((r) => listRow(r, name, at)), statements: string[] = [];
+  for (let i = 0; i < rows.length; i += 15) statements.push(`INSERT OR IGNORE INTO directory_profiles (${listColumns}) VALUES\n${rows.slice(i, i + 15).map((r) => "(" + r.map((v) => v === "" ? "''" : q(v)).join(",") + ")").join(",\n")};`);
+  run(statements.join("\n"));
+  console.log(`${rows.length} rows read; the list now has ${ask<{ n: number }>(`SELECT count(*) AS n FROM directory_profiles WHERE collection = ${q(name)}`)[0]!.n}`);
 }
 /** `again`: also a file already loaded, after the columns kept from it change. */
 async function irs(wanted: string[], again = false) {
@@ -253,8 +261,10 @@ try {
   else if (what === "filings" || what === "audits") { const proxy = await connect(); try { await (what === "filings" ? filings(proxy.env.DB, progress("filings")) : audits(proxy.env.DB, rest[0], progress("audits"))); } finally { await proxy.dispose(); } }
   else if (what === "revoked") { const proxy = await connect(); try { await revokedFile(proxy.env.DB, rest[0]!, progress("revoked exemptions")); } finally { await proxy.dispose(); } }
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits or counts.");
-  await counts();
+  else if (what === "profiles") await profileList(rest[0]!, rest[1]!);
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles or counts.");
+  // Profiles are not one of the records the filters count.
+  if (what !== "profiles") await counts();
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

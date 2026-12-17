@@ -24,6 +24,16 @@ service = "sos-lookup-mcp-faithnet"
 binding = "SOS_DIRECTORY"
 service = "sos-lookup-mcp-faithnet"
 entrypoint = "OrganizationDirectory"
+# The directory assistant reads exact public records through the first and searches and reads public pages through the second.
+[[services]]
+binding = "SOS_LOOKUP_MCP"
+service = "sos-lookup-mcp-faithnet"
+[[services]]
+binding = "PEOPLE_ORG_SEARCH_MCP"
+service = "people-org-search-mcp-faithnet"
+# Pictures of public pages, and staff pages that need a browser to be read.
+[browser]
+binding = "BROWSER"
 [ai]
 binding = "AI"
 

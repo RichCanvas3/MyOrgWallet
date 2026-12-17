@@ -17,5 +17,8 @@
     "src",
     "scripts",
     "test"
+  ],
+  "exclude": [
+    "test/assistant"
   ]
 }

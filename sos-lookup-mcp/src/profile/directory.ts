@@ -1,0 +1,46 @@
+// What crosses the private binding between the workspace and the directory. Types only, so either side can read it alone.
+import type { ProfileStanding } from "./fields";
+import type { DiscussionTurn } from "./lead-discussion";
+import type { Checks } from "./organization-alerts";
+import type { Finances } from "./organization-finances";
+import type { OtherId } from "./organization-ids";
+
+/** Who is asking, already checked by the workspace. */
+export interface Steward { id: string; label: string }
+export interface ProfileQuery { name?: string; state?: string; phase?: string; topic?: string; collection?: string; standing?: string; since?: string; cursor?: string }
+export interface ProfileSummary { id: string; listing: string; name: string; city: string | null; state: string | null; phase: string | null; topics: string[]; website: string | null; ein: string | null; status: ProfileStanding; collection: string | null; mission: string; updatedAt: string; researchedAt: string | null; people: number }
+export interface ProfileDiscussion { turns: DiscussionTurn[]; finances?: Finances; checks?: Checks }
+/** Someone in the people directory, for stewards. `key` is the person's key on that organization's own record. */
+export interface DirectoryPerson {
+  id: string; name: string; email?: string; phone?: string; linkedin?: string; updatedAt: string;
+  organizations: { id: string; name: string; key: string; role?: string; board: boolean; confirmed: boolean; source?: string; url?: string }[];
+}
+export interface PeopleQuery { name?: string; profile?: string; cursor?: string }
+/** All another system may keep about a person. */
+export interface SharedPerson { id: string; name: string }
+/** What another system may copy: the organization's own public details, and each person's directory ID and name. Notes, the street, and
+ *  every way to reach a person stay here. */
+export interface PublishedProfile {
+  id: string; name: string; status: ProfileStanding; city: string | null; state: string | null; mission: string | null; website: string | null; phase: string | null; topics: string[];
+  ein: string | null; registration: { authority: string; number: string } | null; otherIds: Pick<OtherId, "kind" | "number" | "state">[]; sites: { platform: string; url: string }[];
+  evidence: { field: string; source: string; url?: string; observedAt?: string }[]; people: SharedPerson[]; updatedAt: string;
+}
+type Fields = Record<string, unknown>;
+/** The directory's private methods. Each answers text: `{value}`, or `{error, status}` for a refusal. */
+export interface ProfileStore {
+  profiles(query: ProfileQuery): Promise<string>;
+  people(query: PeopleQuery): Promise<string>;
+  openListing(key: string, by: Steward): Promise<string>;
+  readProfile(id: string): Promise<string>;
+  personIds(id: string): Promise<string>;
+  recordProfile(args: Fields, by: Steward): Promise<string>;
+  markProfile(args: Fields, by: Steward): Promise<string>;
+  researchSeed(args: Fields): Promise<string>;
+  keepResearch(args: Fields, result: unknown, by: Steward): Promise<string>;
+  readDiscussion(by: Steward, id: string, person?: string): Promise<string>;
+  keepDiscussion(by: Steward, id: string, requestId: string, entries: unknown, person?: string): Promise<string>;
+  readImage(id: string, about: string): Promise<string>;
+  keepImage(by: Steward, id: string, about: string, image: unknown): Promise<string>;
+  readPhotos(refs: unknown): Promise<string>;
+  photographed(id: string): Promise<string>;
+}
