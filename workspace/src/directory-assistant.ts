@@ -4,6 +4,7 @@
 // browser and the reading model. Home is asked on every call whether this person is a steward. Nothing from the page is trusted as the
 // record: every step reads the profile again, and the MCP checks every value it keeps.
 import type { DirectoryPerson, ProfileDiscussion, ProfileStore, ProfileSummary, Steward } from "../../sos-lookup-mcp/src/profile/directory";
+import type { Structure } from "../../sos-lookup-mcp/src/profile/community";
 import type { ProfileRow } from "../../sos-lookup-mcp/src/profile/fields";
 import type { DiscussionEntry } from "../../sos-lookup-mcp/src/profile/lead-discussion";
 import type { LeadImage } from "../../sos-lookup-mcp/src/profile/lead-image";
@@ -50,10 +51,12 @@ export async function directoryAssistant(env: DirectoryEnv, who: Person, input: 
   const store = env.SOS_DIRECTORY, by: Steward = { id: who.address, label: who.account?.label?.trim().slice(0, 80) || "MyOrgWallet steward" };
   switch (input.action) {
     case "list": {
-      const { name, state, phase, topic, collection, standing, cursor } = input;
-      return from<{ profiles: ProfileSummary[] }>(store.profiles({ name, state, phase, topic, collection, standing, cursor } as never));
+      const { name, state, phase, topic, collection, standing, relation, cursor } = input;
+      return from<{ profiles: ProfileSummary[] }>(store.profiles({ name, state, phase, topic, collection, standing, relation, cursor } as never));
     }
-    case "people": return from<{ people: DirectoryPerson[] }>(store.people({ name: String(input.name ?? "").slice(0, 120), profile: String(input.profile ?? "").slice(0, 80), cursor: String(input.cursor ?? "").slice(0, 400) }));
+    case "people": return from<{ people: DirectoryPerson[] }>(store.people({ name: String(input.name ?? "").slice(0, 120), profile: String(input.profile ?? "").slice(0, 80), id: String(input.id ?? "").slice(0, 60), cursor: String(input.cursor ?? "").slice(0, 400) }));
+    // Its locations, networks and tradition, everyone named there, and what each source says.
+    case "structure": return from<Structure>(store.structure(String(input.id ?? "")));
     case "open": {
       const profile = await from<ProfileRow>(store.openListing(String(input.key ?? ""), by));
       return { profile };
@@ -91,7 +94,12 @@ async function update(env: DirectoryEnv, store: ProfileStore, by: Steward, body:
     return findRecords(clues, checkTools(env), []);
   }
   const input = parseUpdate(asked?.do === "ids" ? { ...asked, do: "open" } : asked, typeof body.text === "string" ? body.text : undefined), id = input.lead;
-  const read = async (only: string) => { const p = await from<ProfileRow | null>(store.readProfile(only)); return p && rowOf(p); };
+  const read = async (only: string) => {
+    const [p, s] = await Promise.all([from<ProfileRow | null>(store.readProfile(only)), from<Structure>(store.structure(only)).catch(() => null)]);
+    // Someone a loaded list names can be opened, and is offered as a contact, before anyone saves them.
+    const listed = (s?.people ?? []).filter((q) => !q.confirmed).map((q) => ({ name: q.name, role: q.role ?? "", email: "", phone: "", source: q.source, url: q.url }));
+    return p && { ...rowOf(p), ...(listed.length && { listed }) };
+  };
   if (asked?.do === "ids") {
     const row = await read(id), ids = row && otherIds(asked.ids, row);
     if (!row) throw new UpdateRefusal(404, "notFound", "This organization is no longer in the directory.");
@@ -130,16 +138,18 @@ async function update(env: DirectoryEnv, store: ProfileStore, by: Steward, body:
     keep: (entries: DiscussionEntry[]) => from(store.keepDiscussion(by, id, requestId + "-said", entries, person)),
   });
   if (input.person) {
+    const mine = (await from<Record<string, string>>(store.personIds(id)))[input.person];
     const reply = await runPerson(input, {
       read, record, mark, claim, model, now: Date.now,
       look: async (lead, person, question) => eyes && web ? lookUp(lead, person, question, briefFor(env), (q) => organizationSearch(env, q)) : null,
       // The people directory itself, for other organizations where this person is named.
       elsewhere: async (person) => {
         if (!person.name) return [];
-        const { people } = await from<{ people: DirectoryPerson[] }>(store.people({ name: person.name.slice(0, 100) }));
+        const [named, own] = await Promise.all([from<{ people: DirectoryPerson[] }>(store.people({ name: person.name.slice(0, 100) })), mine ? from<{ people: DirectoryPerson[] }>(store.people({ id: mine })) : { people: [] }]);
+        const people = [...own.people, ...named.people.filter((p) => p.id !== mine)];
         const match = (a?: string | null, b?: string | null) => !!a && !!b && a.toLowerCase().replace(/\/$/, "") === b.toLowerCase().replace(/\/$/, "");
-        return people.filter((p) => samePerson(p, person)).flatMap((p) => p.organizations.filter((o) => o.id !== id).map((o): Elsewhere => ({ lead: o.id, organization: o.name, key: o.key, ...(o.role && { role: o.role }), ...(o.board && { board: true }),
-          sure: match(p.email, person.email) || match(p.linkedin, person.linkedin) }))).slice(0, 6);
+        return people.filter((p) => p.id === mine || samePerson(p, person)).flatMap((p) => p.organizations.filter((o) => o.id !== id).map((o): Elsewhere => ({ lead: o.id, organization: o.name, key: o.key, ...(o.role && { role: o.role }), ...(o.board && { board: true }),
+          sure: p.id === mine || match(p.email, person.email) || match(p.linkedin, person.linkedin) }))).slice(0, 6);
       },
       discussion: { read: async () => (await discussion(input.person).read()).turns, keep: discussion(input.person).keep },
     });

@@ -130,8 +130,8 @@ function entry(r: Row): DirectoryEntry {
   }
   if (r.kind === "faith") return {
     ref: r.ein ? "ein:" + formatEin(r.ein) : null, key: r.id, name: r.name, status: null, formed: null, entityType: conceptLabel("place", r.place), address: [r.city, r.state].filter(Boolean).join(", "),
-    ein: r.ein ? formatEin(r.ein) : null, einSource: r.ein ? "IRS organization with this name in this town" : null, source: r.id.startsWith("nces:") ? "Federal private school survey" : "Overture Maps",
-    record: { state: r.state, kind: r.kind, id: r.id, updated: r.updated, url: r.id.startsWith("nces:") ? "https://nces.ed.gov/surveys/pss/" : "https://overturemaps.org/", faith: faithLabel(r) },
+    ein: r.ein ? formatEin(r.ein) : null, einSource: r.ein ? "IRS organization with this name in this town" : null, source: r.id.startsWith("nces:") ? "Federal private school survey" : r.id.startsWith("church:") ? "Colorado church directory" : "Overture Maps",
+    record: { state: r.state, kind: r.kind, id: r.id, updated: r.updated, url: r.id.startsWith("nces:") ? "https://nces.ed.gov/surveys/pss/" : r.id.startsWith("church:") ? "https://agenticprimitives-demo-directory.pages.dev/" : "https://overturemaps.org/", faith: faithLabel(r) },
   };
   // Without a ref: no live register can say more about it than this.
   if (r.kind === "revoked") return {
@@ -186,7 +186,7 @@ export async function withWebsites(db: D1Database, entries: DirectoryEntry[], ty
 async function atWebsite(db: D1Database, typed: string, fits: (r: Row) => boolean): Promise<DirectoryEntry[]> {
   const owners = (await ownersAt(db, typed)).map((w) => w.owner), eins = JSON.stringify(owners.flatMap((o) => o.startsWith("ein:") ? [o.slice(4)] : []));
   if (!owners.length) return [];
-  const charities = JSON.stringify(owners.flatMap((o) => { const m = /^charity:([A-Z]{2}):(.+)$/.exec(o); return m ? [[m[1], m[2]]] : []; })), places = JSON.stringify(owners.filter((o) => /^(overture|nces):/.test(o)));
+  const charities = JSON.stringify(owners.flatMap((o) => { const m = /^charity:([A-Z]{2}):(.+)$/.exec(o); return m ? [[m[1], m[2]]] : []; })), places = JSON.stringify(owners.filter((o) => /^(overture|nces|church):/.test(o)));
   const read = (kind: RegistrySource, where: string, value: string) => db.prepare(select(kind).replace(" FROM ", " FROM (SELECT value AS wanted FROM json_each(?)) CROSS JOIN ") + " " + where).bind(value);
   const rows = (await db.batch<Row>([
     read("nonprofit", "WHERE ein = wanted", eins), read("state", "INDEXED BY state_nonprofits_ein WHERE ein = wanted", eins), read("charity", "INDEXED BY charities_ein WHERE ein = wanted", eins),
@@ -205,7 +205,7 @@ export async function entryOf(db: Directory, key: string): Promise<DirectoryEntr
   const row = head === "ein" ? await read("nonprofit", "ein = ?", id.replace("-", ""))
     : listed ? await read(listed[1] as RegistrySource, `state = ? AND ${sources[listed[1] as RegistrySource].id} = ?`, listed[2]!, listed[3]!)
     : head === "revoked" ? await read("revoked", "ein = ?", id)
-    : head === "overture" || head === "nces" ? await read("faith", "id = ?", key)
+    : head === "overture" || head === "nces" || head === "church" ? await read("faith", "id = ?", key)
     : state ? await read("business", "state = ? AND entity_id = ?", state, id) ?? await read("state", "state = ? AND number = ?", state, id) : null;
   const found = row ? entry(row) : await addedEntry(db, key);
   return found && (await withWebsites(db, [found]))[0]!;

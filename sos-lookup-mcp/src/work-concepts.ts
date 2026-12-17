@@ -69,3 +69,37 @@ export const workTopics: WorkTopic[] = [
   {"id":"budget-hearing","iri":"https://agentictrustlabs.dev/ns/organizations#worktopic-budget-hearing","label":"Budget hearing","phase":"policy"},
   {"id":"youth-consultation","iri":"https://agentictrustlabs.dev/ns/organizations#worktopic-youth-consultation","label":"Youth consultation","phase":"policy"},
 ];
+/** What one organization is to another, and what that is called from the other side. */
+export const relationshipKinds: { id: string; iri: string; label: string; inverse?: string }[] = [
+  {"id":"partner","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-partner","label":"Partner","inverse":"Partner"},
+  {"id":"coalition-member","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-coalition-member","label":"Coalition member"},
+  {"id":"referral","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-referral","label":"Referral"},
+  {"id":"fiscal-sponsor","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-fiscal-sponsor","label":"Fiscal sponsor"},
+  {"id":"parent","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-parent","label":"Parent","inverse":"Part"},
+  {"id":"subsidiary","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-subsidiary","label":"Subsidiary"},
+  {"id":"chapter","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-chapter","label":"Chapter"},
+  {"id":"vendor","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-vendor","label":"Vendor"},
+  {"id":"related-entity","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-related-entity","label":"Related entity"},
+  {"id":"site-of","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-site-of","label":"Location of","inverse":"Location"},
+  {"id":"network-member","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-network-member","label":"Member of","inverse":"Member"},
+  {"id":"tradition","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-tradition","label":"Tradition","inverse":"Says it belongs"},
+  {"id":"shares-website","iri":"https://agentictrustlabs.dev/ns/organizations#relationshipkind-shares-website","label":"Shares a website with"},
+];
+/** The parts of an organization chart, in the order it shows them. */
+export const leadershipAreas: { id: string; iri: string; label: string }[] = [
+  {"id":"senior-leadership","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-senior-leadership","label":"Senior leadership"},
+  {"id":"executive","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-executive","label":"Executive"},
+  {"id":"teaching","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-teaching","label":"Teaching"},
+  {"id":"site","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-site","label":"Location leadership"},
+  {"id":"worship","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-worship","label":"Worship and arts"},
+  {"id":"children","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-children","label":"Children and family"},
+  {"id":"youth","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-youth","label":"Students and young adults"},
+  {"id":"connection","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-connection","label":"Groups and connection"},
+  {"id":"care","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-care","label":"Care and prayer"},
+  {"id":"outreach","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-outreach","label":"Outreach and missions"},
+  {"id":"communications","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-communications","label":"Communications"},
+  {"id":"welcome","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-welcome","label":"Guest services"},
+  {"id":"operations","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-operations","label":"Operations and administration"},
+  {"id":"governance","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-governance","label":"Elders and board"},
+  {"id":"staff","iri":"https://agentictrustlabs.dev/ns/organizations#leadershiparea-staff","label":"Other staff"},
+];

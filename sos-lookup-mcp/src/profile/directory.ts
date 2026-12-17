@@ -7,15 +7,15 @@ import type { OtherId } from "./organization-ids";
 
 /** Who is asking, already checked by the workspace. */
 export interface Steward { id: string; label: string }
-export interface ProfileQuery { name?: string; state?: string; phase?: string; topic?: string; collection?: string; standing?: string; since?: string; cursor?: string }
+export interface ProfileQuery { name?: string; state?: string; phase?: string; topic?: string; collection?: string; standing?: string; since?: string; /** A network, tradition or organization it belongs with, such as "tradition:elca". */ relation?: string; cursor?: string }
 export interface ProfileSummary { id: string; listing: string; name: string; city: string | null; state: string | null; phase: string | null; topics: string[]; website: string | null; ein: string | null; status: ProfileStanding; collection: string | null; mission: string; updatedAt: string; researchedAt: string | null; people: number }
 export interface ProfileDiscussion { turns: DiscussionTurn[]; finances?: Finances; checks?: Checks }
 /** Someone in the people directory, for stewards. `key` is the person's key on that organization's own record. */
 export interface DirectoryPerson {
   id: string; name: string; email?: string; phone?: string; linkedin?: string; updatedAt: string;
-  organizations: { id: string; name: string; key: string; role?: string; board: boolean; confirmed: boolean; source?: string; url?: string }[];
+  organizations: { id: string; name: string; key: string; role?: string; board: boolean; confirmed: boolean; source?: string; url?: string; photo?: string }[];
 }
-export interface PeopleQuery { name?: string; profile?: string; cursor?: string }
+export interface PeopleQuery { name?: string; profile?: string; /** One person, by directory ID. */ id?: string; cursor?: string }
 /** All another system may keep about a person. */
 export interface SharedPerson { id: string; name: string }
 /** What another system may copy: the organization's own public details, and each person's directory ID and name. Notes, the street, and
@@ -24,6 +24,8 @@ export interface PublishedProfile {
   id: string; name: string; status: ProfileStanding; city: string | null; state: string | null; mission: string | null; website: string | null; phase: string | null; topics: string[];
   ein: string | null; registration: { authority: string; number: string } | null; otherIds: Pick<OtherId, "kind" | "number" | "state">[]; sites: { platform: string; url: string }[];
   evidence: { field: string; source: string; url?: string; observedAt?: string }[]; people: SharedPerson[]; updatedAt: string;
+  /** Who it belongs with. `id` is a directory ID when the other side has a profile here. */
+  relations: { kind: string; name: string; id?: string }[];
 }
 type Fields = Record<string, unknown>;
 /** The directory's private methods. Each answers text: `{value}`, or `{error, status}` for a refusal. */
@@ -33,6 +35,7 @@ export interface ProfileStore {
   openListing(key: string, by: Steward): Promise<string>;
   readProfile(id: string): Promise<string>;
   personIds(id: string): Promise<string>;
+  structure(id: string): Promise<string>;
   recordProfile(args: Fields, by: Steward): Promise<string>;
   markProfile(args: Fields, by: Steward): Promise<string>;
   researchSeed(args: Fields): Promise<string>;

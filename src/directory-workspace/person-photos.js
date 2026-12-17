@@ -1,7 +1,10 @@
 // THE PHOTO OF A SAVED PERSON, small, beside their name wherever they are listed. Photos are private to stewards and the steward and
-// come from the workspace's vault, never from another site. Rows ask together as they come into view. Without a photo the initials stand.
+// come from the workspace's vault. One that was never copied is shown from the organization's own page, where a list found it. Rows ask together as they come into view. Without a photo the initials stand.
 import { el, updateOrganization } from './session.js';
+import { structureOf } from './structure-read.js';
 
+/** Where the organization's own page shows this person. */
+export const hostedPhoto = async (lead, key) => (await structureOf(lead).catch(() => null))?.people.find(p => p.key === key)?.photo;
 const held = new Map(), waiting = new Map(), shown = new Map(), BATCH = 12;
 const id = (lead, key) => lead + ' ' + key;
 let timer = 0;
@@ -11,7 +14,7 @@ function draw(node) {
   const photo = held.get(node.dataset.photo);
   node.classList.toggle('pictured', !!photo);
   node.title = photo?.people > 1 ? photo.people + ' people in this photo' : '';
-  node.replaceChildren(...(photo ? [el('img', { src: photo.src, alt: '' }), ...(photo.people > 1 ? [el('b', { textContent: photo.people })] : [])] : [node.dataset.initials]));
+  node.replaceChildren(...(photo ? [el('img', { src: photo.src, alt: '', referrerPolicy: 'no-referrer', onerror: () => node.replaceChildren(node.dataset.initials) }), ...(photo.people > 1 ? [el('b', { textContent: photo.people })] : [])] : [node.dataset.initials]));
 }
 const redraw = at => { const nodes = shown.get(at); for (const n of nodes ?? []) if (n.isConnected) draw(n); else nodes.delete(n); if (nodes && !nodes.size) shown.delete(at); };
 
@@ -24,7 +27,8 @@ async function send() {
   try {
     const { data } = await updateOrganization({ lead: refs[0][1].lead, do: 'photos', refs: refs.map(([, r]) => r) }, 'Photos');
     const got = new Map((data.photos ?? []).map(p => [id(p.lead, p.person), p]));
-    for (const [at] of refs) { const p = got.get(at); held.set(at, p ? { src: `data:${p.type};base64,${p.data}`, people: p.people } : null); redraw(at); }
+    for (const [at] of refs) { const p = got.get(at); held.set(at, p ? { src: `data:${p.type};base64,${p.data}`, people: p.people } : null); redraw(at);
+      if (!p) { const [lead, key] = at.split(' '), src = await hostedPhoto(lead, key); if (src && !held.get(at)) { held.set(at, { src }); redraw(at); } } }
   } catch { /* The initials stay. The next visit asks again. */ }
 }
 const want = (lead, key) => { waiting.set(id(lead, key), { lead, person: key }); timer ||= setTimeout(send, 40); };

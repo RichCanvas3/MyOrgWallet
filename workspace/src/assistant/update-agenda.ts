@@ -24,6 +24,8 @@ export interface LeadRow {
   id: string; name: string; updatedAt: string; status: string; show?: boolean; demoStage?: string; organization?: string | null;
   state?: string | null; city?: string | null; website?: string | null; mission?: string | null; topics?: string[]; ein?: string | null; street?: string; postalCode?: string; doNotContact?: boolean;
   otherIds?: OtherId[]; registration?: { authority: string; number: string } | null; source?: string | null; notes?: string | null;
+  /** People a loaded list names at this organization, whom nobody has confirmed. */
+  listed?: (Contact & { source?: string; url?: string })[];
   contact?: Contact | null; contacts?: Contact[]; sites?: Site[]; evidence?: { field: string; source: string; url?: string; observedAt?: string }[];
   research?: HistoryEntry[]; registerWatch?: RegisterWatch; handoff?: { status?: string };
   organizationProfile?: { contact?: { name?: string } | null } | null;
@@ -270,6 +272,8 @@ export function collect(lead: LeadRow, extra: Offer[] = []): Offer[] {
   for (const p of people.sort((a, b) => b.score - a.score || a.at - b.at)) p.offer();
   for (const o of extra) if (!out.some(x => x.id === o.id) && !(managed(lead) && !('contact' in o.change)) &&
     !(concern && o.own) && !('field' in o.change && o.change.field === 'registration' && lead.organization)) out.push({ ...o, was: 'field' in o.change ? current(lead, o.change.field) || undefined : undefined });
+  // People the directory already lists here, after everything research found.
+  for (const { source, url, ...c } of lead.listed ?? []) add({ contact: c }, c.name, c.role ?? '', { label: source || 'Directory list', url: url ?? '' }, false, 'Already in the people directory, not confirmed');
   return out;
 }
 

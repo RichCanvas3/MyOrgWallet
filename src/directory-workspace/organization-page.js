@@ -8,6 +8,8 @@ import { leadDossier, identifierConflict } from './lead-dossier.js';
 import { updateAssistant } from './update-assistant.js';
 import { leadFinances, sitePicture } from './lead-finances.js';
 import { leadAlerts, paintAlerts } from './lead-alerts.js';
+import { structureOf } from './structure-read.js';
+import { structurePanels, structureView } from './structure-views.js';
 import { foldPanel, openPanel } from './panel-fold.js';
 import { chooseRecords, cluesOf, idsEditor, keepIds, readRecords } from './lead-ids.js';
 import { canonical, siteEditor } from './lead-sites.js';
@@ -254,6 +256,7 @@ export async function organizationPage(root, id, view, publish = () => {}) {
     if (key !== thread?.key) { thread = { key, assistant: {}, panel: 'Assistant' }; drafts = {}; }
     const link = new URLSearchParams(location.search);
     if (link.get('report') === '1') thread.panel = 'Research';
+    else if (structurePanels.some(([name]) => name === link.get('panel'))) thread.panel = link.get('panel');
     else if (link.get('section')) thread.panel = 'Details';
     show(shell, lead, thread, drafts, view, publish);
   } catch (error) {
@@ -387,6 +390,7 @@ function show(shell, lead, chat, drafts, view, publish) {
         { readOnly: true, placeholder: 'The assistant can check this' })),
     ids.node);
   const contacts = group('record-section', people.node,
+    listedPeople(),
     text('p', 'Email, phone and LinkedIn stay with MyOrgWallet stewards. Other systems that copy this organization receive each person’s name and people directory ID only.', 'record-hint'));
   const notes = group('record-section', text('h2', 'Private notes'),
     field('notes', 'Notes for stewards', 600, lead.notes, { rows: 5 }),
@@ -709,7 +713,19 @@ function show(shell, lead, chat, drafts, view, publish) {
       : profiles.dirty() ? 'You have unsaved links on the left. Save or discard them first.' : '',
     extras: () => [],
   });
-  const panes = group('record-panes', sections, tabs, details, assistant.node, dossier);
+  /** People the directory lists here whom nobody has confirmed. They are on the chart, not among the saved contacts. */
+  function listedPeople() {
+    const note = el('p', { className: 'record-hint', hidden: true });
+    structureOf(lead.id, lead.updatedAt).then(s => {
+      const n = s.people.filter(p => !p.confirmed).length;
+      if (!n) return;
+      note.hidden = false;
+      note.append(n + (n === 1 ? ' person is' : ' people are') + ' listed here but not confirmed. ', button('See the org chart', () => switchTo('Chart'), 'textbtn'));
+    }, () => {});
+    return note;
+  }
+  const structure = structureView(lead, () => switchTo('Chart'));
+  const panes = group('record-panes', sections, tabs, details, assistant.node, dossier, structure.node);
   foldPanel(panes, tabs);
   function review(key, name) {
     chooseSection('organization');
@@ -721,16 +737,17 @@ function show(shell, lead, chat, drafts, view, publish) {
   }
   function switchTo(panel) {
     chat.panel = panel;
-    const next = place({ organization: lead.id, ...(panel === 'Research' ? { report: '1' } : panel === 'Details' ? { section } : {}) });
+    const next = place({ organization: lead.id, ...(panel === 'Research' ? { report: '1' } : panel === 'Details' ? { section } : structurePanels.some(([name]) => name === panel) ? { panel } : {}) });
     if (location.pathname + location.search !== next && shell.isConnected) history.replaceState(history.state, '', next);
     panes.dataset.panel = panel;
+    void structure.draw(panel);
     for (const b of tabs.querySelectorAll('[data-panel]')) {
       const active = b.dataset.panel === panel || (panel === 'Details' && b.dataset.panel === 'Assistant' && !tabs.querySelector('[data-panel="Details"]').getClientRects().length);
       b.setAttribute('aria-pressed', String(active));
     }
   }
-  for (const name of ['Details', 'Assistant', 'Research']) {
-    const tab = button(name === 'Research' ? 'Full report' : name, () => { openPanel(panes); switchTo(name); });
+  for (const [name, label] of [['Details', 'Details'], ['Assistant', 'Assistant'], ['Research', 'Full report'], ...structurePanels]) {
+    const tab = button(label, () => { openPanel(panes); switchTo(name); });
     tab.dataset.panel = name;
     tabs.append(tab);
   }

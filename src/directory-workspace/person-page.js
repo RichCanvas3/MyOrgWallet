@@ -8,7 +8,7 @@ import { linkedinProfile, workEmail } from '../../sos-lookup-mcp/src/profile/con
 import { emailLink } from './contact-links.js';
 import { personLink, stageBadge, leadPlace } from './organization-page.js';
 import { boardRole, CONTACTS, personKey } from '../../sos-lookup-mcp/src/profile/person-record';
-import { facePut } from './person-photos.js';
+import { facePut, hostedPhoto } from './person-photos.js';
 import { readPicture } from './lead-finances.js';
 
 const text = (tag, textContent, className = '') => el(tag, { textContent, className });
@@ -68,7 +68,8 @@ export async function personPage(root, id, key, view, go, people = place({ view:
   }
   /** Only someone saved on the record has a photo here. */
   async function loadPhoto() {
-    photo.hidden = !contact;
+    if (!contact) { const src = await hostedPhoto(id, key); if (!contact) { photo.hidden = !src; if (src) photo.replaceChildren(el('img', { src, alt: 'Photo of ' + (shown().name || 'this person'), width: 84, height: 84, referrerPolicy: 'no-referrer', onerror: () => { photo.hidden = true; } }), group('', text('small', 'Shown from the organization’s own page.'))); } return; }
+    photo.hidden = false;
     if (!contact || pictured === key) return;
     pictured = key;
     drawPhoto(null);
@@ -99,9 +100,9 @@ export async function personPage(root, id, key, view, go, people = place({ view:
     const c = shown(), edited = dirty(), b = c.board;
     title.textContent = title.title = c.name || c.email || 'Unnamed contact';
     document.title = title.textContent + ' · MyOrgWallet';
-    badges.replaceChildren(...personBadges({ ...c, ...(filled.board && { board: c.board ?? {} }) }), ...(contact ? [] : [text('span', 'From research · Not saved', 'person-tag')]));
+    badges.replaceChildren(...personBadges({ ...c, ...(filled.board && { board: c.board ?? {} }) }), ...(contact ? [] : [text('span', lead.personIds?.[key] ? 'In the directory · Not confirmed' : 'From research · Not saved', 'person-tag')]));
     listing.textContent = b ? ['Listed on the board', b.source && 'by ' + b.source, b.reported && 'as of ' + b.reported].filter(Boolean).join(' ') + '.' : '';
-    const pid = contact && lead.personIds?.[key];
+    const pid = lead.personIds?.[key];
     directoryId.replaceChildren(...(pid ? ['People directory ID · ', el('code', { textContent: pid })] : [contact ? '' : 'Gets a people directory ID when saved.']));
     for (const k of Object.keys(inputs)) inputs[k].classList.toggle('staged', value(k) !== saved(k));
     save.disabled = busy || contact && !edited || !['name', 'email', 'phone', 'linkedin'].some(value);
@@ -187,7 +188,7 @@ export async function personPage(root, id, key, view, go, people = place({ view:
     about.replaceChildren(...[
       section('What public pages say', ...(p?.facts ?? []).map(f => group('person-fact', text('p', f.text), cite(f)))),
       section('Where they are named', ...(p?.sources ?? []).map(s => group('person-fact', cite(s)))),
-      section('Other organizations', ...(p?.also ?? []).map(o => group('person-fact', el('a', { href: personLink(o.lead, o.key), textContent: o.organization }), text('span', [o.role, o.board && 'Board'].filter(Boolean).join(' · ')), text('small', o.sure ? 'Same email or LinkedIn profile' : 'Same name only. Check it is the same person.')))),
+      section('Other organizations', ...(p?.also ?? []).map(o => group('person-fact', el('a', { href: personLink(o.lead, o.key), textContent: o.organization }), text('span', [o.role, o.board && 'Board'].filter(Boolean).join(' · ')), text('small', o.sure ? 'The same person' : 'Same name only. Check it is the same person.')))),
       contact && group('person-remove', button('Remove from ' + lead.name, () => {
         if (!confirm('Remove ' + (name || 'this contact') + ' from ' + lead.name + '’s contacts?')) return;
         act('Removing…', async () => { await write(null); go(people); });

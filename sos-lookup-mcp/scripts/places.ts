@@ -55,7 +55,7 @@ export async function faithPlaces(db: D1Database, places: string, survey: string
   for (const from of [overture(places), schools(survey)]) for await (const p of from) if (batch.push(p) >= 1000) await flush();
   if (batch.length) await flush();
   if (n < 300_000) throw Error("Only " + n + " places were read. The older rows were kept.");
-  await db.prepare("DELETE FROM faith_places WHERE loaded < ?").bind(at).run();
+  await db.prepare("DELETE FROM faith_places WHERE loaded < ? AND id NOT LIKE 'church:%'").bind(at).run();
   await saveSync(db, { state: "FAITH:PLACES", phase: "incremental", backfill_started: null, cursor_id: null, high_water: at, rows_written: n, last_run: at, last_error: null });
   console.log({ places: n, linkedToIrs: linked, websites: sites });
 }

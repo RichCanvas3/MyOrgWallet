@@ -28,7 +28,7 @@ export function DirectoryPeople() {
               <Stack key={o.id} direction="row" flexWrap="wrap" alignItems="center" columnGap={1}>
                 <Typography variant="body2">{o.role && o.role + " · "}<MuiLink component={Link} underline="hover" to={"/admin?organization=" + encodeURIComponent(o.id)}>{o.name}</MuiLink></Typography>
                 {o.board && <Chip size="small" variant="outlined" label="Board" />}
-                {!o.confirmed && <Chip size="small" variant="outlined" label="Found in a report, not confirmed" />}
+                {!o.confirmed && <Typography variant="caption" color="text.secondary">From {o.source ?? "a report"}, not confirmed</Typography>}
               </Stack>
             ))}
             <Stack direction="row" flexWrap="wrap" columnGap={2}>

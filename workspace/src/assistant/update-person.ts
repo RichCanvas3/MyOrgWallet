@@ -56,7 +56,7 @@ function everyone(lead: LeadRow, extra: Offer[]): { contact: Contact; saved: boo
   // The pages of this list are built from the same reports. A person a report names under another role is still found by key.
   const reported = (lead.research ?? []).flatMap(r => r.people.filter(p => !p.related).map((p): Contact => ({ name: p.name, role: p.role, email: '', phone: '' })));
   const listed = profilePeople(lead as Parameters<typeof profilePeople>[0]).map((p): Contact => ({ name: p.name, role: p.role, email: p.email ?? '', phone: p.phone ?? '', ...(p.linkedin && { linkedin: p.linkedin }) }));
-  for (const c of [...offers.map(o => (o.change as { contact: Contact }).contact), ...listed, ...reported])
+  for (const c of [...offers.map(o => (o.change as { contact: Contact }).contact), ...listed, ...reported, ...(lead.listed ?? [])])
     if (c.name && ![...all, ...found].some(p => samePerson(p.contact, c))) {
       const own = of(c), one = own.map(o => (o.change as { contact: Contact }).contact);
       const pick = (k: 'role' | 'email' | 'phone' | 'linkedin') => c[k] || one.find(x => x[k])?.[k];

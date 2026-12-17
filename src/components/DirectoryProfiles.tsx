@@ -7,7 +7,7 @@ import { workPhases, workTopics } from "../../sos-lookup-mcp/src/work-concepts";
 import { useDirectory } from "./useDirectory";
 
 type Page = { profiles: ProfileSummary[]; total: number; next: string | null; collections: string[] };
-const fields = ["name", "state", "phase", "topic", "collection"] as const;
+const fields = ["name", "state", "phase", "topic", "collection", "relation"] as const;
 const bare = (url: string) => url.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "");
 /** The directory's researched organizations: one list, narrowed by place, by the work they do and by the list they came from. */
 export function DirectoryProfiles() {
@@ -16,7 +16,8 @@ export function DirectoryProfiles() {
   const { data, error, loading, retry } = useDirectory<Page>({ action: "list", ...query, ...(cursor && { cursor }) });
   const choose = (change: Record<string, string>) => {
     setPrevious([]); setCursor("");
-    setAt(new URLSearchParams(Object.entries({ view: "profiles", ...query, ...change }).filter(([, v]) => v)));
+    const next = { ...query, ...change };
+    setAt(new URLSearchParams(Object.entries({ view: "profiles", ...next, about: next.relation && (at.get("about") ?? "") }).filter(([, v]) => v)));
   };
   const label = (id: string) => workPhases.find((p) => p.id === id)?.label ?? workTopics.find((t) => t.id === id || t.label.toLowerCase() === id)?.label ?? id;
   const topics = workTopics.filter((t) => !query.phase || t.phase === query.phase);
@@ -45,6 +46,7 @@ export function DirectoryProfiles() {
           </TextField>
         )}
       </Box>
+      {query.relation && <Chip sx={{ ml: { xs: 2, sm: 3 }, mb: 2 }} label={"Belongs with: " + (at.get("about") ?? query.relation)} onDelete={() => choose({ relation: "" })} />}
       {loading && <LinearProgress aria-label="Loading organizations" />}
       {error && <Alert severity="error" action={<Button onClick={retry}>Retry</Button>}>{error}</Alert>}
       {data && <>

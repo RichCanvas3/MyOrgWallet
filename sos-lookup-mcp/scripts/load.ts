@@ -27,7 +27,10 @@ import { faithPlaces, revokedFile, websiteFile } from "./places";
 import { audits, filings } from "./filings";
 import { homeOf } from "../src/states/registers";
 import { listColumns, listRow } from "../src/profiles";
-import { nameKey } from "../src/store";
+import { profileFields, type ProfileFields } from "../src/profile/fields";
+import { matchKey, nameKey } from "../src/store";
+import { website } from "../src/websites";
+import { build, type Held } from "./churches";
 import type { Entity } from "../src/types";
 
 type Value = string | number | null | undefined;
@@ -82,6 +85,51 @@ async function profileList(path: string, name: string) {
   for (let i = 0; i < rows.length; i += 15) statements.push(`INSERT OR IGNORE INTO directory_profiles (${listColumns}) VALUES\n${rows.slice(i, i + 15).map((r) => "(" + r.map((v) => v === "" ? "''" : q(v)).join(",") + ")").join(",\n")};`);
   run(statements.join("\n"));
   console.log(`${rows.length} rows read; the list now has ${ask<{ n: number }>(`SELECT count(*) AS n FROM directory_profiles WHERE collection = ${q(name)}`)[0]!.n}`);
+}
+/** Reads every row, a page at a time. */
+function all<T>(sql: string, size = 8000): T[] { const out: T[] = []; for (;;) { const page = ask<T>(`${sql} LIMIT ${size} OFFSET ${out.length}`); out.push(...page); if (page.length < size) return out; } }
+/** The Colorado church directory, as exported from ap-demos (scripts/churches.ts says what is left out). Safe to run again: an organization
+ *  already here keeps what it has and gains only what it lacks, and a person keeps their ID. */
+async function churches(path: string, check: boolean) {
+  const at = new Date().toISOString(), LIST = "Colorado churches";
+  const held: Held = {
+    nonprofits: all("SELECT ein, name, dba, street, city, zip FROM nonprofits WHERE state = 'CO' ORDER BY ein"),
+    places: all("SELECT id, name, city, ein FROM faith_places WHERE state = 'CO' AND id NOT LIKE 'church:%' ORDER BY id"),
+    websites: [...all<{ o: string; d: string }>("SELECT w.owner o, w.domain d FROM websites w JOIN faith_places f ON f.id = w.owner WHERE f.state = 'CO' AND f.id NOT LIKE 'church:%' ORDER BY w.owner, w.domain"), ...all<{ o: string; d: string }>("SELECT w.owner o, w.domain d FROM websites w JOIN nonprofits f ON w.owner = 'ein:' || f.ein WHERE f.state = 'CO' ORDER BY w.owner, w.domain")],
+  };
+  const { profiles, people, left } = build(JSON.parse(readFileSync(path, "utf8")), held, at);
+  const here = new Map(all<{ id: string; record: string }>("SELECT id, record FROM directory_profiles WHERE state = 'CO' ORDER BY id").map((r) => [r.id, r.record])), sql: string[] = [], bad: string[] = [];
+  const add = (table: string, columns: string, rows: Value[][], how = "INSERT OR REPLACE") => { for (let i = 0; i < rows.length; i += 20) sql.push(`${how} INTO ${table} (${columns}) VALUES\n${rows.slice(i, i + 20).map((r) => "(" + r.map((v) => v === "" ? "''" : q(v)).join(",") + ")").join(",\n")};`); };
+  const fresh: Value[][] = []; let filled = 0;
+  const clean = profiles.flatMap((p) => { try { return [{ ...p, record: profileFields(p.fields) }]; } catch (e) { try { return [{ ...p, record: profileFields({ ...p.fields, website: "", sites: [], street: "" }) }]; } catch { bad.push(p.fields.name + ": " + String(e).slice(0, 80)); return []; } } });
+  for (const p of clean) {
+    const old = here.get(p.id);
+    if (!old) { const f = p.record; fresh.push([p.id, p.listing, f.name, nameKey(f.name) || f.name, f.state ?? "", f.ein.replace("-", "") || null, null, LIST, JSON.stringify(f), at, at, "list"]); continue; }
+    const was = JSON.parse(old) as ProfileFields, next = { ...was }, gained: string[] = [];
+    for (const k of ["city", "website", "mission", "street", "postalCode"] as const) if (!was[k] && p.record[k]) { Object.assign(next, { [k]: p.record[k] }); gained.push(k); }
+    if (!was.sites.length && p.record.sites.length) { next.sites = p.record.sites; gained.push("sites"); }
+    if (!gained.length) continue;
+    next.evidence = [...was.evidence, ...p.record.evidence.filter((e) => gained.includes(e.field) && !was.evidence.some((w) => w.field === e.field))];
+    sql.push(`UPDATE directory_profiles SET record = ${q(JSON.stringify(next))}, updated_at = ${q(at)}, updated_by = 'list' WHERE id = ${q(p.id)} AND record = ${q(old)};`); filled++;
+  }
+  const ids = new Set(clean.map((p) => p.id)), at2 = (o: string) => ids.has(o) || !/^(?:ein|d)-/.test(o);
+  add("directory_profiles", listColumns, fresh, "INSERT OR IGNORE");
+  sql.push(`DELETE FROM directory_relations WHERE profile IN (SELECT profile FROM directory_community);`);
+  add("directory_community", "profile, place, tradition, at, data", clean.map((p) => [p.id, p.community.point || p.community.meetings || p.record.city ? p.record.city ?? null : null, p.relations.find((r) => r.kind === "tradition")?.name ?? null, at, JSON.stringify(p.community)]));
+  add("directory_relations", "profile, kind, target, name, source", clean.flatMap((p) => p.relations.filter((r) => at2(r.target)).map((r) => [p.id, r.kind, r.target, r.name, r.source ?? null])));
+  add("directory_listings", "listing, profile", clean.flatMap((p) => [p.listing, ...p.keys].map((k) => [k, p.id])));
+  const placed = clean.flatMap((p) => p.place ? [{ ...p.place, website: p.record.website }] : []);
+  add("faith_places", "id, state, name, match_key, faith, place, city, ein, as_of, loaded", placed.map((p) => [p.id, "CO", p.name, matchKey(p.name) || p.name, p.faith, "place-of-worship", p.city || null, null, at.slice(0, 10), at]));
+  sql.push(`DELETE FROM faith_places WHERE id LIKE 'church:%' AND loaded < ${q(at)};`);
+  add("websites", "owner, domain, url, source", placed.flatMap((p) => { const w = website(p.id, p.website, "Colorado church directory"); return w ? [[w.owner, w.domain, w.url, w.source]] : []; }));
+  const known = people.filter((p) => p.at.some((a) => ids.has(a.profile)));
+  add("directory_people", "id, name, name_key, details, created_at, updated_at", known.map((p) => [p.id, p.name, nameKey(p.name), "{}", at, at]), "INSERT OR IGNORE");
+  add("directory_affiliations", "profile, person, person_key, role, board, confirmed, source, url, updated_at, photo", known.flatMap((p) => p.at.filter((a) => ids.has(a.profile)).map((a) => [a.profile, p.id, a.key, a.role || null, a.board ? 1 : 0, 0, a.source, a.url || null, at, a.photo || null])), "INSERT OR IGNORE");
+  const how = clean.reduce<Record<string, number>>((m, p) => ({ ...m, [p.how]: (m[p.how] ?? 0) + 1 }), {});
+  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, gainedDetails: filled, how, people: known.length, left, refused: bad });
+  if (check) return;
+  // D1 takes a file at a time. The order above puts profiles before what points at them.
+  for (let i = 0, part: string[] = [], size = 0; i <= sql.length; i++) { if (i === sql.length || size > 4_000_000) { if (part.length) run(part.join("\n")); part = []; size = 0; console.log(`${i} of ${sql.length} statements`); } if (i < sql.length) { part.push(sql[i]!); size += sql[i]!.length; } }
 }
 /** `again`: also a file already loaded, after the columns kept from it change. */
 async function irs(wanted: string[], again = false) {
@@ -262,9 +310,10 @@ try {
   else if (what === "revoked") { const proxy = await connect(); try { await revokedFile(proxy.env.DB, rest[0]!, progress("revoked exemptions")); } finally { await proxy.dispose(); } }
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
   else if (what === "profiles") await profileList(rest[0]!, rest[1]!);
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles or counts.");
+  else if (what === "churches") await churches(rest[0]!, rest.includes("--check"));
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles, churches or counts.");
   // Profiles are not one of the records the filters count.
-  if (what !== "profiles") await counts();
+  if (what !== "profiles" && !rest.includes("--check")) await counts();
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

@@ -6,6 +6,7 @@ import { entryOf } from "./directory";
 import { entryKey, type DirectoryEntry } from "./records";
 import { nameKey } from "./store";
 import type { Directory } from "./shards";
+import { relationsOf } from "./community";
 import { keepPeople, peopleIn, personIds, shared } from "./people";
 import { acceptResearch, researchSeed } from "./profile/accept-research";
 import { contactFields, profileFields, Refusal, requireThat, researchIdentity, standings, stillMatches, type ProfileFields, type ProfileRow, type ProfileStanding } from "./profile/fields";
@@ -68,7 +69,9 @@ export async function openListing(db: Directory, key: unknown, by: Steward): Pro
   requireThat(entry, "This organization is no longer in the directory.", 404);
   const ein = (entry.ein ?? "").replace(/\D/g, ""), own = entryKey(entry) ?? key;
   const listing = /^(?!00)\d{9}$/.test(ein) ? "ein:" + ein : own, id = listing.startsWith("ein:") ? "ein-" + listing.slice(4) : "d-" + await digest(listing);
-  const held = await readProfile(db, id) ?? (listing === own ? null : await readProfile(db, "d-" + await digest(own)));
+  // A list that was loaded may have found this listing to be one of several of the same organization.
+  const same = await db.prepare("SELECT profile FROM directory_listings WHERE listing IN (?, ?, ?) LIMIT 1").bind(key, own, listing).first<{ profile: string }>();
+  const held = (same && await readProfile(db, same.profile)) ?? await readProfile(db, id) ?? (listing === own ? null : await readProfile(db, "d-" + await digest(own)));
   if (held) return held;
   await insert(db, id, listing, fieldsOf(entry), null, by.id, new Date().toISOString()).run();
   return (await readProfile(db, id))!;
@@ -214,7 +217,7 @@ export { personIds };
 const text = (v: unknown, max: number) => { requireThat(v === undefined || (typeof v === "string" && v.length <= max), "Check the search."); return v as string | undefined ?? ""; };
 async function listed(db: D1Database, q: ProfileQuery, size: number) {
   const where: string[] = [], values: unknown[] = [], and = (sql: string, ...v: unknown[]) => { where.push(sql); values.push(...v); };
-  const name = nameKey(text(q.name, 200)), state = text(q.state, 2), phase = text(q.phase, 30), topic = text(q.topic, 40).toLowerCase(), collection = text(q.collection, 80), standing = text(q.standing, 10), since = text(q.since, 35), cursor = text(q.cursor, 400);
+  const name = nameKey(text(q.name, 200)), state = text(q.state, 2), phase = text(q.phase, 30), topic = text(q.topic, 40).toLowerCase(), collection = text(q.collection, 80), standing = text(q.standing, 10), since = text(q.since, 35), relation = text(q.relation, 100), cursor = text(q.cursor, 400);
   requireThat(!phase || PHASES.includes(phase), "Choose one of the seven phases.");
   requireThat(!state || /^[A-Z]{2}$/.test(state), "Enter the state as two letters, such as CO.");
   requireThat(!since || Number.isFinite(Date.parse(since)), "Enter the date as 2026-12-17.");
@@ -224,6 +227,7 @@ async function listed(db: D1Database, q: ProfileQuery, size: number) {
   if (topic) and("EXISTS (SELECT 1 FROM json_each(p.record, '$.topics') t WHERE t.value = ?)", topic);
   if (collection) and("p.collection = ?", collection);
   if (standing) and("p.standing = ?", standing);
+  if (relation) and("p.id IN (SELECT profile FROM directory_relations WHERE target = ?)", relation);
   if (since) and("p.updated_at > ?", new Date(since).toISOString());
   // In order of change when asked for what changed, so a copy can go on from the last one it read.
   const order = since ? "updated_at" : "name_key", count = await db.prepare(`SELECT count(*) AS n FROM directory_profiles p ${where.length ? "WHERE " + where.join(" AND ") : ""}`).bind(...values).first<{ n: number }>();
@@ -247,11 +251,11 @@ export async function profilesPage(db: D1Database, q: ProfileQuery): Promise<{ p
 }
 
 async function publish(db: D1Database, rows: Row[]): Promise<PublishedProfile[]> {
-  const people = await shared(db, rows.map((r) => r.id));
+  const ids = rows.map((r) => r.id), [people, relations] = await Promise.all([shared(db, ids), relationsOf(db, ids)]);
   return rows.map((r) => { const p = rowOf(r); return {
     id: p.id, name: p.name, status: p.status, city: p.city, state: p.state, mission: p.mission || null, website: p.website, phase: r.phase, topics: p.topics.filter((t) => t !== r.phase),
     ein: p.ein || null, registration: p.registration, otherIds: p.otherIds.map(({ kind, number, state }) => ({ kind, number, state })), sites: p.sites.map(({ platform, url }) => ({ platform, url })),
-    evidence: p.evidence.filter((e) => !["street", "postalCode"].includes(e.field)), people: people.get(r.id) ?? [], updatedAt: p.updatedAt }; });
+    evidence: p.evidence.filter((e) => !["street", "postalCode"].includes(e.field)), people: people.get(r.id) ?? [], relations: relations.get(r.id) ?? [], updatedAt: p.updatedAt }; });
 }
 /** One profile by its directory ID or EIN. */
 export async function published(db: D1Database, ref: string): Promise<PublishedProfile | null> {

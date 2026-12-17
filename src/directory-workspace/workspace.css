@@ -7,3 +7,62 @@
 .directory-workspace .directory-id code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; user-select: all; }
 .directory-workspace .record-title h1 { font-size: clamp(1.5rem, 2.4vw, 2.1rem); line-height: 1.2; font-weight: 700; margin: 4px 0 0; overflow-wrap: anywhere; }
 .directory-workspace .loading-block { padding: 24px 0; }
+
+/* The organization chart, its connections and its sources (structure-views.js). The chart and the connections take the whole width. */
+.directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"]) { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
+.directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"]) > :is(.record-sections, .record-editor, .record-assistant, .lead-dossier) { display: none; }
+.directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"], [data-panel="About"]) > :is(.record-assistant, .record-research, .lead-dossier) { display: none; }
+.directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"]) .record-tabs button[data-panel="Details"] { display: block; }
+.directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"]) .record-tabs .panel-fold { display: none !important; }
+.directory-workspace .record-panes.folded > .structure-view { display: none; }
+.directory-workspace .record-panes .record-tabs button { white-space: nowrap; }
+.directory-workspace .record-panes .record-tabs button:not(.panel-fold) { padding-inline: 8px; font-size: 13.5px; }
+.directory-workspace .structure-view { min-width: 0; min-height: 0; overflow: auto; background: white; border: 1px solid var(--rule); border-radius: 10px; padding: 18px; }
+.directory-workspace .structure-view[hidden] { display: none; }
+.directory-workspace .structure-view h3 { font-size: 14px; font-weight: 700; margin: 0 0 8px; color: #14233b; }
+.directory-workspace .structure-view .problem { color: #9b3022; }
+.directory-workspace .view-note, .directory-workspace .chart-empty { color: var(--quiet); font-size: 13px; margin: 14px 0 0; }
+.directory-workspace .view-toggle { display: inline-flex; gap: 4px; margin-bottom: 16px; padding: 3px; background: #e9ecf0; border-radius: 8px; }
+.directory-workspace .view-toggle button { background: none; color: #14233b; border: 0; padding: 7px 14px; border-radius: 6px; font-size: 13.5px; }
+.directory-workspace .view-toggle button[aria-pressed=true] { background: white; box-shadow: 0 1px 2px #14233b33; font-weight: 700; }
+.directory-workspace .chart-top { width: fit-content; max-width: 100%; margin: 0 auto 22px; padding: 14px 26px; display: grid; justify-items: center; gap: 2px; border: 2px solid var(--action); border-radius: 10px; text-align: center; position: relative; }
+.directory-workspace .chart-top::after { content: ''; position: absolute; top: 100%; left: 50%; height: 20px; border-left: 2px solid var(--rule); }
+.directory-workspace .chart-top strong { font-size: 18px; } .directory-workspace .chart-top span { color: var(--quiet); font-size: 13.5px; }
+.directory-workspace .chart-sites { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; margin-bottom: 20px; }
+.directory-workspace .chart-sites a { display: grid; padding: 8px 14px; border: 1px solid var(--rule); border-radius: 8px; color: inherit; text-decoration: none; font-size: 13.5px; }
+.directory-workspace .chart-sites a:is(:hover, :focus-visible, [aria-current]) { border-color: var(--action); } .directory-workspace .chart-sites span { color: var(--quiet); font-size: 12.5px; }
+.directory-workspace .chart-body section { margin-bottom: 20px; }
+.directory-workspace .chart-body h3 { display: flex; align-items: center; gap: 8px; }
+.directory-workspace .chart-body h3 span { color: var(--quiet); font-weight: 400; } .directory-workspace .chart-body h3::after { content: ''; flex: 1; border-top: 1px solid var(--rule); }
+.directory-workspace .chart-people { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 10px; }
+.directory-workspace .chart-person { display: flex; align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--rule); border-radius: 10px; color: inherit; text-decoration: none; min-width: 0; }
+.directory-workspace .chart-person:is(:hover, :focus-visible) { border-color: var(--action); }
+.directory-workspace .chart-person > div { display: grid; min-width: 0; overflow-wrap: anywhere; line-height: 1.35; } .directory-workspace .chart-person strong { font-size: 14.5px; color: var(--action); }
+.directory-workspace .chart-person :is(span, small):not(.chart-face) { font-size: 13px; color: #42526b; } .directory-workspace .chart-person small { color: var(--quiet); }
+.directory-workspace .chart-face { flex: 0 0 46px; width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; overflow: hidden; background: #e3eaf4; color: #2c4668; font-size: 14px; font-weight: 700; position: relative; }
+.directory-workspace .chart-face img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.directory-workspace .graph-crumb { margin-bottom: 10px; font-size: 14px; display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.directory-workspace .graph-columns { display: grid; grid-template-columns: minmax(0, 1fr) 240px; gap: 18px; }
+.directory-workspace .graph-board[aria-busy] { opacity: .5; }
+.directory-workspace .graph-scroll { overflow-x: auto; } .directory-workspace .graph-scroll svg { display: block; width: 100%; min-width: 760px; max-height: 68vh; }
+.directory-workspace .graph-scroll line { stroke: #cfd8e5; stroke-width: 1.3; } .directory-workspace .graph-scroll line.picked { stroke: var(--action); stroke-width: 2.4; }
+.directory-workspace .graph-node { cursor: pointer; outline: none; } .directory-workspace .graph-node circle { stroke: white; stroke-width: 2; }
+.directory-workspace .graph-node:is(:hover, :focus-visible, .picked) > circle { stroke: var(--action); stroke-width: 3.5; }
+.directory-workspace .graph-node text { text-anchor: middle; font-size: 12px; fill: #14233b; paint-order: stroke; stroke: white; stroke-width: 3.5px; stroke-linejoin: round; }
+.directory-workspace .graph-node .name { font-weight: 600; } .directory-workspace .graph-node.center .name { font-size: 15px; font-weight: 700; } .directory-workspace .graph-node .role { font-size: 10.5px; fill: var(--quiet); }
+.directory-workspace .graph-node .letters { fill: white; stroke: none; font-size: 11px; font-weight: 700; } .directory-workspace .graph-node .icon { fill: none; stroke: white; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.directory-workspace .graph-side { display: grid; gap: 8px; align-content: start; justify-items: start; padding: 14px; background: #f4f7fb; border-radius: 10px; font-size: 14px; overflow-wrap: anywhere; } .directory-workspace .graph-side strong { font-size: 16px; } .directory-workspace .graph-side p { margin: 0; } .directory-workspace .graph-side small { color: var(--quiet); }
+.directory-workspace .graph-key { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; color: #42526b; margin: 8px 0; } .directory-workspace .graph-key span::before { content: ''; display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; background: var(--dot); }
+.directory-workspace .graph-list { font-size: 13.5px; } .directory-workspace .graph-list summary { cursor: pointer; color: var(--action); } .directory-workspace .graph-list ul { columns: 2 260px; padding-left: 18px; } .directory-workspace .graph-list li { margin: 4px 0; break-inside: avoid; }
+.directory-workspace .about-block { padding-bottom: 16px; margin-bottom: 16px; border-bottom: 1px solid var(--rule); font-size: 14px; display: grid; gap: 8px; justify-items: start; overflow-wrap: anywhere; } .directory-workspace .about-block:last-child { border: 0; margin: 0; }
+.directory-workspace .about-block p { margin: 0; white-space: pre-line; } .directory-workspace .about-block h3 { margin: 0; font-size: 16px; } .directory-workspace .about-block details summary { cursor: pointer; list-style: none; } .directory-workspace .about-block details[open] summary span { display: none; } .directory-workspace .about-block summary b { color: var(--action); margin-left: 6px; } .directory-workspace .about-block details[open] summary b { display: none; }
+.directory-workspace :is(.about-fact, .about-links) { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 12px; width: 100%; } .directory-workspace :is(.about-fact, .about-links) > span { color: var(--quiet); } .directory-workspace .about-fact strong { font-weight: 500; } .directory-workspace .about-links > div { display: grid; gap: 4px; justify-items: start; }
+.directory-workspace .about-programs { margin: 0; padding-left: 18px; width: 100%; columns: 2 180px; } .directory-workspace .about-near { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; } .directory-workspace .about-near small { display: block; color: var(--quiet); }
+.directory-workspace .about-map { width: 100%; height: 260px; border: 1px solid var(--rule); border-radius: 8px; }
+.directory-workspace .about-source { display: grid; gap: 1px; justify-items: start; } .directory-workspace .about-source :is(small, span) { color: var(--quiet); font-size: 13px; }
+@media (max-width: 825px) {
+  .directory-workspace .record-panes .record-tabs { overflow-x: auto; } .directory-workspace .record-panes .record-tabs button:not(.panel-fold) { flex: 0 0 auto; padding-inline: 12px; }
+  .directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"], [data-panel="About"]) { grid-template-rows: auto minmax(0, 1fr); } .directory-workspace .record-panes:is([data-panel="Chart"], [data-panel="Graph"], [data-panel="About"]) .record-tabs { grid-row: auto; }
+  .directory-workspace .record-panes[data-panel="About"] > :is(.record-sections, .record-editor) { display: none; }
+  .directory-workspace .graph-columns { grid-template-columns: minmax(0, 1fr); } .directory-workspace :is(.about-fact, .about-links) { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
