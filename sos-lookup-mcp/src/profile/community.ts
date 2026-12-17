@@ -26,7 +26,9 @@ export interface Community {
   sources: SourceRow[]; mapIds?: string[];
 }
 /** Someone on an organization's chart. */
-export interface ChartPerson { id: string; key: string; name: string; role?: string; board: boolean; confirmed: boolean; photo?: string; source?: string; url?: string }
+/** One place that names a person at an organization: who says so, the title there, its page, and what else it adds, such as hours or the year. */
+export interface Named { source: string; role?: string; url?: string; note?: string }
+export interface ChartPerson { id: string; key: string; name: string; role?: string; board: boolean; confirmed: boolean; photo?: string; source?: string; url?: string; /** What a page says they do there. */ duties?: string; found?: Named[] }
 export interface ChartUnit { id: string; name: string; city?: string; people: ChartPerson[] }
 /** The people who live in a town, from the Census Bureau. It describes the town and says nothing about who belongs to an organization. */
 export interface Area { name: string; years: string; people: number; groups: [string, number][]; bornAbroad: number; overFive: number; languages: [string, number][] }

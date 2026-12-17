@@ -181,6 +181,7 @@ CREATE TABLE IF NOT EXISTS directory_affiliations (
   profile TEXT NOT NULL, person TEXT NOT NULL, person_key TEXT NOT NULL, role TEXT, board INTEGER NOT NULL DEFAULT 0,
   confirmed INTEGER NOT NULL DEFAULT 0, -- 1: a steward saved them as a contact. 0: a source names them
   source TEXT, url TEXT, updated_at TEXT NOT NULL, photo TEXT, -- photo: its address on the organization's own page
+  duties TEXT, found TEXT CHECK (found IS NULL OR json_valid(found)), -- duties: what a page says they do. found: every place that names them
   PRIMARY KEY (profile, person)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS directory_affiliations_person ON directory_affiliations (person, profile);

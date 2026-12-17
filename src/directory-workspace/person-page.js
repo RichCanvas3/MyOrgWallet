@@ -9,6 +9,7 @@ import { emailLink } from './contact-links.js';
 import { personLink, stageBadge, leadPlace } from './organization-page.js';
 import { boardRole, CONTACTS, personKey } from '../../sos-lookup-mcp/src/profile/person-record';
 import { facePut, hostedPhoto } from './person-photos.js';
+import { structureOf } from './structure-read.js';
 import { readPicture } from './lead-finances.js';
 
 const text = (tag, textContent, className = '') => el(tag, { textContent, className });
@@ -39,6 +40,8 @@ export async function personPage(root, id, key, view, go, people = place({ view:
 
   const roster = () => lead.contacts ?? (lead.contact ? [lead.contact] : []);
   let contact = roster().find(c => personKey(c) === key) ?? null, person = null, busy = false;
+  // What the directory's own lists say of this person: their duties, and each place that names them.
+  let listed = null;
   const title = el('h1', { tabIndex: -1 }), context = group('record-context'), badges = group('person-badges');
   const status = el('p', { className: 'record-status', role: 'status' });
   const save = el('button', { type: 'submit', textContent: 'Save', disabled: true }), discard = button('Discard', () => { fill(); sync(); });
@@ -68,7 +71,7 @@ export async function personPage(root, id, key, view, go, people = place({ view:
   }
   /** Only someone saved on the record has a photo here. */
   async function loadPhoto() {
-    if (!contact) { const src = await hostedPhoto(id, key); if (!contact) { photo.hidden = !src; if (src) photo.replaceChildren(el('img', { src, alt: 'Photo of ' + (shown().name || 'this person'), width: 84, height: 84, referrerPolicy: 'no-referrer', onerror: () => { photo.hidden = true; } }), group('', text('small', 'Shown from the organization’s own page.'))); } return; }
+    if (!contact) { const src = await hostedPhoto(id, key); if (!contact) { photo.hidden = !src; if (src) photo.replaceChildren(el('img', { src, alt: 'Photo of ' + (shown().name || 'this person'), width: 84, height: 84, referrerPolicy: 'no-referrer', onerror: () => { photo.hidden = true; } }), group('', text('small', 'Shown from the page that names them.'))); } return; }
     photo.hidden = false;
     if (!contact || pictured === key) return;
     pictured = key;
@@ -87,11 +90,11 @@ export async function personPage(root, id, key, view, go, people = place({ view:
   let filled = {};
   const saved = k => filled[k];
   /** The record's own contact, or what research says about someone not saved yet. */
-  const shown = () => contact ?? person?.contact ?? {};
+  const shown = () => contact ?? person?.contact ?? (listed ? { name: listed.name, ...(listed.role && { role: listed.role }) } : {});
   const dirty = () => Object.keys(inputs).some(k => value(k) !== saved(k));
   function fill() {
     const c = shown();
-    filled = { ...Object.fromEntries(FIELDS.map(([k]) => [k, c[k] ?? ''])), board: !!c.board || !contact && !!person?.board };
+    filled = { ...Object.fromEntries(FIELDS.map(([k]) => [k, c[k] ?? ''])), board: !!c.board || !contact && !!(person?.board || listed?.board) };
     for (const k of Object.keys(inputs)) if (k === 'board') inputs.board.checked = saved(k); else inputs[k].value = saved(k);
   }
   function say(words, problem = false) { status.textContent = words; status.classList.toggle('problem', problem); }
@@ -182,12 +185,14 @@ export async function personPage(root, id, key, view, go, people = place({ view:
     sync();
     say(done || '', failed);
   }
+  void structureOf(id).then(s => { listed = s?.people.find(p => p.key === key) ?? null; if (listed && shell.isConnected) { if (!contact && !person?.contact && !dirty()) fill(); sync(); drawAbout(); void loadPhoto(); } }).catch(() => {});
   function drawAbout() {
     const p = person, name = shown().name || '';
     const section = (heading, ...rows) => rows.length ? el('section', { className: 'person-section', ariaLabel: heading }, text('h2', heading), ...rows) : '';
     about.replaceChildren(...[
+      section('What they do', ...(listed?.duties ? [group('person-fact', text('p', listed.duties), listed.url ? external(listed.url, listed.source || 'Source') : text('small', listed.source || ''))] : [])),
       section('What public pages say', ...(p?.facts ?? []).map(f => group('person-fact', text('p', f.text), cite(f)))),
-      section('Where they are named', ...(p?.sources ?? []).map(s => group('person-fact', cite(s)))),
+      section('Where they are named', ...(listed?.found ?? []).map(f => group('person-fact', text('span', f.role || 'Title not given'), f.note ? text('small', f.note) : '', f.url ? external(f.url, f.source) : text('small', f.source))), ...(p?.sources ?? []).map(s => group('person-fact', cite(s)))),
       section('Other organizations', ...(p?.also ?? []).map(o => group('person-fact', el('a', { href: personLink(o.lead, o.key), textContent: o.organization }), text('span', [o.role, o.board && 'Board'].filter(Boolean).join(' · ')), text('small', o.sure ? 'The same person' : 'Same name only. Check it is the same person.')))),
       contact && group('person-remove', button('Remove from ' + lead.name, () => {
         if (!confirm('Remove ' + (name || 'this contact') + ' from ' + lead.name + '’s contacts?')) return;

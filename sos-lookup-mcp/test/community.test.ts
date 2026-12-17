@@ -123,3 +123,18 @@ test("one church under two spellings of its name and town is one record, and two
   const { profiles } = build(alone([church("a", "Revelation Church", "La Junta", { ...none, address: "1004 Adams Ave, La Junta, CO" }), church("b", "Revelation Church of La Junta", "La Junta", none), church("c", "Christ Lutheran Church", "Denver", { website: "https://one.example.org", address: "2695 S Franklin St, Denver, CO" }), church("d", "Christ Lutheran Church", "Denver", { website: "https://two.example.org", address: "3460 N Humboldt St, Denver, CO" })], src), { nonprofits: [], places: [], websites: [] }, "2026-12-17T00:00:00.000Z");
   assert.deepEqual(profiles.map((p) => p.fields.name).sort(), ["Christ Lutheran Church", "Christ Lutheran Church", "Revelation Church"]);
 });
+test("a person named in several places is one person, with each place, the best title and what the page says they do", async () => {
+  const page = "https://grace.example.org/staff", x = alone([church("p", "Grace Chapel", "Boulder", { website: "https://grace.example.org", leadership: [
+    { role: "", name: "Mark Reed" }, { role: "PRESIDENT", name: "MARK T REED", from: "irs-990", url: "https://example.org/990", note: "40 hours a week", board: true },
+    { role: "Lead Pastor", name: "Rev. Mark Reed", from: "site-read", url: page, duties: "Mark oversees preaching.", imageUrl: "https://grace.example.org/mark.jpg" }, { role: "Registered agent", name: "Dee Fox", from: "co-register" }] })], [{ id: "sp", dataset: "irs-list", rawName: "x", observedAt: "2026-12-17" }]);
+  const at = "2026-12-17T00:00:00.000Z", { people: [mark, dee, ...more] } = build(x, { nonprofits: [], places: [], websites: [] }, at), a = mark!.at[0]!;
+  assert.deepEqual([more.length, a.role, a.source, a.duties, a.photo, a.board, a.found.map((f) => f.role ?? ""), dee!.at[0]!.role], [0, "Lead Pastor", "Church website, read December 2026", "Mark oversees preaching.", "https://grace.example.org/mark.jpg", true, ["", "President", "Lead Pastor"], "Registered agent"]);
+  const db = testDb(), profile = a.profile;
+  await db.prepare("INSERT INTO directory_profiles (id, listing, name, name_key, state, collection, record, created_at, updated_at, updated_by) VALUES (?1, ?1, 'Grace Chapel', 'GRACE CHAPEL', 'CO', 'x', '{}', ?2, ?2, 'list')").bind(profile, at).run();
+  await db.prepare("INSERT INTO directory_people (id, name, name_key, details, created_at, updated_at) VALUES (?, 'Mark Reed', 'MARK REED', '{}', ?, ?)").bind(mark!.id, at, at).run();
+  await db.prepare("INSERT INTO directory_affiliations (profile, person, person_key, role, source, updated_at, photo, duties, found) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)").bind(profile, mark!.id, a.key, a.role, a.source, at, a.photo, a.duties, JSON.stringify(a.found)).run();
+  // Saving them as a contact keeps where they were found.
+  await keepPeople(db, profile, { contacts: [{ name: "Mark Reed", email: "mark@grace.example.org", phone: "", role: "Lead Pastor" }] });
+  const o = (await people(db, { id: mark!.id })).people[0]!.organizations[0]!;
+  assert.deepEqual([o.confirmed, o.duties, o.photo, o.found?.length, o.found?.[1]?.note], [true, "Mark oversees preaching.", "https://grace.example.org/mark.jpg", 3, "40 hours a week"]);
+});

@@ -1,5 +1,6 @@
 // What crosses the private binding between the workspace and the directory. Types only, so either side can read it alone.
 import type { ClaimFind } from "./claims";
+import type { Named } from "./community";
 import type { ProfileStanding } from "./fields";
 import type { DiscussionTurn } from "./lead-discussion";
 import type { Checks } from "./organization-alerts";
@@ -14,7 +15,7 @@ export interface ProfileDiscussion { turns: DiscussionTurn[]; finances?: Finance
 /** Someone in the people directory, for stewards. `key` is the person's key on that organization's own record. */
 export interface DirectoryPerson {
   id: string; name: string; email?: string; phone?: string; linkedin?: string; updatedAt: string;
-  organizations: { id: string; name: string; key: string; role?: string; board: boolean; confirmed: boolean; source?: string; url?: string; photo?: string }[];
+  organizations: { id: string; name: string; key: string; role?: string; board: boolean; confirmed: boolean; source?: string; url?: string; photo?: string; duties?: string; found?: Named[] }[];
 }
 export interface PeopleQuery { name?: string; profile?: string; /** One person, by directory ID. */ id?: string; cursor?: string }
 /** All another system may keep about a person. */

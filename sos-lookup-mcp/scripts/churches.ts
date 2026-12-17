@@ -8,22 +8,28 @@ import { createHash } from "node:crypto";
 import { domainOf } from "../src/domains";
 import { traditionOf } from "../src/classify";
 import { bodyNamed, denominationOf, faithOf } from "./denominations";
-import { areaOf, type Community, type Relation, type SourceRow } from "../src/profile/community";
+import { areaOf, type Community, type Named, type Relation, type SourceRow } from "../src/profile/community";
 import { organizationSiteUrl } from "../src/profile/organization-sites";
 import { personKey } from "../src/profile/person-record";
 import { matchKey, nameKey } from "../src/store";
 
-type Leader = { role: string; name: string; imageUrl?: string; /** The page that names them. */ url?: string };
+type Leader = { role: string; name: string; imageUrl?: string; /** The page that names them. */ url?: string; /** What that page says they do. */ duties?: string; /** Who names them, when it is not the church's own list: a label of `publishers`. */ from?: string; note?: string; board?: boolean };
 export interface Candidate { crowdChurchId: string; demoId: string; preferredName: string; competingNames: string[]; city?: string; address?: string; website?: string; denominationLabel?: string; denominationUri?: string; sourceRecordIds: string[]; socials: { platform: string; url: string; active?: boolean }[]; leadership?: Leader[]; phone?: string; serviceTimes?: string; foundedYear?: string; sizeTier?: string; techStack?: string[]; missionStatement?: string; about?: string; beliefs?: string; ministries?: string[]; ministryDetails?: { name: string; website?: string }[]; networks?: string[]; partners?: string[]; verificationState: string; liveness?: { status: string; reasons: string[] }; geo?: { lat: number; lng: number; source: string }; places: string[]; /** Found by scripts/church-join: its tax ID, the map listings it has here, and the languages it says it worships in. */ ein?: string; listings?: string[]; languages?: string[]; /** A ministry, a mission or another faith organization, not a congregation. */ organization?: boolean }
 export interface Source { id: string; dataset: string; rawName: string; rawCity?: string; rawAddress?: string; rawWebsite?: string; rawDenomination?: string; rawEmail?: string; rawParentOrg?: string; rawNote?: string; observedAt: string; sourceUrl?: string }
 export interface Group { orgId: string; name: string; website?: string; campusCandidateIds: string[]; affiliationKind: string; resolutionReason: string }
 export interface Exported { candidates: Candidate[]; organizations: Group[]; sources: Source[]; networks: [string, string | null][] }
 export interface Held { nonprofits: { ein: string; name: string; dba: string | null; street: string | null; city: string | null; zip: string | null }[]; places: { id: string; name: string; city: string | null; ein: string | null }[]; websites: { o: string; d: string }[] }
 
-export interface Person { id: string; name: string; at: { profile: string; key: string; role: string; board: boolean; photo: string; source: string; url: string }[] }
+export interface Person { id: string; name: string; at: { profile: string; key: string; role: string; board: boolean; photo: string; source: string; url: string; duties: string; found: Named[] }[] }
 export interface Built { /** The candidates it was made from. */ from: string[]; id: string; listing: string; keys: string[]; place?: { id: string; name: string; city: string; faith: string | null; organization?: boolean }; fields: Record<string, unknown>; community: Community; relations: Relation[]; how: string }
 
-export const publishers: Record<string, string> = { "denomination-directory": "Denomination directory", "osm-places": "© OpenStreetMap contributors", "overture": "Overture Maps", "irs-list": "IRS tax-exempt organizations", "co-register": "Colorado Secretary of State", "own-site": "Church website", "sbc-list": "Southern Baptist Convention church directory", "web-social-crawl": "Public websites and social pages", "civic-open-data": "Open civic data", "web-tech-crawl": "Church website", "commercial-list": "Commercial church directory, 2023", "web-enrichment": "Church website", "fr-richcanvas": "Front Range church graph, August 2024", "global-church-api": "Global.Church" };
+export const publishers: Record<string, string> = { "denomination-directory": "Denomination directory", "osm-places": "© OpenStreetMap contributors", "overture": "Overture Maps", "irs-list": "IRS tax-exempt organizations", "co-register": "Colorado Secretary of State", "own-site": "Church website", "sbc-list": "Southern Baptist Convention church directory", "web-social-crawl": "Public websites and social pages", "civic-open-data": "Open civic data", "web-tech-crawl": "Church website", "commercial-list": "Commercial church directory, 2023", "web-enrichment": "Church website", "fr-richcanvas": "Front Range church graph, August 2024", "global-church-api": "Global.Church",
+  // Who names the people.
+  "site-read": "Church website, read December 2026", "irs-990": "IRS Form 990", "archden": "Archdiocese of Denver clergy directory", "pca-list": "Presbyterian Church in America directory", "opc-list": "Orthodox Presbyterian Church directory", "ucc-list": "Rocky Mountain Conference (UCC) directory", "oca-list": "Orthodox Church in America directory", "mennonite-list": "Mountain States Mennonite Conference directory" };
+/** Which of two places to believe about a title: the church's own page read now, its denomination, an older list, a tax filing, a register. */
+const trust: Record<string, number> = { "site-read": 5, "archden": 4, "pca-list": 4, "opc-list": 4, "ucc-list": 4, "oca-list": 4, "mennonite-list": 4, "irs-990": 2, "co-register": 1 };
+/** "Rev. Mark T. Feldmeir" and "MARK FELDMEIR" at one church. */
+export const samePerson = (n: string) => { const w = nameKey(tidy(n).replace(/^(?:(?:the|very|most|right|rt\.?|rev(?:erend)?\.?|dr\.?|fr\.?|father|pastor|bishop|deacon|dcn\.?|msgr\.?|mr\.?|mrs\.?|ms\.?|sr\.?|sister|br\.?|brother|rabbi|canon|elder|minister)\s+)+/i, "").replace(/,.*$/, "")).split(" ").filter((x) => x && !/^(?:JR|SR|II|III|IV)$/.test(x)), one = w.length > 2 ? w.filter((x, i) => !i || x.length > 1) : w; return one.length < 2 ? one.join(" ") : one[0] + " " + one.at(-1); };
 const hash = (s: string, n = 24) => createHash("sha256").update(s).digest("hex").slice(0, n);
 const uuid = (s: string) => { const h = hash(s, 32); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20)}`; };
 const small = new Set(["a", "an", "and", "at", "by", "de", "del", "en", "for", "in", "la", "las", "los", "of", "on", "the", "to", "y"]);
@@ -219,7 +225,7 @@ export function build(x: Exported, held: Held, at: string) {
     for (const r of sites[0]!.relations) if ((r.kind === "tradition" || r.kind === "network-member") && sites.every((s) => s.relations.some((v) => v.target === r.target) || !s.relations.some((v) => v.kind === r.kind))) whole.relations.push(r);
   }
   // ── The people. One name within one organization and its locations is one person. The same name at an unrelated church is not.
-  const people = new Map<string, Person>(), pictured = new Map<string, Set<string>>();
+  const known = new Map<string, string>(), believed = new Map<object, number>(), people = new Map<string, Person>(), pictured = new Map<string, Set<string>>();
   for (const ch of churches) for (const l of ch.c.flatMap((c) => c.leadership ?? [])) if (l.imageUrl) pictured.set(l.imageUrl, (pictured.get(l.imageUrl) ?? new Set()).add(nameKey(l.name)));
   for (const ch of churches) {
     const profile = profileOf.get(ch)!, family = ch.parent ? parentId.get(ch.parent)! : profile, src = rows(ch.c).find((r) => r.dataset === "web-enrichment" || (r.dataset === "own-site" && !!ch.c.some((c) => c.leadership?.some((l) => l.url)))) ?? rows(ch.c).find((r) => ["fr-richcanvas", "denomination-directory"].includes(r.dataset)) ?? rows(ch.c)[0]!;
@@ -227,13 +233,23 @@ export function build(x: Exported, held: Held, at: string) {
       const names = namesIn(l.name);
       if (!names.length) left.names++;
       for (const name of names) {
-        const id = "person-" + uuid(family + "|" + nameKey(name)), p = people.get(id) ?? { id, name, at: [] }, title = role(l.role), old = p.at.find((a) => a.profile === profile);
+        // A person found again under another spelling keeps the directory ID of the first.
+        const alias = family + "|" + samePerson(name), id = known.get(alias) ?? "person-" + uuid(family + "|" + nameKey(name)), p = people.get(id) ?? { id, name, at: [] }, title = role(l.role), old = p.at.find((a) => a.profile === profile);
+        known.set(alias, id);
         // One picture under several names is a banner or a placeholder, and a couple's picture is not one person's.
         const photo = names.length === 1 && /^https:\/\/[^\s<>"]{6,700}$/.test(l.imageUrl ?? "") && pictured.get(l.imageUrl!)!.size === 1 ? l.imageUrl! : "";
         if (l.imageUrl && !photo) left.photos++;
         people.set(id, p);
-        if (old) { old.photo ||= photo; if (!old.role || (title && areaOf(title) !== "staff" && areaOf(old.role) === "staff")) old.role = title || old.role; continue; }
-        p.at.push({ profile, key: personKey({ name }), role: title, board: /\b(?:board|trustees?|vestry)\b/i.test(title) && !/pastor|assistant|secretary to/i.test(title), photo, source: publishers[src.dataset] ?? "Colorado church directory", url: /^https:\/\//.test(l.url ?? "") ? l.url! : /^https:\/\//.test(ch.website) ? ch.website : "" });
+        const source = publishers[l.from ?? src.dataset] ?? "Colorado church directory", url = /^https:\/\//.test(l.url ?? "") ? l.url! : !l.from && /^https:\/\//.test(ch.website) ? ch.website : "";
+        const entry: Named = { source, ...(title && { role: title }), ...(url && { url }), ...(l.note && { note: l.note }) }, board = l.board ?? (/\b(?:board|trustees?|vestry)\b/i.test(title) && !/pastor|assistant|secretary to/i.test(title)), much = trust[l.from ?? ""] ?? 3;
+        if (old) {
+          old.photo ||= photo; old.duties ||= l.duties ?? ""; old.board ||= board;
+          if (!old.found.some((f) => f.source === source && f.url === entry.url)) old.found.push(entry);
+          const was = believed.get(old) ?? 3;
+          if (title && (!old.role || much > was || (much === was && areaOf(title) !== "staff" && areaOf(old.role) === "staff"))) { Object.assign(old, { role: title }, l.from && { source, url: url || old.url }); believed.set(old, much); }
+          continue;
+        }
+        const made = { profile, key: personKey({ name }), role: title, board, photo, source, url, duties: l.duties ?? "", found: [entry] }; believed.set(made, much); p.at.push(made);
       }
     }
   }

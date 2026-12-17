@@ -4,7 +4,7 @@
 import type { Contact, ProfileRow } from "./profile/fields";
 import { boardRole, personKey } from "./profile/person-record";
 import type { Dossier } from "./profile/organization-research";
-import type { ChartPerson } from "./profile/community";
+import type { ChartPerson, Named } from "./profile/community";
 import type { DirectoryPerson, PeopleQuery, SharedPerson } from "./profile/directory";
 import { nameKey } from "./store";
 
@@ -50,7 +50,7 @@ export async function keepPeople(db: D1Database, profile: string, { contacts, fo
       db.prepare(`INSERT INTO directory_people (id, name, name_key, email, linkedin, details, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, email = excluded.email, linkedin = excluded.linkedin, details = excluded.details, updated_at = excluded.updated_at`)
         .bind(id, c.name, nameKey(c.name), details.email ?? null, profileOf(details.linkedin), JSON.stringify(details), at),
-      db.prepare("INSERT OR REPLACE INTO directory_affiliations (profile, person, person_key, role, board, confirmed, source, url, updated_at, photo) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, (SELECT photo FROM directory_affiliations WHERE profile = ?1 AND person = ?2))")
+      db.prepare("INSERT OR REPLACE INTO directory_affiliations (profile, person, person_key, role, board, confirmed, source, url, updated_at, photo, duties, found) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, max(photo), max(duties), max(found) FROM directory_affiliations WHERE profile = ?1 AND person = ?2")
         .bind(profile, id, key, c.role ?? null, c.board || boardRole(c.role) ? 1 : 0, c.confirmed ? 1 : 0, c.source ?? null, c.url ?? null, at),
     );
   }
@@ -65,13 +65,13 @@ type Row = { id: string; name: string; details: string; updated_at: string; at: 
 /** People by part of a name, or everyone at one organization, for stewards. */
 export async function people(db: D1Database, { name = "", profile = "", id = "", cursor = "" }: PeopleQuery): Promise<{ people: DirectoryPerson[]; next: string | null }> {
   const size = 50, [lastKey = "", lastId = ""] = cursor ? JSON.parse(cursor) as string[] : [];
-  const { results } = await db.prepare(`SELECT p.id, p.name, p.name_key, p.details, p.updated_at, (SELECT json_group_array(json_object('id', o.id, 'name', o.name, 'key', a.person_key, 'role', a.role, 'board', a.board, 'confirmed', a.confirmed, 'source', a.source, 'url', a.url, 'photo', a.photo))
+  const { results } = await db.prepare(`SELECT p.id, p.name, p.name_key, p.details, p.updated_at, (SELECT json_group_array(json_object('id', o.id, 'name', o.name, 'key', a.person_key, 'role', a.role, 'board', a.board, 'confirmed', a.confirmed, 'source', a.source, 'url', a.url, 'photo', a.photo, 'duties', a.duties, 'found', json(a.found)))
       FROM directory_affiliations a JOIN directory_profiles o ON o.id = a.profile WHERE a.person = p.id) AS at
     FROM directory_people p WHERE (?1 = '' OR instr(p.name_key, ?1) > 0) AND (?2 = '' OR p.id IN (SELECT person FROM directory_affiliations WHERE profile = ?2)) AND (?6 = '' OR p.id = ?6) AND (p.name_key, p.id) > (?3, ?4) ORDER BY p.name_key, p.id LIMIT ?5`)
     .bind(nameKey(name), profile, lastKey, lastId, size + 1, id).all<Row & { name_key: string }>();
   const page = results.slice(0, size), last = page.at(-1);
   return { next: results.length > size && last ? JSON.stringify([last.name_key, last.id]) : null, people: page.map((r) => ({ id: r.id, name: r.name, ...JSON.parse(r.details), updatedAt: r.updated_at,
-    organizations: (JSON.parse(r.at) as Record<string, unknown>[]).map((o) => ({ id: String(o.id), name: String(o.name), key: String(o.key), board: !!o.board, confirmed: !!o.confirmed, ...(o.role ? { role: String(o.role) } : {}), ...(o.source ? { source: String(o.source) } : {}), ...(o.url ? { url: String(o.url) } : {}), ...(o.photo ? { photo: String(o.photo) } : {}) })) })) };
+    organizations: (JSON.parse(r.at) as Record<string, unknown>[]).map((o) => ({ id: String(o.id), name: String(o.name), key: String(o.key), board: !!o.board, confirmed: !!o.confirmed, ...(o.role ? { role: String(o.role) } : {}), ...(o.source ? { source: String(o.source) } : {}), ...(o.url ? { url: String(o.url) } : {}), ...(o.photo ? { photo: String(o.photo) } : {}), ...(o.duties ? { duties: String(o.duties) } : {}), ...(Array.isArray(o.found) ? { found: o.found as Named[] } : {}) })) })) };
 }
 /** Each organization's people as another system may have them: the directory ID and the name. */
 export async function shared(db: D1Database, profiles: string[]): Promise<Map<string, SharedPerson[]>> {
@@ -88,9 +88,9 @@ export async function personIds(db: D1Database, profile: ProfileRow["id"]): Prom
 }
 /** Everyone named at each of these organizations, for its chart. */
 export async function chartPeople(db: D1Database, profiles: string[]): Promise<Map<string, ChartPerson[]>> {
-  const { results } = await db.prepare("SELECT a.profile, a.person_key, a.role, a.board, a.confirmed, a.photo, a.source, a.url, p.id, p.name FROM json_each(?) j CROSS JOIN directory_affiliations a ON a.profile = j.value JOIN directory_people p ON p.id = a.person ORDER BY p.name_key, p.id LIMIT 600")
-    .bind(JSON.stringify(profiles)).all<{ profile: string; person_key: string; role: string | null; board: number; confirmed: number; photo: string | null; source: string | null; url: string | null; id: string; name: string }>();
+  const { results } = await db.prepare("SELECT a.profile, a.person_key, a.role, a.board, a.confirmed, a.photo, a.source, a.url, a.duties, a.found, p.id, p.name FROM json_each(?) j CROSS JOIN directory_affiliations a ON a.profile = j.value JOIN directory_people p ON p.id = a.person ORDER BY p.name_key, p.id LIMIT 600")
+    .bind(JSON.stringify(profiles)).all<{ profile: string; person_key: string; role: string | null; board: number; confirmed: number; photo: string | null; source: string | null; url: string | null; duties: string | null; found: string | null; id: string; name: string }>();
   const out = new Map<string, ChartPerson[]>();
-  for (const r of results) out.set(r.profile, [...out.get(r.profile) ?? [], { id: r.id, key: r.person_key, name: r.name, board: !!r.board, confirmed: !!r.confirmed, ...(r.role && { role: r.role }), ...(r.photo && { photo: r.photo }), ...(r.source && { source: r.source }), ...(r.url && { url: r.url }) }]);
+  for (const r of results) out.set(r.profile, [...out.get(r.profile) ?? [], { id: r.id, key: r.person_key, name: r.name, board: !!r.board, confirmed: !!r.confirmed, ...(r.role && { role: r.role }), ...(r.photo && { photo: r.photo }), ...(r.source && { source: r.source }), ...(r.url && { url: r.url }), ...(r.duties && { duties: r.duties }), ...(r.found && { found: JSON.parse(r.found) as Named[] }) }]);
   return out;
 }

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Alert, Box, Button, Chip, LinearProgress, Link as MuiLink, Paper, Stack, TextField, Typography } from "@mui/material";
+import { Alert, Avatar, Box, Button, Chip, LinearProgress, Link as MuiLink, Paper, Stack, TextField, Typography } from "@mui/material";
 import { Link, useSearchParams } from "react-router-dom";
 import type { DirectoryPerson } from "../../sos-lookup-mcp/src/profile/directory";
 import { useDirectory } from "./useDirectory";
@@ -23,13 +23,25 @@ export function DirectoryPeople() {
       <Box component="ul" sx={{ listStyle: "none", m: 0, p: 0 }}>
         {data?.people.map((p) => (
           <Box component="li" key={p.id} sx={{ px: { xs: 2, md: 3 }, py: 1.5, borderTop: 1, borderColor: "divider", overflowWrap: "anywhere" }}>
+            <Stack direction="row" gap={1.5} alignItems="flex-start">
+            {/* Opened from the organization's own page, without saying who asks. Initials stand when it does not load. */}
+            <Avatar src={p.organizations.find((o) => o.photo)?.photo} alt="" slotProps={{ img: { referrerPolicy: "no-referrer", loading: "lazy" } }} sx={{ width: 48, height: 48, bgcolor: "#0f766e", fontSize: "1rem" }}>{p.name.replace(/^(?:(?:the|very|rev|reverend|dr|fr|father|pastor|bishop|deacon|sister|rabbi)\b\.?\s*)+/i, "").split(/\s+/).filter((_, i, all) => !i || i === all.length - 1).map((w) => w[0]).join("").toUpperCase()}</Avatar>
+            <Box sx={{ minWidth: 0, flex: 1 }}>
             <Typography fontWeight={600}>{p.organizations[0] ? <MuiLink component={Link} underline="hover" to={"/admin?" + new URLSearchParams({ organization: p.organizations[0].id, person: p.organizations[0].key })}>{p.name}</MuiLink> : p.name}</Typography>
             {p.organizations.map((o) => (
-              <Stack key={o.id} direction="row" flexWrap="wrap" alignItems="center" columnGap={1}>
+              <Box key={o.id}>
+              <Stack direction="row" flexWrap="wrap" alignItems="center" columnGap={1}>
                 <Typography variant="body2">{o.role && o.role + " · "}<MuiLink component={Link} underline="hover" to={"/admin?organization=" + encodeURIComponent(o.id)}>{o.name}</MuiLink></Typography>
                 {o.board && <Chip size="small" variant="outlined" label="Board" />}
-                {!o.confirmed && <Typography variant="caption" color="text.secondary">From {o.source ?? "a report"}, not confirmed</Typography>}
+                {!o.confirmed && <Typography variant="caption" color="text.secondary">Not confirmed</Typography>}
               </Stack>
+              {o.duties && <Typography variant="body2" color="text.secondary" sx={{ maxWidth: "75ch", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{o.duties}</Typography>}
+              <Stack direction="row" flexWrap="wrap" columnGap={1.5}>
+                {(o.found ?? [{ source: o.source ?? "A report", url: o.url }]).map((f, i) => f.url
+                  ? <MuiLink key={i} variant="caption" href={f.url} target="_blank" rel="noopener noreferrer">{f.source}</MuiLink>
+                  : <Typography key={i} variant="caption" color="text.secondary">{f.source}</Typography>)}
+              </Stack>
+              </Box>
             ))}
             <Stack direction="row" flexWrap="wrap" columnGap={2}>
               {p.email && <MuiLink variant="body2" href={"mailto:" + p.email}>{p.email}</MuiLink>}
@@ -37,6 +49,8 @@ export function DirectoryPeople() {
               {p.linkedin && <MuiLink variant="body2" href={p.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</MuiLink>}
             </Stack>
             <Typography variant="caption" color="text.secondary">ID {p.id}</Typography>
+            </Box>
+            </Stack>
           </Box>
         ))}
       </Box>
