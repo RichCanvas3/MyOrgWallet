@@ -129,6 +129,15 @@ function graph(lead, first) {
 }
 
 // ── About, place and sources ──
+const inFull = n => n.toLocaleString('en-US'), share = (n, of) => { const p = of ? n / of * 100 : 0; return p && p < 1 ? 'under 1%' : Math.round(p) + '%'; };
+/** The town's people from the Census. Said to be the town's, so nobody reads it as the organization's. */
+function townsfolk(a) {
+  const list = (label, rows, of) => rows.length && group('about-census', text('h4', label), el('ul', {}, ...rows.map(([name, n]) => { const bar = el('i'); bar.style.width = Math.max(1, n / of * 100) + '%'; return el('li', { title: inFull(n) + ' people' }, text('span', name), group('about-bar', bar), text('b', share(n, of))); })));
+  return [text('p', inFull(a.people) + ' people live here. ' + share(a.bornAbroad, a.people) + ' were born in another country.'),
+    list('Race and origin people reported', a.groups, a.people), list('Language spoken at home, age 5 and over', a.languages.slice(0, 8), a.overFive),
+    text('small', 'U.S. Census Bureau, American Community Survey ' + a.years + ', estimates. This describes the town, not the members of this organization.', 'view-note'),
+    external('https://data.census.gov/', 'Census Bureau')];
+}
 const SUPPORT = { corroborated: 'Two or more independent sources agree', attributed: 'One named source gives a name and place', observed: 'One source mentions it' }, WORKING = { likely: 'Probably still working', unclear: 'Not clear whether it still works', unlikely: 'May have closed' };
 function about(lead, s) {
   const c = s.community, block = (title, ...kids) => { const own = kids.flat().filter(Boolean); return own.length && el('section', { className: 'about-block' }, text('h3', title), ...own); };
@@ -139,7 +148,7 @@ function about(lead, s) {
   const door = [lead.street, lead.city, lead.state].filter(Boolean).join(', ');
   const rows = ['site-of', 'parent', 'tradition', 'network-member', 'partner', 'shares-website'].flatMap(k => [false, true].flatMap(inv => { const l = links(k, inv); return l.length ? [group('about-links', text('span', relationLabel(k, inv) + (inv && l.length > 1 ? 's' : '')), group('', ...l.slice(0, 12), l.length > 12 && text('small', 'and ' + (l.length - 12) + ' more')))] : []; }));
   return [
-    block('What its own pages say', more(c?.about), c?.meetings && fact('Meets', c.meetings), fact('Founded', c?.founded), fact('Other names', c?.otherNames.join(' · ')), fact('Phone', c?.phone && el('a', { href: 'tel:' + c.phone.split(/[,;]/)[0].replace(/[^+\d]/g, ''), textContent: c.phone })), fact('Email', c?.email && el('a', { href: 'mailto:' + c.email, textContent: c.email }))),
+    block('What its own pages say', more(c?.about), c?.meetings && fact('Meets', c.meetings), fact('Also worships or ministers in', c?.languages?.join(', ')), fact('Founded', c?.founded), fact('Other names', c?.otherNames.join(' · ')), fact('Phone', c?.phone && el('a', { href: 'tel:' + c.phone.split(/[,;]/)[0].replace(/[^+\d]/g, ''), textContent: c.phone })), fact('Email', c?.email && el('a', { href: 'mailto:' + c.email, textContent: c.email }))),
     block('Beliefs, in its own words', more(c?.beliefs)),
     block('Programs', c?.programs.length && el('ul', { className: 'about-programs' }, ...c.programs.map(p => el('li', {}, p.url ? external(p.url, p.name) : p.name)))),
     block('Belongs with', rows),
@@ -148,6 +157,7 @@ function about(lead, s) {
     block('Where this came from', c && fact('Agreement', SUPPORT[c.support]), c?.working && fact('Estimate', WORKING[c.working.level] + (c.working.reasons.length ? ' (' + c.working.reasons.join('; ') + ')' : '')), c?.platforms.length && fact('Website runs on', c.platforms.join(', ')),
       c?.sources.map(r => group('about-source', text('strong', r.publisher + (r.count > 1 ? ' · ' + r.count + ' records' : '')), text('span', [r.name, r.place, r.tradition].filter(Boolean).join(' · ')), text('small', 'Seen ' + r.observedAt), r.url && external(r.url, 'Source'))),
       !c && (lead.evidence ?? []).map(e => group('about-source', text('strong', e.source), text('span', 'Gave the ' + e.field), e.url && external(e.url, 'Source')))),
+    block('People who live in ' + (s.area?.name ?? lead.city), s.area && townsfolk(s.area)),
     block('Also in ' + (lead.city || 'this town'), s.nearby.length && el('ul', { className: 'about-near' }, ...s.nearby.map(n => el('li', {}, el('a', { href: place({ organization: n.id, panel: 'About' }), textContent: n.name }), n.tradition && text('small', n.tradition))))),
   ];
 }

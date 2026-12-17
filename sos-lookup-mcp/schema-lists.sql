@@ -219,3 +219,5 @@ CREATE INDEX IF NOT EXISTS directory_claims_states ON directory_claims (state, u
 CREATE INDEX IF NOT EXISTS directory_claims_accounts ON directory_claims (account);
 -- An organization is linked to one account.
 CREATE UNIQUE INDEX IF NOT EXISTS directory_claims_one ON directory_claims (profile) WHERE state = 'accepted';
+-- Who lives in each town, from the Census Bureau's American Community Survey: src/profile/community.ts, Area. It describes the town.
+CREATE TABLE IF NOT EXISTS census_places (state TEXT NOT NULL, key TEXT NOT NULL, name TEXT NOT NULL, data TEXT NOT NULL CHECK (json_valid(data)), PRIMARY KEY (state, key)) WITHOUT ROWID;

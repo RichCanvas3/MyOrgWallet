@@ -14,6 +14,8 @@ export interface Community {
   /** Each name a source used, when it is not the profile's own. */
   otherNames: string[];
   about?: string; beliefs?: string; meetings?: string; founded?: string; size?: string; phone?: string; email?: string;
+  /** Other languages it says it worships or ministers in. Its own words on its own site, never worked out from names or pictures. */
+  languages?: string[];
   programs: { name: string; url?: string }[]; platforms: string[];
   /** Where it meets. Absent for an organization that may shelter people. */
   point?: { lat: number; lng: number; exact: boolean };
@@ -26,7 +28,9 @@ export interface Community {
 /** Someone on an organization's chart. */
 export interface ChartPerson { id: string; key: string; name: string; role?: string; board: boolean; confirmed: boolean; photo?: string; source?: string; url?: string }
 export interface ChartUnit { id: string; name: string; city?: string; people: ChartPerson[] }
-export interface Structure { community?: Community; relations: ShownRelation[]; people: ChartPerson[]; /** The organization over this one, with each of its locations, when it has more than one. */ whole?: { id: string; name: string; units: ChartUnit[] }; nearby: { id: string; name: string; tradition?: string }[] }
+/** The people who live in a town, from the Census Bureau. It describes the town and says nothing about who belongs to an organization. */
+export interface Area { name: string; years: string; people: number; groups: [string, number][]; bornAbroad: number; overFive: number; languages: [string, number][] }
+export interface Structure { area?: Area; community?: Community; relations: ShownRelation[]; people: ChartPerson[]; /** The organization over this one, with each of its locations, when it has more than one. */ whole?: { id: string; name: string; units: ChartUnit[] }; nearby: { id: string; name: string; tradition?: string }[] }
 
 // A title says which part of the organization somebody works in. Sites publish titles everywhere and charts almost nowhere.
 const signs: Record<string, RegExp> = {

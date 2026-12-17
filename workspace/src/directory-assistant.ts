@@ -52,8 +52,8 @@ export async function directoryAssistant(env: DirectoryEnv, who: Person, input: 
   const store = env.SOS_DIRECTORY, by: Steward = { id: who.address, label: who.account?.label?.trim().slice(0, 80) || "MyOrgWallet steward" };
   switch (input.action) {
     case "list": {
-      const { name, state, phase, topic, collection, standing, relation, cursor } = input;
-      return from<{ profiles: ProfileSummary[] }>(store.profiles({ name, state, phase, topic, collection, standing, relation, cursor } as never));
+      const { name, state, phase, topic, collection, standing, relation, tradition, city, language, people, cursor } = input;
+      return from<{ profiles: ProfileSummary[] }>(store.profiles({ name, state, phase, topic, collection, standing, relation, tradition, city, language, people, cursor } as never));
     }
     case "people": return from<{ people: DirectoryPerson[] }>(store.people({ name: String(input.name ?? "").slice(0, 120), profile: String(input.profile ?? "").slice(0, 80), id: String(input.id ?? "").slice(0, 60), cursor: String(input.cursor ?? "").slice(0, 400) }));
     // Its locations, networks and tradition, everyone named there, and what each source says.

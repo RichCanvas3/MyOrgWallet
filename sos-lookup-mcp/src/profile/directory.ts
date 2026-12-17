@@ -8,7 +8,7 @@ import type { OtherId } from "./organization-ids";
 
 /** Who is asking, already checked by the workspace. */
 export interface Steward { id: string; label: string }
-export interface ProfileQuery { name?: string; state?: string; phase?: string; topic?: string; collection?: string; standing?: string; since?: string; /** A network, tradition or organization it belongs with, such as "tradition:elca". */ relation?: string; cursor?: string }
+export interface ProfileQuery { /** A tradition, such as "tradition:baptist"; a town; a language it says it worships in; "yes" for only those with people on record. */ tradition?: string; city?: string; language?: string; people?: string; name?: string; state?: string; phase?: string; topic?: string; collection?: string; standing?: string; since?: string; /** A network, tradition or organization it belongs with, such as "tradition:elca". */ relation?: string; cursor?: string }
 export interface ProfileSummary { id: string; listing: string; name: string; city: string | null; state: string | null; phase: string | null; topics: string[]; website: string | null; ein: string | null; status: ProfileStanding; collection: string | null; mission: string; updatedAt: string; researchedAt: string | null; people: number }
 export interface ProfileDiscussion { turns: DiscussionTurn[]; finances?: Finances; checks?: Checks }
 /** Someone in the people directory, for stewards. `key` is the person's key on that organization's own record. */

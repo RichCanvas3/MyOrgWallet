@@ -8,8 +8,9 @@
 //
 // Florida publishes its file, and this login, for public use:
 // https://dos.fl.gov/sunbiz/other-services/data-downloads/quarterly-data
+import { createHash } from "node:crypto";
 import { execFileSync, spawn } from "node:child_process";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { createReadStream, chmodSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createInterface } from "node:readline";
@@ -30,7 +31,7 @@ import { listColumns, listRow } from "../src/profiles";
 import { profileFields, type ProfileFields } from "../src/profile/fields";
 import { matchKey, nameKey } from "../src/store";
 import { website } from "../src/websites";
-import { build, type Held } from "./churches";
+import { build, publishers, type Held } from "./churches";
 import type { Entity } from "../src/types";
 
 type Value = string | number | null | undefined;
@@ -81,8 +82,10 @@ async function register(code: string) {
 }
 /** A list of organizations with what is known of each (the fields of src/profile/fields.ts), as directory profiles. One already there is left as it is. */
 async function profileList(path: string, name: string) {
-  const at = new Date().toISOString(), rows = (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>[]).map((r) => listRow(r, name, at)), statements: string[] = [];
+  const at = new Date().toISOString(), rows = (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>[]).map((r) => listRow(r, name, at, (listing) => "d-" + createHash("sha256").update(listing).digest("hex").slice(0, 24))), statements: string[] = [];
   for (let i = 0; i < rows.length; i += 15) statements.push(`INSERT OR IGNORE INTO directory_profiles (${listColumns}) VALUES\n${rows.slice(i, i + 15).map((r) => "(" + r.map((v) => v === "" ? "''" : q(v)).join(",") + ")").join(",\n")};`);
+  const closed = (JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>[]).flatMap((r, i) => r.standing === "Closed" ? [rows[i]![0] as string] : []);
+  if (closed.length) statements.push(`UPDATE directory_profiles SET standing = 'Closed' WHERE updated_by = 'list' AND updated_at = ${q(at)} AND id IN (${closed.map((i) => q(i)).join(",")});`);
   run(statements.join("\n"));
   console.log(`${rows.length} rows read; the list now has ${ask<{ n: number }>(`SELECT count(*) AS n FROM directory_profiles WHERE collection = ${q(name)}`)[0]!.n}`);
 }
@@ -90,6 +93,26 @@ async function profileList(path: string, name: string) {
 function all<T>(sql: string, size = 8000): T[] { const out: T[] = []; for (;;) { const page = ask<T>(`${sql} LIMIT ${size} OFFSET ${out.length}`); out.push(...page); if (page.length < size) return out; } }
 /** The Colorado church directory, as exported from ap-demos (scripts/churches.ts says what is left out). Safe to run again: an organization
  *  already here keeps what it has and gains only what it lacks, and a person keeps their ID. */
+const SOURCES = new Set([...Object.values(publishers), "Colorado church directory"]);
+/** Who lives in each town of the United States: the Census Bureau's American Community Survey, five-year tables as published. Each town's row, and nothing smaller. */
+async function census(from: string) {
+  const years = "2020–2024", table = async (id: string) => { const m = new Map<string, number[]>(); let head: string[] = []; for await (const line of createInterface({ input: createReadStream(join(from, id + ".dat")) })) { const c = line.split("|"); if (!head.length) { head = c; continue; } if (c[0]!.startsWith("1600000US")) m.set(c[0]!, c.slice(1).filter((_, i) => i % 2 === 0).map(Number)); } return m; };
+  const names = new Map<string, string>(); let at: number[] = [];
+  for await (const line of createInterface({ input: createReadStream(join(from, "geos.txt")) })) { const c = line.split("|"); if (!at.length) { at = ["GEO_ID", "NAME", "STUSAB"].map((k) => c.indexOf(k)); continue; } if (c[at[0]!]!.startsWith("1600000US")) names.set(c[at[0]!]!, c[at[1]!]! + "|" + c[at[2]!]!); }
+  const [origin, birth, tongue] = [await table("b03002"), await table("b05002"), await table("c16001")], rows = new Map<string, Value[]>();
+  for (const [id, n] of origin) {
+    const [full, state] = (names.get(id) ?? "|").split("|") as [string, string], name = full.replace(/,[^,]*$/, "").replace(/ (?:city and county|consolidated government|metropolitan government|unified government|metro government|urban county|city|town|village|borough|municipality|CDP)(?: \(balance\))?$/, ""), people = n[0]!, b = birth.get(id), l = tongue.get(id);
+    if (!state || !(people > 0) || !b || !l) continue;
+    const some = (v: [string, number][]) => v.filter(([, k]) => k > 0).sort((x, y) => y[1] - x[1]);
+    const data = { years, people, groups: some([["White", n[2]!], ["Black or African American", n[3]!], ["American Indian or Alaska Native", n[4]!], ["Asian", n[5]!], ["Native Hawaiian or Pacific Islander", n[6]!], ["Some other race", n[7]!], ["Two or more races", n[8]!], ["Hispanic or Latino, of any race", n[11]!]]), bornAbroad: b[12]!, overFive: l[0]!,
+      languages: some([["English only", l[1]!], ["Spanish", l[2]!], ["French, Haitian or Cajun", l[5]!], ["German or other West Germanic", l[8]!], ["Russian, Polish or other Slavic", l[11]!], ["Other Indo-European", l[14]!], ["Korean", l[17]!], ["Chinese", l[20]!], ["Vietnamese", l[23]!], ["Tagalog", l[26]!], ["Other Asian and Pacific Island", l[29]!], ["Arabic", l[32]!], ["Other languages", l[35]!]]) };
+    if (data.groups.reduce((s, [, k]) => s + k, 0) !== people) throw Error(full + " does not add up");
+    // SQLite's upper() leaves "ñ" alone, and half the lists drop it: both spellings are kept.
+    for (const spelt of new Set([name, name.normalize("NFD").replace(/[\u0300-\u036f]/g, "")])) { const key = spelt.replace(/[a-z]/g, (c) => c.toUpperCase()), k = state + "|" + key, old = rows.get(k); if (!old || JSON.parse(old[3] as string).people < people) rows.set(k, [state, key, name, JSON.stringify(data)]); }
+  }
+  if (rows.size < 25_000) throw Error("Only " + rows.size + " towns were read");
+  const list = [...rows.values()]; for (let i = 0; i < list.length; i += 4000) { const part: string[] = []; for (let j = i; j < Math.min(i + 4000, list.length); j += 40) part.push(`INSERT OR REPLACE INTO census_places (state, key, name, data) VALUES\n${list.slice(j, Math.min(j + 40, i + 4000)).map((r) => "(" + r.map(q).join(",") + ")").join(",\n")};`); run(part.join("\n")); console.log(Math.min(i + 4000, list.length) + " of " + list.length + " towns"); }
+}
 async function churches(path: string, check: boolean) {
   const at = new Date().toISOString(), LIST = "Colorado churches";
   const held: Held = {
@@ -98,35 +121,44 @@ async function churches(path: string, check: boolean) {
     websites: [...all<{ o: string; d: string }>("SELECT w.owner o, w.domain d FROM websites w JOIN faith_places f ON f.id = w.owner WHERE f.state = 'CO' AND f.id NOT LIKE 'church:%' ORDER BY w.owner, w.domain"), ...all<{ o: string; d: string }>("SELECT w.owner o, w.domain d FROM websites w JOIN nonprofits f ON w.owner = 'ein:' || f.ein WHERE f.state = 'CO' ORDER BY w.owner, w.domain")],
   };
   const { profiles, people, left } = build(JSON.parse(readFileSync(path, "utf8")), held, at);
-  const here = new Map(all<{ id: string; record: string }>("SELECT id, record FROM directory_profiles WHERE state = 'CO' ORDER BY id").map((r) => [r.id, r.record])), sql: string[] = [], bad: string[] = [];
+  const here = new Map(all<{ id: string; record: string; by: string; at: string; collection: string }>("SELECT id, record, updated_by AS by, updated_at AS at, collection FROM directory_profiles WHERE state = 'CO' ORDER BY id").map((r) => [r.id, r])), sql: string[] = [], bad: string[] = [];
   const add = (table: string, columns: string, rows: Value[][], how = "INSERT OR REPLACE") => { for (let i = 0; i < rows.length; i += 20) sql.push(`${how} INTO ${table} (${columns}) VALUES\n${rows.slice(i, i + 20).map((r) => "(" + r.map((v) => v === "" ? "''" : q(v)).join(",") + ")").join(",\n")};`); };
   const fresh: Value[][] = []; let filled = 0;
   const clean = profiles.flatMap((p) => { try { return [{ ...p, record: profileFields(p.fields) }]; } catch (e) { try { return [{ ...p, record: profileFields({ ...p.fields, website: "", sites: [], street: "" }) }]; } catch { bad.push(p.fields.name + ": " + String(e).slice(0, 80)); return []; } } });
   for (const p of clean) {
     const old = here.get(p.id);
     if (!old) { const f = p.record; fresh.push([p.id, p.listing, f.name, nameKey(f.name) || f.name, f.state ?? "", f.ein.replace("-", "") || null, null, LIST, JSON.stringify(f), at, at, "list"]); continue; }
-    const was = JSON.parse(old) as ProfileFields, next = { ...was }, gained: string[] = [];
-    for (const k of ["city", "website", "mission", "street", "postalCode"] as const) if (!was[k] && p.record[k]) { Object.assign(next, { [k]: p.record[k] }); gained.push(k); }
-    if (!was.sites.length && p.record.sites.length) { next.sites = p.record.sites; gained.push("sites"); }
+    const was = JSON.parse(old.record) as ProfileFields, next = { ...was }, gained: string[] = [];
+    // What an earlier load of these lists gave is put right. What anything else gave stays.
+    const ours = (k: string) => k === "street" || k === "postalCode" ? true : was.evidence.some((e) => e.field === k && SOURCES.has(e.source)), mine = old.by === "list" && (old.collection === LIST || was.evidence.some((e) => SOURCES.has(e.source)));
+    if (mine && old.collection === LIST && p.record.name !== was.name) { next.name = p.record.name; gained.push("name"); }
+    for (const k of ["city", "website", "mission", "street", "postalCode"] as const) if ((!was[k] && p.record[k]) || (mine && ours(k) && (was[k] ?? "") !== (p.record[k] ?? ""))) { Object.assign(next, { [k]: p.record[k] }); if (!p.record[k] && (k === "street" || k === "postalCode")) delete next[k]; gained.push(k); }
+    if ((!was.sites.length || (mine && old.collection === LIST)) && JSON.stringify(was.sites) !== JSON.stringify(p.record.sites)) { next.sites = p.record.sites; gained.push("sites"); }
     if (!gained.length) continue;
-    next.evidence = [...was.evidence, ...p.record.evidence.filter((e) => gained.includes(e.field) && !was.evidence.some((w) => w.field === e.field))];
-    sql.push(`UPDATE directory_profiles SET record = ${q(JSON.stringify(next))}, updated_at = ${q(at)}, updated_by = 'list' WHERE id = ${q(p.id)} AND record = ${q(old)};`); filled++;
+    next.evidence = [...was.evidence.filter((e) => !gained.includes(e.field)), ...p.record.evidence.filter((e) => gained.includes(e.field))];
+    sql.push(`UPDATE directory_profiles SET record = ${q(JSON.stringify(next))}, name = ${q(next.name)}, name_key = ${q(nameKey(next.name) || next.name)}, updated_at = ${q(at)}, updated_by = 'list' WHERE id = ${q(p.id)} AND updated_at = ${q(old.at)};`); filled++;
   }
   const ids = new Set(clean.map((p) => p.id)), at2 = (o: string) => ids.has(o) || !/^(?:ein|d)-/.test(o);
   add("directory_profiles", listColumns, fresh, "INSERT OR IGNORE");
-  sql.push(`DELETE FROM directory_relations WHERE profile IN (SELECT profile FROM directory_community);`);
+  // One that this list made and no longer stands by (two churches once taken for one, say) goes, unless somebody has worked on it since.
+  const stale = [...here.values()].filter((r) => r.collection === LIST && r.by === "list" && !ids.has(r.id)).map((r) => r.id), touched = new Set(all<{ id: string }>("SELECT profile AS id FROM directory_claims UNION SELECT profile FROM directory_affiliations WHERE confirmed = 1 UNION SELECT profile FROM directory_discussions WHERE profile IS NOT NULL ORDER BY id").map((r) => r.id)), gone = stale.filter((i) => !touched.has(i));
+  for (let i = 0; i < gone.length; i += 100) { const l = gone.slice(i, i + 100).map(q).join(","); sql.push(`DELETE FROM directory_profiles WHERE id IN (${l}) AND updated_by = 'list';`, `DELETE FROM directory_listings WHERE profile IN (${l});`); }
+  sql.push(`DELETE FROM directory_relations WHERE profile IN (SELECT profile FROM directory_community);`, `DELETE FROM directory_community WHERE at < ${q(at)};`, `DELETE FROM directory_listings WHERE profile IN (SELECT id FROM directory_profiles WHERE collection = ${q(LIST)});`,
+    `DELETE FROM directory_affiliations WHERE confirmed = 0 AND updated_at < ${q(at)} AND source IN (${[...SOURCES].map((s) => q(s)).join(",")});`);
   add("directory_community", "profile, place, tradition, at, data", clean.map((p) => [p.id, p.community.point || p.community.meetings || p.record.city ? p.record.city ?? null : null, p.relations.find((r) => r.kind === "tradition")?.name ?? null, at, JSON.stringify(p.community)]));
   add("directory_relations", "profile, kind, target, name, source", clean.flatMap((p) => p.relations.filter((r) => at2(r.target)).map((r) => [p.id, r.kind, r.target, r.name, r.source ?? null])));
   add("directory_listings", "listing, profile", clean.flatMap((p) => [p.listing, ...p.keys].map((k) => [k, p.id])));
   const placed = clean.flatMap((p) => p.place ? [{ ...p.place, website: p.record.website }] : []);
-  add("faith_places", "id, state, name, match_key, faith, place, city, ein, as_of, loaded", placed.map((p) => [p.id, "CO", p.name, matchKey(p.name) || p.name, p.faith, "place-of-worship", p.city || null, null, at.slice(0, 10), at]));
+  add("faith_places", "id, state, name, match_key, faith, place, city, ein, as_of, loaded", placed.map((p) => [p.id, "CO", p.name, matchKey(p.name) || p.name, p.faith, p.organization ? "religious-organization" : "place-of-worship", p.city || null, null, at.slice(0, 10), at]));
   sql.push(`DELETE FROM faith_places WHERE id LIKE 'church:%' AND loaded < ${q(at)};`);
   add("websites", "owner, domain, url, source", placed.flatMap((p) => { const w = website(p.id, p.website, "Colorado church directory"); return w ? [[w.owner, w.domain, w.url, w.source]] : []; }));
   const known = people.filter((p) => p.at.some((a) => ids.has(a.profile)));
   add("directory_people", "id, name, name_key, details, created_at, updated_at", known.map((p) => [p.id, p.name, nameKey(p.name), "{}", at, at]), "INSERT OR IGNORE");
   add("directory_affiliations", "profile, person, person_key, role, board, confirmed, source, url, updated_at, photo", known.flatMap((p) => p.at.filter((a) => ids.has(a.profile)).map((a) => [a.profile, p.id, a.key, a.role || null, a.board ? 1 : 0, 0, a.source, a.url || null, at, a.photo || null])), "INSERT OR IGNORE");
+  const now = new Set(known.map((p) => p.id)), past = all<{ id: string }>(`SELECT DISTINCT person AS id FROM directory_affiliations WHERE confirmed = 0 AND source IN (${[...SOURCES].map((s) => q(s)).join(",")}) ORDER BY id`).map((r) => r.id).filter((i) => !now.has(i));
+  for (let i = 0; i < past.length; i += 100) sql.push(`DELETE FROM directory_people WHERE id IN (${past.slice(i, i + 100).map((v) => q(v)).join(",")}) AND details = '{}' AND id NOT IN (SELECT person FROM directory_affiliations);`);
   const how = clean.reduce<Record<string, number>>((m, p) => ({ ...m, [p.how]: (m[p.how] ?? 0) + 1 }), {});
-  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, gainedDetails: filled, how, people: known.length, left, refused: bad });
+  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, changed: filled, removed: gone.length, kept: stale.length - gone.length, how, people: known.length, left, refused: bad });
   if (check) return;
   // D1 takes a file at a time. The order above puts profiles before what points at them.
   for (let i = 0, part: string[] = [], size = 0; i <= sql.length; i++) { if (i === sql.length || size > 4_000_000) { if (part.length) run(part.join("\n")); part = []; size = 0; console.log(`${i} of ${sql.length} statements`); } if (i < sql.length) { part.push(sql[i]!); size += sql[i]!.length; } }
@@ -311,9 +343,10 @@ try {
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
   else if (what === "profiles") await profileList(rest[0]!, rest[1]!);
   else if (what === "churches") await churches(rest[0]!, rest.includes("--check"));
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles, churches or counts.");
+  else if (what === "census") await census(rest[0]!);
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles, churches, census or counts.");
   // Profiles are not one of the records the filters count.
-  if (what !== "profiles" && !rest.includes("--check")) await counts();
+  if (what !== "profiles" && what !== "census" && !rest.includes("--check")) await counts();
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

@@ -6,12 +6,14 @@ import type { ProfileSummary } from "../../sos-lookup-mcp/src/profile/directory"
 import { workPhases, workTopics } from "../../sos-lookup-mcp/src/work-concepts";
 import { useDirectory } from "./useDirectory";
 
-type Page = { profiles: ProfileSummary[]; total: number; next: string | null; collections: string[] };
-const fields = ["name", "state", "phase", "topic", "collection", "relation"] as const;
+type Page = { profiles: ProfileSummary[]; total: number; next: string | null; collections: string[]; traditions: { id: string; name: string; n: number }[] };
+/** The languages read from a congregation's own pages (sos-lookup-mcp/scripts/church-join). */
+const languages = ["American Sign Language", "Amharic", "Arabic", "Burmese", "Chinese", "Hebrew", "Karen", "Korean", "Latin", "Nepali", "Polish", "Portuguese", "Russian", "Spanish", "Swahili", "Tagalog", "Vietnamese"];
+const fields = ["name", "state", "phase", "topic", "collection", "relation", "tradition", "city", "language", "people", "standing"] as const;
 const bare = (url: string) => url.replace(/^https?:\/\/(?:www\.)?/i, "").replace(/\/$/, "");
 /** The directory's researched organizations: one list, narrowed by place, by the work they do and by the list they came from. */
 export function DirectoryProfiles() {
-  const [at, setAt] = useSearchParams(), [name, setName] = useState(at.get("name") ?? ""), [previous, setPrevious] = useState<string[]>([]), [cursor, setCursor] = useState("");
+  const [at, setAt] = useSearchParams(), [name, setName] = useState(at.get("name") ?? ""), [city, setCity] = useState(at.get("city") ?? ""), [previous, setPrevious] = useState<string[]>([]), [cursor, setCursor] = useState("");
   const query = Object.fromEntries(fields.map((f) => [f, at.get(f) ?? ""]));
   const { data, error, loading, retry } = useDirectory<Page>({ action: "list", ...query, ...(cursor && { cursor }) });
   const choose = (change: Record<string, string>) => {
@@ -24,7 +26,7 @@ export function DirectoryProfiles() {
   return (
     <Paper variant="outlined" sx={{ mt: 2, borderRadius: 2, overflow: "hidden" }}>
       <Box component="form" sx={{ p: { xs: 2, sm: 3 }, display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr 1fr", md: "minmax(0, 1.4fr) 150px 170px 1fr auto" } }}
-        onSubmit={(e) => { e.preventDefault(); choose({ name: name.trim() }); }}>
+        onSubmit={(e) => { e.preventDefault(); choose({ name: name.trim(), city: city.trim() }); }}>
         <TextField label="Organization name" size="small" type="search" value={name} onChange={(e) => setName(e.target.value)} sx={{ gridColumn: { xs: "1 / -1", md: "auto" } }} slotProps={{ htmlInput: { maxLength: 200 } }} />
         <TextField select label="State" size="small" value={query.state} onChange={(e) => choose({ state: e.target.value })}>
           <MenuItem value="">All states</MenuItem>
@@ -39,12 +41,30 @@ export function DirectoryProfiles() {
           {topics.map((t) => <MenuItem key={t.id} value={t.label.toLowerCase()}>{t.label}</MenuItem>)}
         </TextField>
         <Button type="submit" variant="contained" disableElevation sx={{ textTransform: "none" }}>Search</Button>
-        {!!data?.collections.length && (
-          <TextField select label="From the list" size="small" value={query.collection} onChange={(e) => choose({ collection: e.target.value })} sx={{ gridColumn: "1 / -1", maxWidth: { md: 360 } }}>
-            <MenuItem value="">Any list</MenuItem>
-            {data.collections.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+        <Box sx={{ gridColumn: "1 / -1", display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr 1fr", md: "repeat(6, minmax(0, 1fr))" } }}>
+          <TextField label="City or town" size="small" value={city} onChange={(e) => setCity(e.target.value)} slotProps={{ htmlInput: { maxLength: 80 } }} />
+          <TextField select label="Faith tradition" size="small" value={data?.traditions || !query.tradition ? query.tradition : ""} onChange={(e) => choose({ tradition: e.target.value })}>
+            <MenuItem value="">Any tradition</MenuItem>
+            {data?.traditions.map((t) => <MenuItem key={t.id} value={t.id}>{t.name} ({t.n.toLocaleString("en-US")})</MenuItem>)}
           </TextField>
-        )}
+          <TextField select label="Language" size="small" value={query.language} onChange={(e) => choose({ language: e.target.value })}>
+            <MenuItem value="">Any language</MenuItem>
+            {languages.map((l) => <MenuItem key={l} value={l}>{l}</MenuItem>)}
+          </TextField>
+          <TextField select label="People" size="small" value={query.people} onChange={(e) => choose({ people: e.target.value })}>
+            <MenuItem value="">With or without</MenuItem>
+            <MenuItem value="yes">With people on record</MenuItem>
+          </TextField>
+          <TextField select label="Standing" size="small" value={query.standing} onChange={(e) => choose({ standing: e.target.value })}>
+            <MenuItem value="">Any standing</MenuItem>
+            <MenuItem value="Listed">Listed</MenuItem>
+            <MenuItem value="Closed">Closed</MenuItem>
+          </TextField>
+          <TextField select label="From the list" size="small" value={data?.collections || !query.collection ? query.collection : ""} onChange={(e) => choose({ collection: e.target.value })}>
+            <MenuItem value="">Any list</MenuItem>
+            {data?.collections.map((c) => <MenuItem key={c} value={c}>{c}</MenuItem>)}
+          </TextField>
+        </Box>
       </Box>
       {query.relation && <Chip sx={{ ml: { xs: 2, sm: 3 }, mb: 2 }} label={"Belongs with: " + (at.get("about") ?? query.relation)} onDelete={() => choose({ relation: "" })} />}
       {loading && <LinearProgress aria-label="Loading organizations" />}

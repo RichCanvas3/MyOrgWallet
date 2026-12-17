@@ -86,3 +86,35 @@ test("another listing of the same organization opens the one profile", async () 
   await db.prepare("INSERT INTO directory_listings VALUES ('church:abc', ?)").bind(first.id).run();
   assert.equal((await openListing(db, "church:abc", me)).id, first.id);
 });
+
+const alone = (candidates: object[], sources: object[]): Exported => ({ networks: [], organizations: [], candidates, sources }) as unknown as Exported;
+test("a church found on a map keeps the listing it has here, its tax ID, and only the languages it says itself", () => {
+  const x = alone([church("j1", "Templo Monte Sinai", "Pueblo", { ein: "841234567", listings: ["overture:sinai"], languages: ["Spanish"], website: undefined })], [{ id: "sj1", dataset: "osm-places", rawName: "Templo Monte Sinai", observedAt: "2026-12-17", sourceUrl: "https://www.openstreetmap.org/node/1" }]);
+  const [p] = build(x, { ...held, places: [{ id: "overture:sinai", name: "Monte Sinai", city: null, ein: null }] }, "2026-12-17T00:00:00.000Z").profiles;
+  assert.deepEqual([p!.id, p!.keys, p!.community.languages, p!.community.sources[0]!.publisher], ["ein-841234567", ["overture:sinai"], ["Spanish"], "© OpenStreetMap contributors"]);
+});
+test("a denomination's shared website does not put one Baptist church over the others", () => {
+  const x = { ...alone([church("a", "Berkeley Baptist Church", "Denver"), church("b", "Judson Baptist Church", "Aurora")], ["a", "b"].map((n) => ({ id: "s" + n, dataset: "web-enrichment", rawName: "x", observedAt: "2026-06-29" }))), organizations: [{ orgId: "g", name: "American Baptist Churches", campusCandidateIds: ["a", "b"], affiliationKind: "single_org", resolutionReason: "shared_root_domain" }] };
+  const { profiles } = build(x, { nonprofits: [], places: [], websites: [] }, "2026-12-17T00:00:00.000Z");
+  assert.deepEqual([profiles.length, profiles.some((p) => p.relations.some((r) => r.kind === "site-of"))], [2, false]);
+});
+test("who lives in the town is given as the town's, and only where the organization's town is known", async () => {
+  const db = testDb(), at = "2026-12-17T00:00:00.000Z", area = { years: "2020–2024", people: 100, groups: [["White", 100]], bornAbroad: 5, overFive: 90, languages: [["English only", 90]] };
+  await db.prepare("INSERT INTO census_places VALUES ('CO', 'PUEBLO', 'Pueblo', ?)").bind(JSON.stringify(area)).run();
+  for (const [id, city] of [["d-1", "Pueblo"], ["d-2", ""]] as const) { const f = profileFields({ name: "Hope " + id, state: "CO", city }), row = [id, id, f.name, f.name.toUpperCase(), "CO", null, null, "Churches", JSON.stringify(f), at, at, "list"]; await db.prepare(`INSERT INTO directory_profiles (${listColumns}) VALUES (${row.map(() => "?").join(",")})`).bind(...row).run(); }
+  assert.deepEqual([(await structure(db, "d-1")).area, (await structure(db, "d-2")).area], [{ name: "Pueblo", ...area }, undefined]);
+});
+test("the directory narrows by tradition, town, language and whether anyone is on record", async () => {
+  const db = testDb(), at = "2026-12-17T00:00:00.000Z";
+  for (const p of build(exported(), held, at).profiles) {
+    const f = profileFields(p.fields), row = [p.id, p.listing, f.name, f.name.toUpperCase(), "CO", null, null, "Churches", JSON.stringify(f), at, at, "list"];
+    await db.prepare(`INSERT INTO directory_profiles (${listColumns}) VALUES (${row.map(() => "?").join(",")})`).bind(...row).run();
+    await db.prepare("INSERT INTO directory_community VALUES (?, ?, NULL, ?, ?)").bind(p.id, f.city, at, JSON.stringify({ ...p.community, ...(f.city === "Erie" && { languages: ["Spanish"] }) })).run();
+  }
+  const erie = (await profilesPage(db, { city: "erie" })).profiles[0]!.id;
+  await db.prepare("INSERT INTO directory_relations VALUES (?, 'tradition', 'tradition:baptist', 'Baptist', NULL)").bind(erie).run();
+  assert.deepEqual((await profilesPage(db, { language: "Spanish" })).profiles.map((p) => p.id), [erie]);
+  const page = await profilesPage(db, { tradition: "tradition:baptist" });
+  assert.deepEqual([page.profiles.map((p) => p.id), page.traditions.map((t) => ({ ...t }))], [[erie], [{ id: "tradition:baptist", name: "Baptist", n: 1 }]]);
+  assert.equal((await profilesPage(db, { people: "yes" })).total, 0);
+});

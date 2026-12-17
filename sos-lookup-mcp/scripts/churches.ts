@@ -13,17 +13,17 @@ import { organizationSiteUrl } from "../src/profile/organization-sites";
 import { personKey } from "../src/profile/person-record";
 import { matchKey, nameKey } from "../src/store";
 
-type Leader = { role: string; name: string; imageUrl?: string };
-export interface Candidate { crowdChurchId: string; demoId: string; preferredName: string; competingNames: string[]; city?: string; address?: string; website?: string; denominationLabel?: string; denominationUri?: string; sourceRecordIds: string[]; socials: { platform: string; url: string; active?: boolean }[]; leadership?: Leader[]; phone?: string; serviceTimes?: string; foundedYear?: string; sizeTier?: string; techStack?: string[]; missionStatement?: string; about?: string; beliefs?: string; ministries?: string[]; ministryDetails?: { name: string; website?: string }[]; networks?: string[]; partners?: string[]; verificationState: string; liveness?: { status: string; reasons: string[] }; geo?: { lat: number; lng: number; source: string }; places: string[] }
+type Leader = { role: string; name: string; imageUrl?: string; /** The page that names them. */ url?: string };
+export interface Candidate { crowdChurchId: string; demoId: string; preferredName: string; competingNames: string[]; city?: string; address?: string; website?: string; denominationLabel?: string; denominationUri?: string; sourceRecordIds: string[]; socials: { platform: string; url: string; active?: boolean }[]; leadership?: Leader[]; phone?: string; serviceTimes?: string; foundedYear?: string; sizeTier?: string; techStack?: string[]; missionStatement?: string; about?: string; beliefs?: string; ministries?: string[]; ministryDetails?: { name: string; website?: string }[]; networks?: string[]; partners?: string[]; verificationState: string; liveness?: { status: string; reasons: string[] }; geo?: { lat: number; lng: number; source: string }; places: string[]; /** Found by scripts/church-join: its tax ID, the map listings it has here, and the languages it says it worships in. */ ein?: string; listings?: string[]; languages?: string[]; /** A ministry, a mission or another faith organization, not a congregation. */ organization?: boolean }
 export interface Source { id: string; dataset: string; rawName: string; rawCity?: string; rawAddress?: string; rawWebsite?: string; rawDenomination?: string; rawEmail?: string; rawParentOrg?: string; rawNote?: string; observedAt: string; sourceUrl?: string }
 export interface Group { orgId: string; name: string; website?: string; campusCandidateIds: string[]; affiliationKind: string; resolutionReason: string }
 export interface Exported { candidates: Candidate[]; organizations: Group[]; sources: Source[]; networks: [string, string | null][] }
 export interface Held { nonprofits: { ein: string; name: string; dba: string | null; street: string | null; city: string | null; zip: string | null }[]; places: { id: string; name: string; city: string | null; ein: string | null }[]; websites: { o: string; d: string }[] }
 
 export interface Person { id: string; name: string; at: { profile: string; key: string; role: string; board: boolean; photo: string; source: string; url: string }[] }
-export interface Built { id: string; listing: string; keys: string[]; place?: { id: string; name: string; city: string; faith: string | null }; fields: Record<string, unknown>; community: Community; relations: Relation[]; how: string }
+export interface Built { /** The candidates it was made from. */ from: string[]; id: string; listing: string; keys: string[]; place?: { id: string; name: string; city: string; faith: string | null; organization?: boolean }; fields: Record<string, unknown>; community: Community; relations: Relation[]; how: string }
 
-const publishers: Record<string, string> = { "denomination-directory": "Denomination directory", "osm-places": "OpenStreetMap", "web-social-crawl": "Public websites and social pages", "civic-open-data": "Open civic data", "web-tech-crawl": "Church website", "commercial-list": "Commercial church directory, 2023", "web-enrichment": "Church website", "fr-richcanvas": "Front Range church graph, August 2024", "global-church-api": "Global.Church" };
+export const publishers: Record<string, string> = { "denomination-directory": "Denomination directory", "osm-places": "© OpenStreetMap contributors", "overture": "Overture Maps", "irs-list": "IRS tax-exempt organizations", "co-register": "Colorado Secretary of State", "own-site": "Church website", "sbc-list": "Southern Baptist Convention church directory", "web-social-crawl": "Public websites and social pages", "civic-open-data": "Open civic data", "web-tech-crawl": "Church website", "commercial-list": "Commercial church directory, 2023", "web-enrichment": "Church website", "fr-richcanvas": "Front Range church graph, August 2024", "global-church-api": "Global.Church" };
 const hash = (s: string, n = 24) => createHash("sha256").update(s).digest("hex").slice(0, n);
 const uuid = (s: string) => { const h = hash(s, 32); return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20)}`; };
 const small = new Set(["a", "an", "and", "at", "by", "de", "del", "en", "for", "in", "la", "las", "los", "of", "on", "the", "to", "y"]);
@@ -45,8 +45,8 @@ export function namesIn(printed: string): string[] {
   return bare.split(" ").filter((w) => /\p{L}/u.test(w)).length >= 2 ? [n] : [];
 }
 const role = (r: string) => { const t = tidy(r).slice(0, 120); return /^(?:leader|contact|staff|member|team)$/i.test(t) ? "" : t; };
-const short: Record<string, string> = { SPGS: "Springs", JCT: "Junction", VLG: "Village", FT: "Fort", HTS: "Heights", HGTS: "Heights", "RNCH": "Ranch", LK: "Lake", CTY: "City", PK: "Park", MTN: "Mountain" };
-const town = (c?: string | null) => { const t = (c ?? "").replace(/,.*$/, "").trim().split(/\s+/).map((w) => short[w.toUpperCase()] ?? w).join(" "); return !t || /unknown|\d/i.test(t) ? "" : tidy(t); };
+const short: Record<string, string> = { SPGS: "Springs", JCT: "Junction", VLG: "Village", FT: "Fort", HTS: "Heights", HGTS: "Heights", "RNCH": "Ranch", LK: "Lake", CTY: "City", PK: "Park", MTN: "Mountain", SPR: "Springs", HGHLNDS: "Highlands", HGLNDS: "Highlands", GRND: "Grand", SPRGS: "Springs", SPRINGSS: "Springs", VILLAG: "Village" };
+export const town = (c?: string | null) => { const t = (c ?? "").replace(/,.*$/, "").trim().split(/\s+/).map((w, _, all) => short[w.toUpperCase()] ?? (all.join("") === all.join("").toUpperCase() ? tidy(w) : w)).join(" "); return !t || /unknown|\d/i.test(t) ? "" : /^canon city$/i.test(t) ? "Cañon City" : tidy(t); };
 /** "615 Evans St, Erie, CO 80516" is a street and a ZIP code. */
 export function streetOf(address?: string, city = ""): { street: string; postalCode: string } {
   const a = (address ?? "").replace(/\s+/g, " ").trim(), postalCode = /(?:CO|Colorado|,)\s*,?\s*(8[01]\d{3})(?:-\d{4})?\b|\b(8[01]\d{3})\s*(?:,?\s*(?:USA|United States))?$/.exec(a)?.slice(1).find(Boolean) ?? "";
@@ -55,15 +55,20 @@ export function streetOf(address?: string, city = ""): { street: string; postalC
   return { street: /^\d+\w?\s+\S/.test(street) && street.length <= 120 && !/[<>@]/.test(street) ? tidy(street.split(/,\s*(?=[A-Z][a-z]+$)/)[0]!) : "", postalCode };
 }
 /** "3325 S Federal Blvd" and "3325 South Federal Boulevard, 80110" are one door. */
-const door = (s: string) => { const w = nameKey(s).split(" ").filter((x) => !/^(?:N|S|E|W|NW|NE|SW|SE|NORTH|SOUTH|EAST|WEST)$/.test(x)); return /^\d/.test(w[0] ?? "") && w[1] ? w[0] + " " + w[1] : ""; };
+export const door = (s: string) => { const w = nameKey(s).split(" ").filter((x) => !/^(?:N|S|E|W|NW|NE|SW|SE|NORTH|SOUTH|EAST|WEST)$/.test(x)); return /^\d/.test(w[0] ?? "") && w[1] ? w[0] + " " + w[1] : ""; };
 /** "Saint John's Lutheran Church" and "St Johns Lutheran Church of Denver" in one town. The kind of church stays in the name. */
-const loose = (n: string, city: string) => { const t = nameKey(city), w = " " + matchKey(n.replace(/['’]/g, "")).replace(/\bSAINTS?\b|\bSTS\b/g, "ST").replace(/\b1ST\b/g, "FIRST").replace(/\b(?:CTR|CNTR)\b/g, "CENTER").replace(/\bCMNTY\b/g, "COMMUNITY").replace(/\bUMC\b/g, "UNITED METHODIST").replace(/\bFLWSHP\b/g, "FELLOWSHIP") + " "; const k = (t ? w.replace(" OF " + t + " ", " ").replace(" IN " + t + " ", " ").replace(" " + t + " ", " ") : w).replace(/ (?:THE|CHURCH|OF|AND|A) (?:(?:THE|CHURCH|OF|AND|A) )*/g, " ").trim(); return k.split(" ").length > 1 ? k : matchKey(n); };
+export const loose = (n: string, city: string) => { const t = nameKey(city), w = " " + matchKey(n.replace(/['’]/g, "")).replace(/\bSAINTS?\b|\bSTS\b/g, "ST").replace(/\b1ST\b/g, "FIRST").replace(/\b(?:CTR|CNTR)\b/g, "CENTER").replace(/\bCMNTY\b/g, "COMMUNITY").replace(/\bUMC\b/g, "UNITED METHODIST").replace(/\bFLWSHP\b/g, "FELLOWSHIP") + " "; const k = (t ? w.replace(" OF " + t + " ", " ").replace(" IN " + t + " ", " ").replace(" " + t + " ", " ") : w).replace(/ (?:THE|CHURCH|OF|AND|A) (?:(?:THE|CHURCH|OF|AND|A) )*/g, " ").trim(); return k.split(" ").length > 1 ? k : matchKey(n); };
 const plainWords = new Set("CHURCH THE OF AND A CHAPEL COLORADO CAMPUS MINISTRIES MINISTRY INC CENTER COMMUNITY FELLOWSHIP IN AT DENVER SPRINGS SAINT ST INTERNATIONAL EVANGELICAL".split(" "));
-const telling = (n: string) => matchKey(n).split(" ").filter((w) => w.length > 1 && !plainWords.has(w));
-const alike = (a: string, b: string) => { const x = new Set(telling(a)), y = new Set(telling(b)); if (!x.size || !y.size) return matchKey(a) === matchKey(b) ? 1 : 0; const both = [...x].filter((w) => y.has(w)).length; return both / Math.min(x.size, y.size); };
+export const telling = (n: string) => matchKey(n.replace(/['’]/g, "").replace(/\b(?:saints?|sts?)\b\.?/gi, "St").replace(/\b1st\b/gi, "First").replace(/\bSDA\b/g, "Seventh day Adventist").replace(/\bUMC\b/g, "United Methodist")).split(" ").filter((w) => w.length > 1 && !plainWords.has(w));
+export const alike = (a: string, b: string) => { const x = new Set(telling(a)), y = new Set(telling(b)); if (!x.size || !y.size) return matchKey(a) === matchKey(b) ? 1 : 0; const both = [...x].filter((w) => y.has(w)).length; return both / Math.min(x.size, y.size); };
+/** A word that says which denomination, not which church: "American Baptist Churches" is not the name over every Baptist church. */
+const kindWords = /\b(?:baptist|lutheran|catholic|methodist|united|presbyterian|episcopal|orthodox|adventist|seventh|day|pentecostal|congregational|christian|bible|american|southern|assembl(?:y|ies)|god|christ|first|reformed|evangelical|free|apostolic|nazarene|church(?:es)?)\b/gi;
+const sameHouse = (a: string, b: string) => { const x = a.replace(kindWords, " "), y = b.replace(kindWords, " "); return telling(x).length && telling(y).length ? alike(x, y) >= .5 : matchKey(a) === matchKey(b); };
+/** The language or country a congregation names itself by. One that meets in another church's building is still its own church. */
+export const tongueOf = (n: string) => /\b(romanian|korean|chinese|vietnamese|hmong|khmer|cambodian|lao|burmese|karen|chin|nepali|bhutanese|indonesian|filipino|japanese|thai|ethiopian|eritrean|oromo|amharic|sudanese|congolese|nigerian|ghanaian|kenyan|liberian|arabic|russian|ukrainian|slavic|polish|german|brazilian|hungarian|finnish|samoan|tongan|marshallese|navajo|indian)\b/i.exec(n)?.[1]?.toLowerCase() ?? (/\b(iglesia|templo|ministerios?|cristiana?|hispan[ao]|hispanic|spanish|dios|bautista|comunidad|casa de|centro cristiano)\b/i.test(n) ? "spanish" : "");
 /** Nothing that places an organization which may shelter people is carried over. */
-const guarded = (n: string) => /crisis|domestic violence|safe ?house|shelter|trafficking|women.?s? resource|house of hope/i.test(n);
-const link = (u?: string) => {
+export const guarded = (n: string) => /crisis|domestic violence|safe ?house|shelter|trafficking|women.?s? resource|house of hope/i.test(n);
+export const link = (u?: string) => {
   let t = (u ?? "").trim();
   if (/^https?:\/\/(?:www\.)?google\.[a-z.]+\/url/i.test(t)) try { t = new URL(t).searchParams.get("url") ?? ""; } catch { t = ""; }
   t = /^https?:\/\//i.test(t) ? t : t && /^[\w.-]+\.[a-z]{2,}/i.test(t) ? "https://" + t : "";
@@ -106,7 +111,7 @@ export function build(x: Exported, held: Held, at: string) {
     const sites = [...new Set(g.campusCandidateIds.map((i) => byId.get(i)).filter((v) => !!v))];
     if (g.affiliationKind === "network") { for (const s of sites) networks.set(s, g.name); continue; }
     if (sites.length < 2) continue;
-    const name = tidy(g.name), family = sites.filter((s) => alike(name, s.name) >= .5 || rows(s.c).some((r) => r.rawParentOrg && alike(r.rawParentOrg, name) >= .5));
+    const name = tidy(g.name), family = sites.filter((s) => sameHouse(name, s.name) || rows(s.c).some((r) => r.rawParentOrg && alike(r.rawParentOrg, name) >= .5));
     if (family.length > 1) { parents.push({ key: g.orgId, name, website: link(g.website), sites: family }); for (const s of family) s.parent = g.orgId; }
     if (family.length < sites.length) sharing.push(sites);
   }
@@ -132,13 +137,15 @@ export function build(x: Exported, held: Held, at: string) {
   const taken = new Map<string, string>(), out: Built[] = [], profileOf = new Map<Church, string>(), parentId = new Map<string, string>();
   const listings = (o: Church | { name: string; city: string; website: string }) => {
     const near = loose(o.name, o.city) + "|" + o.city, named = placeNames.get(matchKey(o.name) + "|" + o.city) ?? ((churchLoose.get(near)?.length ?? 0) < 2 ? placeLoose.get(near) : undefined) ?? [], d = domainOf(o.website);
+    const known = "c" in o ? o.c.flatMap((c) => c.listings ?? []).flatMap((i) => place.get(i) ?? []) : [];
     const web = d ? [...domains.get(d) ?? []].flatMap((w) => place.get(w) ?? []).filter((p) => alike(p.name, o.name) >= .8 && (!o.city || town(p.city) === o.city)) : [];
-    return [...new Map([...named, ...web].map((p) => [p.id, p])).values()];
+    return [...new Map([...known, ...named, ...web].map((p) => [p.id, p])).values()];
   };
   /** One of its locations is usually at the address on the tax record. */
   const einOfWhole = (o: { name: string; website: string }, sites: Church[]) => { for (const s of sites) { const doors = irsDoors.get(door(s.street) + "|" + s.city) ?? [], hit = one(doors.filter((n) => alike(n.name, o.name) >= .6 || (n.dba && alike(n.dba, o.name) >= .6))); if (hit) return [hit.ein, "address and name"] as [string, string]; } for (const s of sites) { const hit = einFor({ ...s, name: o.name, website: o.website || s.website }, true); if (hit) return hit; } return null; };
+  const joined = (o: object): [string, string] | null => { const n = "c" in o ? one([...new Set((o as Church).c.flatMap((c) => c.ein ?? []))]) : undefined; return n && irs.has(n) ? [n, "address, website or name"] : null; };
   const settle = (o: { name: string; city: string; street: string; zip: string; website: string }, sites: Church[] | null, own: string): { id: string; listing: string; keys: string[]; place?: Built["place"]; how: string; ein: string } => {
-    const places = sites ? [] : listings(o), hit = (sites ? einOfWhole(o, sites) : einFor(o, false)) ?? (one([...new Set(places.flatMap((p) => p.ein ?? []))]) ? [places.find((p) => p.ein)!.ein!, "map listing matched to the IRS"] as [string, string] : null);
+    const places = sites ? [] : listings(o), hit = (sites ? einOfWhole(o, sites) : einFor(o, false) ?? joined(o)) ?? (one([...new Set(places.flatMap((p) => p.ein ?? []))]) ? [places.find((p) => p.ein)!.ein!, "map listing matched to the IRS"] as [string, string] : null);
     const keys = places.map((p) => p.id), free = keys.filter((k) => !taken.has(k));
     if (hit && !taken.has("ein:" + hit[0])) { const listing = "ein:" + hit[0]; for (const k of [listing, ...free]) taken.set(k, own); return { id: "ein-" + hit[0], listing, keys: free, how: hit[1], ein: hit[0] }; }
     if (free.length) { for (const k of free) taken.set(k, own); return { id: "d-" + hash(free[0]!), listing: free[0]!, keys: free.slice(1), how: "map listing, by name and town", ein: "" }; }
@@ -151,7 +158,7 @@ export function build(x: Exported, held: Held, at: string) {
     const home = p.sites.find((s) => matchKey(s.name) === matchKey(p.name)) ?? p.sites[0]!, s = settle({ name: p.name, city: home.city, street: home.street, zip: home.zip, website: p.website || home.website }, p.sites, "parent:" + p.key), legal = s.ein ? irs.get(s.ein) : undefined;
     parentId.set(p.key, s.id);
     const community = { ...emptyCommunity(), support: "corroborated" as const, sources: [{ publisher: "Grouped from its locations, which share a website or a name", name: p.name, observedAt: at.slice(0, 10), count: p.sites.length }] };
-    out.push({ ...s, community, relations: [], fields: { name: p.name, city: town(legal?.city) || (new Set(p.sites.map((q) => q.city)).size === 1 ? home.city : ""), state: "CO", website: p.website ? new URL(p.website).origin : "", ein: s.ein, mission: clip(p.sites.flatMap((q) => q.c).map((c) => c.missionStatement).find(Boolean), 1200), source: "Colorado church directory", evidence: [] } });
+    out.push({ ...s, from: [], community, relations: [], fields: { name: p.name, city: town(legal?.city) || (new Set(p.sites.map((q) => q.city)).size === 1 ? home.city : ""), state: "CO", website: p.website ? new URL(p.website).origin : "", ein: s.ein, mission: clip(p.sites.flatMap((q) => q.c).map((c) => c.missionStatement).find(Boolean), 1200), source: "Colorado church directory", evidence: [] } });
   }
   for (const ch of churches) {
     const s = settle(ch, null, ch.ids[0]!), all = rows(ch.c), hidden = guarded(ch.name), best = <K extends keyof Candidate>(k: K) => ch.c.map((c) => c[k]).find((v) => v && (!Array.isArray(v) || v.length)) as Candidate[K] | undefined;
@@ -173,7 +180,7 @@ export function build(x: Exported, held: Held, at: string) {
       const up = parents.find((p) => matchKey(p.name) === matchKey(r.rawParentOrg!));
       relate({ kind: "parent", target: up ? parentId.get(up.key)! : "named:" + slug(r.rawParentOrg), name: up?.name ?? tidy(r.rawParentOrg), source: publishers[r.dataset] });
     }
-    const geo = ch.c.map((c) => c.geo).find((g) => g && g.source !== "locality_centroid") ?? best("geo"), live = best("liveness"), programs = new Map<string, { name: string; url?: string }>();
+    const languages = [...new Set(ch.c.flatMap((c) => c.languages ?? []))], geo = ch.c.map((c) => c.geo).find((g) => g && g.source !== "locality_centroid") ?? best("geo"), live = best("liveness"), programs = new Map<string, { name: string; url?: string }>();
     for (const m of [...ch.c.flatMap((c) => c.ministryDetails ?? []), ...ch.c.flatMap((c) => (c.ministries ?? []).map((name) => ({ name, website: undefined })))]) { const name = clip(tidy(m.name), 100), url = link(m.website); if (name && !programs.has(nameKey(name))) programs.set(nameKey(name), { name, ...(url && { url }) }); }
     const listed = new Map<string, SourceRow>();
     for (const r of all) { const publisher = publishers[r.dataset] ?? r.dataset, k = publisher + nameKey(r.rawName), o = listed.get(k), url = [r.sourceUrl].find((u) => /^https:\/\//.test(u ?? "")); listed.set(k, o ? { ...o, count: (o.count ?? 1) + 1, observedAt: o.observedAt > r.observedAt ? o.observedAt : r.observedAt } : { publisher, name: clip(r.rawName, 160), observedAt: r.observedAt, ...(!hidden && town(r.rawCity) && { place: town(r.rawCity) }), ...(link(r.rawWebsite) && { website: link(r.rawWebsite) }), ...(r.rawDenomination && { tradition: clip(r.rawDenomination, 100) }), ...(url && { url }) }); }
@@ -181,6 +188,7 @@ export function build(x: Exported, held: Held, at: string) {
     const community: Community = {
       at, otherNames: [...new Map([...ch.c.flatMap((c) => c.competingNames), ...ch.c.slice(1).map((c) => c.preferredName)].map((n) => [nameKey(n), clip(tidy(n), 160)])).entries()].filter(([k, n]) => k && k !== nameKey(ch.name) && alike(n, ch.name) > 0).map(([, n]) => n).slice(0, 12),
       ...optional("about", clip(best("about"), 2000)), ...optional("beliefs", clip(best("beliefs"), 2000)), ...optional("meetings", hidden ? "" : clip(best("serviceTimes"), 600)), ...optional("founded", /^\d{4}$/.exec(best("foundedYear") ?? "")?.[0]), ...optional("size", best("sizeTier")), ...optional("phone", clip(best("phone"), 60)), ...optional("email", email),
+      ...(languages.length && { languages }),
       programs: [...programs.values()].slice(0, 40), platforms: [...new Set(ch.c.flatMap((c) => c.techStack ?? []))].slice(0, 12),
       ...(geo && !hidden && { point: { lat: +geo.lat.toFixed(5), lng: +geo.lng.toFixed(5), exact: geo.source !== "locality_centroid" } }),
       support: ch.c.some((c) => c.verificationState === "multi_source_corroborated") ? "corroborated" : ch.c.some((c) => c.verificationState === "source_attributed") ? "attributed" : "observed",
@@ -188,7 +196,7 @@ export function build(x: Exported, held: Held, at: string) {
       sources: [...listed.values()].slice(0, 20), ...(ch.c.some((c) => c.places.length) && { mapIds: [...new Set(ch.c.flatMap((c) => c.places))].slice(0, 4) }),
     };
     const faith = tradition ? faithOf(tradition.id) : traditionOf(ch.name);
-    out.push({ ...s, ...(s.place && { place: { ...s.place, city: hidden ? "" : ch.city, faith } }), community, relations, fields: { name: ch.name.slice(0, 200), city: hidden ? "" : ch.city, state: "CO", ...(!hidden && ch.street && { street: ch.street }), ...(!hidden && ch.zip && { postalCode: ch.zip }), website: ch.website, ein: s.ein, mission: clip(best("missionStatement"), 1200), sites, source: "Colorado church directory", evidence } });
+    out.push({ ...s, ...(s.place && { place: { ...s.place, city: hidden ? "" : ch.city, faith, ...(ch.c.every((c) => c.organization) && { organization: true }) } }), from: ch.ids, community, relations, fields: { name: ch.name.slice(0, 200), city: hidden ? "" : ch.city, state: "CO", ...(!hidden && ch.street && { street: ch.street }), ...(!hidden && ch.zip && { postalCode: ch.zip }), website: ch.website, ein: s.ein, mission: clip(best("missionStatement"), 1200), sites, source: "Colorado church directory", evidence } });
   }
   for (const group of sharing) for (const a of group) for (const b of group) if (a !== b && !(a.parent && a.parent === b.parent)) { const r = out.find((o) => o.id === profileOf.get(a))!; if (r.relations.filter((v) => v.kind === "shares-website").length < 8) r.relations.push({ kind: "shares-website", target: profileOf.get(b)!, name: b.name }); }
   // What every location of an organization says about who it belongs with is said of the organization.
@@ -200,7 +208,7 @@ export function build(x: Exported, held: Held, at: string) {
   const people = new Map<string, Person>(), pictured = new Map<string, Set<string>>();
   for (const ch of churches) for (const l of ch.c.flatMap((c) => c.leadership ?? [])) if (l.imageUrl) pictured.set(l.imageUrl, (pictured.get(l.imageUrl) ?? new Set()).add(nameKey(l.name)));
   for (const ch of churches) {
-    const profile = profileOf.get(ch)!, family = ch.parent ? parentId.get(ch.parent)! : profile, src = rows(ch.c).find((r) => r.dataset === "web-enrichment") ?? rows(ch.c).find((r) => ["fr-richcanvas", "denomination-directory"].includes(r.dataset)) ?? rows(ch.c)[0]!;
+    const profile = profileOf.get(ch)!, family = ch.parent ? parentId.get(ch.parent)! : profile, src = rows(ch.c).find((r) => r.dataset === "web-enrichment" || (r.dataset === "own-site" && !!ch.c.some((c) => c.leadership?.some((l) => l.url)))) ?? rows(ch.c).find((r) => ["fr-richcanvas", "denomination-directory"].includes(r.dataset)) ?? rows(ch.c)[0]!;
     for (const l of ch.c.flatMap((c) => c.leadership ?? [])) {
       const names = namesIn(l.name);
       if (!names.length) left.names++;
@@ -211,7 +219,7 @@ export function build(x: Exported, held: Held, at: string) {
         if (l.imageUrl && !photo) left.photos++;
         people.set(id, p);
         if (old) { old.photo ||= photo; if (!old.role || (title && areaOf(title) !== "staff" && areaOf(old.role) === "staff")) old.role = title || old.role; continue; }
-        p.at.push({ profile, key: personKey({ name }), role: title, board: /\b(?:board|trustees?|vestry)\b/i.test(title) && !/pastor|assistant|secretary to/i.test(title), photo, source: publishers[src.dataset] ?? "Colorado church directory", url: /^https:\/\//.test(ch.website) ? ch.website : "" });
+        p.at.push({ profile, key: personKey({ name }), role: title, board: /\b(?:board|trustees?|vestry)\b/i.test(title) && !/pastor|assistant|secretary to/i.test(title), photo, source: publishers[src.dataset] ?? "Colorado church directory", url: /^https:\/\//.test(l.url ?? "") ? l.url! : /^https:\/\//.test(ch.website) ? ch.website : "" });
       }
     }
   }

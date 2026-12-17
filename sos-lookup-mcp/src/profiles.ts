@@ -217,7 +217,7 @@ export { personIds };
 const text = (v: unknown, max: number) => { requireThat(v === undefined || (typeof v === "string" && v.length <= max), "Check the search."); return v as string | undefined ?? ""; };
 async function listed(db: D1Database, q: ProfileQuery, size: number) {
   const where: string[] = [], values: unknown[] = [], and = (sql: string, ...v: unknown[]) => { where.push(sql); values.push(...v); };
-  const name = nameKey(text(q.name, 200)), state = text(q.state, 2), phase = text(q.phase, 30), topic = text(q.topic, 40).toLowerCase(), collection = text(q.collection, 80), standing = text(q.standing, 10), since = text(q.since, 35), relation = text(q.relation, 100), cursor = text(q.cursor, 400);
+  const name = nameKey(text(q.name, 200)), state = text(q.state, 2), phase = text(q.phase, 30), topic = text(q.topic, 40).toLowerCase(), collection = text(q.collection, 80), standing = text(q.standing, 10), since = text(q.since, 35), relation = text(q.relation, 100), tradition = text(q.tradition, 100), city = text(q.city, 80), language = text(q.language, 40), people = text(q.people, 3), cursor = text(q.cursor, 400);
   requireThat(!phase || PHASES.includes(phase), "Choose one of the seven phases.");
   requireThat(!state || /^[A-Z]{2}$/.test(state), "Enter the state as two letters, such as CO.");
   requireThat(!since || Number.isFinite(Date.parse(since)), "Enter the date as 2026-12-17.");
@@ -228,6 +228,10 @@ async function listed(db: D1Database, q: ProfileQuery, size: number) {
   if (collection) and("p.collection = ?", collection);
   if (standing) and("p.standing = ?", standing);
   if (relation) and("p.id IN (SELECT profile FROM directory_relations WHERE target = ?)", relation);
+  if (tradition) and("p.id IN (SELECT profile FROM directory_relations WHERE target = ? AND kind = 'tradition')", tradition);
+  if (city) and("json_extract(p.record, '$.city') = ? COLLATE NOCASE", city);
+  if (language) and("EXISTS (SELECT 1 FROM directory_community c, json_each(c.data, '$.languages') l WHERE c.profile = p.id AND l.value = ?)", language);
+  if (people) and("EXISTS (SELECT 1 FROM directory_affiliations a WHERE a.profile = p.id)");
   if (since) and("p.updated_at > ?", new Date(since).toISOString());
   // In order of change when asked for what changed, so a copy can go on from the last one it read.
   const order = since ? "updated_at" : "name_key", count = await db.prepare(`SELECT count(*) AS n FROM directory_profiles p ${where.length ? "WHERE " + where.join(" AND ") : ""}`).bind(...values).first<{ n: number }>();
@@ -242,9 +246,9 @@ async function listed(db: D1Database, q: ProfileQuery, size: number) {
   return { total: count?.n ?? 0, rows: page, next: results.length > size && last ? JSON.stringify([last[order], last.id]) : null };
 }
 /** One page of profiles for stewards. */
-export async function profilesPage(db: D1Database, q: ProfileQuery): Promise<{ profiles: ProfileSummary[]; total: number; next: string | null; collections: string[] }> {
-  const [{ rows, total, next }, { results }] = await Promise.all([listed(db, q, 25), db.prepare("SELECT DISTINCT collection FROM directory_profiles WHERE collection IS NOT NULL ORDER BY 1").all<{ collection: string }>()]);
-  return { total, next, collections: results.map((r) => r.collection), profiles: rows.map((r) => {
+export async function profilesPage(db: D1Database, q: ProfileQuery): Promise<{ profiles: ProfileSummary[]; total: number; next: string | null; collections: string[]; traditions: { id: string; name: string; n: number }[] }> {
+  const [{ rows, total, next }, { results: traditions }, { results }] = await Promise.all([listed(db, q, 25), db.prepare("SELECT target AS id, min(name) AS name, count(*) AS n FROM directory_relations WHERE kind = 'tradition' GROUP BY target ORDER BY name COLLATE NOCASE").all<{ id: string; name: string; n: number }>(), db.prepare("SELECT DISTINCT collection FROM directory_profiles WHERE collection IS NOT NULL ORDER BY 1").all<{ collection: string }>()]);
+  return { total, next, traditions, collections: results.map((r) => r.collection), profiles: rows.map((r) => {
     const p = rowOf(r);
     return { id: p.id, listing: p.listing, name: p.name, city: p.city, state: p.state, phase: r.phase, topics: p.topics, website: p.website, ein: p.ein || null, status: p.status, collection: p.collection, mission: p.mission, updatedAt: p.updatedAt, researchedAt: p.research[0]?.at ?? null, people: r.people };
   }) };
@@ -272,9 +276,10 @@ export async function publishedPage(db: D1Database, q: ProfileQuery): Promise<{ 
 }
 
 /** One row of a list to load (scripts/load.ts profiles). Its notes go with it. Nothing already kept is overwritten. */
-export function listRow(raw: Record<string, unknown>, collection: string, at: string) {
+export function listRow(raw: Record<string, unknown>, collection: string, at: string, own: (listing: string) => string = () => { throw Error("A listed organization needs an EIN."); }) {
   const fields = profileFields(raw), ein = fields.ein.replace("-", "");
-  requireThat(ein, "A listed organization needs an EIN.");
-  return [`ein-${ein}`, `ein:${ein}`, fields.name, nameKey(fields.name) || fields.name, fields.state ?? "", ein, phaseOf(fields.topics), collection, JSON.stringify(fields), at, at, "list"];
+  // Without an EIN the list itself is its only listing. Its name there tells it from the others.
+  const listing = ein ? `ein:${ein}` : "list:" + nameKey(`${collection} ${fields.name}`).toLowerCase().replace(/ /g, "-").slice(0, 120);
+  return [ein ? `ein-${ein}` : own(listing), listing, fields.name, nameKey(fields.name) || fields.name, fields.state ?? "", ein || null, phaseOf(fields.topics), collection, JSON.stringify(fields), at, at, "list"];
 }
 export const listColumns = "id, listing, name, name_key, state, ein, phase, collection, record, created_at, updated_at, updated_by";
