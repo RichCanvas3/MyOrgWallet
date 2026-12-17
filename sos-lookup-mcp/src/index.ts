@@ -22,7 +22,9 @@ import { stateLists, syncStateList } from "./states/nonprofits";
 import { registries, syncRegistry } from "./states/charities";
 import { syncSource } from "./sync";
 import { people } from "./people";
+import { claim, claimable, claims, decideClaim } from "./claims";
 import { structure } from "./community";
+import type { ClaimFind } from "./profile/claims";
 import type { PeopleQuery, ProfileQuery, ProfileStore, Steward } from "./profile/directory";
 import * as profiles from "./profiles";
 import { Refusal } from "./profile/fields";
@@ -87,6 +89,10 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> implements Prof
   async readProfile(id: string) { return kept(profiles.readProfile(this.env.LISTS, id)); }
   async personIds(id: string) { return kept(profiles.personIds(this.env.LISTS, id)); }
   async structure(id: string) { return kept(structure(this.env.LISTS, id)); }
+  async claimable(query: ClaimFind) { return kept(claimable(this.env.LISTS, query)); }
+  async claim(args: Parameters<typeof claim>[1], by: Steward) { return kept(claim(this.env.LISTS, args, by)); }
+  async claims(account?: string) { return kept(claims(this.env.LISTS, account)); }
+  async decideClaim(args: Parameters<typeof decideClaim>[1], by: Steward) { return kept(decideClaim(this.env.LISTS, args, by)); }
   async recordProfile(args: Record<string, unknown>, by: Steward) { return kept(profiles.recordProfile(this.env.LISTS, args, by)); }
   async markProfile(args: Record<string, unknown>, by: Steward) { return kept(profiles.markProfile(this.env.LISTS, args, by)); }
   async researchSeed(args: Record<string, unknown>) { return kept(profiles.profileResearchSeed(this.env.LISTS, args)); }

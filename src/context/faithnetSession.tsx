@@ -20,7 +20,7 @@ type ConnectState = {
   adminAccess: 'checking' | 'granted' | 'denied' | 'unavailable';
   busy: boolean;
   error: string;
-  start: (template: Template) => Promise<void>;
+  start: (template: Template, newName?: string) => Promise<void>;
   chooseOrganization: (address: string) => Promise<void>;
   refresh: () => Promise<void>;
   logout: () => Promise<void>;
@@ -114,6 +114,9 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
     sessionStorage.removeItem('mow.admin-login');
     const recordsState = sessionStorage.getItem('mow.records-login');
     sessionStorage.removeItem('mow.records-login');
+    const claimState = sessionStorage.getItem('mow.claim-login'), claimAt = sessionStorage.getItem('mow.claim-at') ?? '';
+    sessionStorage.removeItem('mow.claim-login');
+    sessionStorage.removeItem('mow.claim-at');
     sessionStorage.removeItem('mow.workspace-login');
     window.history.replaceState({}, '', '/');
     try {
@@ -125,6 +128,7 @@ async function restore(): Promise<{ account: Account | null; error?: string }> {
       if (result.returnTo === '/workspace' || returnToSetup) window.location.replace('/workspace');
       else if (adminState && params.get('state') === adminState) window.location.replace('/admin');
       else if (recordsState && params.get('state') === recordsState) window.location.replace('/records');
+      else if (claimState && params.get('state') === claimState) window.location.replace('/claim' + claimAt);
       return { account: await loadAccount() };
     } catch (err) {
       if (returnToSetup) {
@@ -217,12 +221,13 @@ export function FaithnetConnectProvider({ children }: { children: ReactNode }) {
       setBusy(false);
     }
   };
-  const start = (template: Template) => run(async () => {
-    const url = await startConnect(template, account?.organization?.address);
+  const start = (template: Template, newName?: string) => run(async () => {
+    const url = await startConnect(template, account?.organization?.address, newName);
     const page = window.location.pathname.replace(/\/$/, '').slice(1);
-    if (['workspace', 'records', 'admin'].includes(page)) {
+    if (['workspace', 'records', 'admin', 'claim'].includes(page)) {
       const state = new URL(url).searchParams.get('state');
       if (state) sessionStorage.setItem('mow.' + page + '-login', state);
+      if (page === 'claim') sessionStorage.setItem('mow.claim-at', window.location.search);
     }
     window.location.assign(url);
   });

@@ -209,3 +209,13 @@ CREATE INDEX IF NOT EXISTS directory_community_places ON directory_community (pl
 -- One organization's relationship to another, to a network or to a tradition. `target` is a directory ID or a key such as "tradition:elca".
 CREATE TABLE IF NOT EXISTS directory_relations (profile TEXT NOT NULL, kind TEXT NOT NULL, target TEXT NOT NULL, name TEXT NOT NULL, source TEXT, PRIMARY KEY (profile, kind, target)) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS directory_relations_target ON directory_relations (target, kind, profile);
+-- Who asked to be linked to an organization in the directory (src/claims.ts).
+CREATE TABLE IF NOT EXISTS directory_claims (
+  profile TEXT NOT NULL, account TEXT NOT NULL, account_name TEXT NOT NULL, person TEXT NOT NULL,
+  state TEXT NOT NULL CHECK (state IN ('open', 'matched', 'accepted', 'refused')), domain TEXT, -- domain: proved by a DNS record
+  asked_at TEXT NOT NULL, updated_at TEXT NOT NULL, decided_by TEXT, PRIMARY KEY (profile, account)
+) WITHOUT ROWID;
+CREATE INDEX IF NOT EXISTS directory_claims_states ON directory_claims (state, updated_at);
+CREATE INDEX IF NOT EXISTS directory_claims_accounts ON directory_claims (account);
+-- An organization is linked to one account.
+CREATE UNIQUE INDEX IF NOT EXISTS directory_claims_one ON directory_claims (profile) WHERE state = 'accepted';

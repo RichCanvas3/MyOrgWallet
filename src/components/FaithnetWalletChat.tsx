@@ -359,6 +359,7 @@ export function FaithnetWalletChat({ person, organization }: Props) {
       input.current?.focusTextarea();
     } else if (a.kind === "registration") void registration.start(a.ref);
     else if (a.kind === "lookup") setLookup(a.name);
+    else if (a.kind === "claim") navigate("/claim?" + new URLSearchParams(a.id ? { organization: a.id } : { website: a.domain ?? "" }));
     else if (a.kind === "domain") setDomainOpen(a.domain ?? "");
     else if (a.kind === "org-email") setOrgEmailOpen(a.email ?? "");
     else
@@ -395,6 +396,7 @@ export function FaithnetWalletChat({ person, organization }: Props) {
         label: "Add organization email badge",
         run: () => setOrgEmailOpen(guide.step?.facts.domain ? "info@" + guide.step.facts.domain : ""),
       },
+    { label: "Claim an organization", run: () => navigate("/claim") },
     { label: "Create credential", run: () => begin("credential") },
   ].filter((q): q is { label: string; run: () => void } => !!q);
   return (

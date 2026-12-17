@@ -3,6 +3,7 @@ import AdminPanelSettingsOutlined from "@mui/icons-material/AdminPanelSettingsOu
 import { lazy, Suspense } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AdminOrganizations } from "./AdminOrganizations";
+import { DirectoryClaims } from "./DirectoryClaims";
 import { DirectoryPeople } from "./DirectoryPeople";
 import { DirectoryProfiles } from "./DirectoryProfiles";
 
@@ -23,12 +24,13 @@ export function AdminPage() {
         <Typography variant="overline" fontWeight={600}>Admin</Typography>
       </Stack>
       <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Directory</Typography>
-      <Tabs aria-label="Directory" value={["profiles", "people"].includes(view) ? view : "registers"} variant="scrollable">
+      <Tabs aria-label="Directory" value={["profiles", "people", "claims"].includes(view) ? view : "registers"} variant="scrollable">
         <Tab label="All organizations" value="registers" component={Link} to="/admin" />
         <Tab label="Profiles" value="profiles" component={Link} to="/admin?view=profiles" />
         <Tab label="People" value="people" component={Link} to="/admin?view=people" />
+        <Tab label="Claims" value="claims" component={Link} to="/admin?view=claims" />
       </Tabs>
-      {view === "profiles" ? <DirectoryProfiles /> : view === "people" ? <DirectoryPeople /> : <AdminOrganizations />}
+      {view === "profiles" ? <DirectoryProfiles /> : view === "people" ? <DirectoryPeople /> : view === "claims" ? <DirectoryClaims /> : <AdminOrganizations />}
     </Box>
   );
 }

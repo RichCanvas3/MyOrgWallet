@@ -1,3 +1,4 @@
+import { claimOrganization, findClaimable, ownClaims, withDirectory } from "./claims";
 import { Hono } from "hono";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { createHash, randomBytes } from "node:crypto";
@@ -254,6 +255,24 @@ app.get("/.well-known/agent-card.json", (c) =>
         name: "Next badge",
         description: "From the badges a person and their organization hold, the next step: a work email gives the domain, the website gives the name, the name finds the state registration.",
         tags: ["onboarding"],
+      },
+      {
+        id: "myorgwallet.directory.find",
+        name: "Find an organization to claim",
+        description: "Find an organization in the MyOrgWallet directory by its website, name or directory ID. Public details only.",
+        tags: ["directory", "onboarding"],
+      },
+      {
+        id: "myorgwallet.directory.claim",
+        name: "Claim an organization",
+        description: "Ask to link an organization in the directory to the organization agent this person stewards. A DNS record at the website on file matches the claim, and a directory steward decides.",
+        tags: ["directory", "onboarding"],
+      },
+      {
+        id: "myorgwallet.directory.claims",
+        name: "An organization's claims",
+        description: "The claims an organization agent has made in the directory, and where each stands. For its stewards.",
+        tags: ["directory", "onboarding"],
       },
       {
         id: "myorgwallet.admin.status",
@@ -623,7 +642,14 @@ const walletSkills: Record<
     prepareOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.email),
   "myorgwallet.org-email.confirm": async (env, who, input) =>
     confirmOrgEmail(who.token, who.address, (await organization(who.token, input.organization, true)).address, input.state, input.code),
-  "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS_LOOKUP, onboardingInput(input)),
+  "myorgwallet.onboard.next": async (env, who, input) =>
+    withDirectory(await nextStep(env.SOS_LOOKUP, onboardingInput(input)), env.SOS_DIRECTORY),
+  // The directory's record of an organization, linked to the agent its stewards hold at Home.
+  "myorgwallet.directory.find": (env, who, input) => findClaimable(env.SOS_DIRECTORY, input),
+  "myorgwallet.directory.claims": (env, who, input) =>
+    ownClaims(env.SOS_DIRECTORY, input, (org) => organization(who.token, org, true)),
+  "myorgwallet.directory.claim": (env, who, input) =>
+    claimOrganization(env.SOS_DIRECTORY, who, input, (org) => organization(who.token, org, true)),
   "myorgwallet.admin.status": (_env, who) => adminStatus(who),
   "myorgwallet.admin.organizations": adminOrganizations,
   "myorgwallet.admin.directory": async (env, who, input, keep) =>

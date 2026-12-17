@@ -3,6 +3,7 @@
 // tools: the profile kept in the MyOrgWallet MCP (the private OrganizationDirectory binding), the public registers, web search, a
 // browser and the reading model. Home is asked on every call whether this person is a steward. Nothing from the page is trusted as the
 // record: every step reads the profile again, and the MCP checks every value it keeps.
+import type { Claim } from "../../sos-lookup-mcp/src/profile/claims";
 import type { DirectoryPerson, ProfileDiscussion, ProfileStore, ProfileSummary, Steward } from "../../sos-lookup-mcp/src/profile/directory";
 import type { Structure } from "../../sos-lookup-mcp/src/profile/community";
 import type { ProfileRow } from "../../sos-lookup-mcp/src/profile/fields";
@@ -37,7 +38,7 @@ type Input = Record<string, unknown>;
 type Person = { address: string; token: string; account?: { label?: string | null } };
 export type DirectoryEnv = AssistantEnv & { SOS_DIRECTORY: ProfileStore };
 
-async function from<T>(answer: Promise<string>): Promise<T> {
+export async function from<T>(answer: Promise<string>): Promise<T> {
   const text = await answer.catch((e) => { console.warn("[directory]", e instanceof Error ? e.message.slice(0, 200) : "unavailable"); throw new Failure(503, "The organization directory is unavailable. Try again."); });
   const reply = JSON.parse(text) as { value?: T; error?: string; status?: number };
   if (reply.error !== undefined) throw new Failure(reply.status ?? 400, reply.error);
@@ -57,6 +58,9 @@ export async function directoryAssistant(env: DirectoryEnv, who: Person, input: 
     case "people": return from<{ people: DirectoryPerson[] }>(store.people({ name: String(input.name ?? "").slice(0, 120), profile: String(input.profile ?? "").slice(0, 80), id: String(input.id ?? "").slice(0, 60), cursor: String(input.cursor ?? "").slice(0, 400) }));
     // Its locations, networks and tradition, everyone named there, and what each source says.
     case "structure": return from<Structure>(store.structure(String(input.id ?? "")));
+    // Who asks to be linked to an organization here, and the steward's answer.
+    case "claims": return from<{ claims: Claim[] }>(store.claims());
+    case "decide": return from<{ claim: Claim }>(store.decideClaim({ organization: String(input.organization ?? ""), account: String(input.account ?? "").toLowerCase(), accept: input.accept as boolean }, by));
     case "open": {
       const profile = await from<ProfileRow>(store.openListing(String(input.key ?? ""), by));
       return { profile };

@@ -62,6 +62,8 @@ const connectClient = (delegate: `0x${string}`) =>
 export async function startConnect(
   template: Template,
   organization?: string,
+  /** What to call a new organization, as its directory record has it. The person can change it at Home. */
+  newName = "",
 ): Promise<string> {
   const session = currentSession();
   const workspaceFlow =
@@ -98,7 +100,7 @@ export async function startConnect(
           purpose: "workspace",
         })
       : template === "org-create"
-      ? await connect.startOrgCreation("", "")
+      ? await connect.startOrgCreation("", newName)
       : await connect.startEnrollment("");
   let url = start.url;
   if (template === "service-agent-wire" || template === "peer-session") {

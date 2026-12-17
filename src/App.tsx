@@ -1,3 +1,4 @@
+import { ClaimPage } from "./components/ClaimPage";
 import { useState } from "react";
 import {
   Alert,
@@ -75,6 +76,9 @@ function Navigation() {
               <MenuItem component={Link} to="/wallet" onClick={close}>
                 Connected accounts
               </MenuItem>
+              <MenuItem component={Link} to="/claim" onClick={close}>
+                Claim an organization
+              </MenuItem>
               <MenuItem component={Link} to="/workspace" onClick={close}>
                 Workspace setup
               </MenuItem>
@@ -101,7 +105,7 @@ function Navigation() {
     </AppBar>
   );
 }
-type View = "home" | "welcome" | "chat" | "wallet" | "records" | "workspace" | "admin";
+type View = "home" | "welcome" | "chat" | "wallet" | "records" | "workspace" | "admin" | "claim";
 function WalletRoute({ page }: { page: View }) {
   const { account, adminAccess, busy, refresh } = useFaithnetSession();
   if (!account && busy)
@@ -114,6 +118,8 @@ function WalletRoute({ page }: { page: View }) {
             ? "Connected accounts"
             : page === "admin"
               ? "Admin"
+            : page === "claim"
+              ? "Claim an organization"
             : page === "workspace"
               ? "Workspace setup"
               : page === "welcome"
@@ -157,6 +163,7 @@ function WalletRoute({ page }: { page: View }) {
       </Box>
     );
   }
+  if (page === "claim") return <ClaimPage key={account.address} />;
   const key = account.address + (account.organization?.address ?? "personal");
   if (page === "workspace") return <WorkspaceSetup key={key} />;
   if (page === "records") return <WalletRecords key={key} />;
@@ -182,6 +189,7 @@ export default function App() {
           <Route path="/chat/*" element={<WalletRoute page="chat" />} />
           <Route path="/wallet" element={<WalletRoute page="wallet" />} />
           <Route path="/records" element={<WalletRoute page="records" />} />
+          <Route path="/claim" element={<WalletRoute page="claim" />} />
           <Route path="/admin" element={<WalletRoute page="admin" />} />
           <Route path="/workspace" element={<WalletRoute page="workspace" />} />
           <Route path="/setup" element={<Navigate to="/wallet" replace />} />

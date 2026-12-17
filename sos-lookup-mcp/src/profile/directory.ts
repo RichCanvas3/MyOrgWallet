@@ -1,4 +1,5 @@
 // What crosses the private binding between the workspace and the directory. Types only, so either side can read it alone.
+import type { ClaimFind } from "./claims";
 import type { ProfileStanding } from "./fields";
 import type { DiscussionTurn } from "./lead-discussion";
 import type { Checks } from "./organization-alerts";
@@ -36,6 +37,10 @@ export interface ProfileStore {
   readProfile(id: string): Promise<string>;
   personIds(id: string): Promise<string>;
   structure(id: string): Promise<string>;
+  claimable(query: ClaimFind): Promise<string>;
+  claim(args: { organization: string; account: string; accountName: string; proved?: string }, by: Steward): Promise<string>;
+  claims(account?: string): Promise<string>;
+  decideClaim(args: { organization: string; account: string; accept: boolean }, by: Steward): Promise<string>;
   recordProfile(args: Fields, by: Steward): Promise<string>;
   markProfile(args: Fields, by: Steward): Promise<string>;
   researchSeed(args: Fields): Promise<string>;
