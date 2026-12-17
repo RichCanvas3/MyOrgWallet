@@ -67,7 +67,7 @@ const sameHouse = (a: string, b: string) => { const x = a.replace(kindWords, " "
 /** The language or country a congregation names itself by. One that meets in another church's building is still its own church. */
 export const tongueOf = (n: string) => /\b(romanian|korean|chinese|vietnamese|hmong|khmer|cambodian|lao|burmese|karen|chin|nepali|bhutanese|indonesian|filipino|japanese|thai|ethiopian|eritrean|oromo|amharic|sudanese|congolese|nigerian|ghanaian|kenyan|liberian|arabic|russian|ukrainian|slavic|polish|german|brazilian|hungarian|finnish|samoan|tongan|marshallese|navajo|indian)\b/i.exec(n)?.[1]?.toLowerCase() ?? (/\b(iglesia|templo|ministerios?|cristiana?|hispan[ao]|hispanic|spanish|dios|bautista|comunidad|casa de|centro cristiano)\b/i.test(n) ? "spanish" : "");
 /** Nothing that places an organization which may shelter people is carried over. */
-export const guarded = (n: string) => /crisis|domestic violence|safe ?house|shelter|trafficking|women.?s? resource|house of hope/i.test(n);
+export const guarded = (n: string) => /crisis|domestic violence|safe ?house|shelter|trafficking|women.?s? resource|house of hope|safe haven|\brehab|recovery (?:home|house|center)|sober|transitional|maternity|women.?s? (?:home|refuge|haven)|battered|runaway|asylum|refugee|house of refuge|refuge ministr|woven in refuge|homeless/i.test(n);
 export const link = (u?: string) => {
   let t = (u ?? "").trim();
   if (/^https?:\/\/(?:www\.)?google\.[a-z.]+\/url/i.test(t)) try { t = new URL(t).searchParams.get("url") ?? ""; } catch { t = ""; }

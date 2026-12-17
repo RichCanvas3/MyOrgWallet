@@ -18,6 +18,8 @@ k=0
 for u,d in L.items():
     ps=by.get(dom(u))
     if not ps or any(p['id'] in has for p in ps): continue
+    # A denomination's own site, or one many share, names the denomination's officers.
+    if len(ps)>3 or re.search(r'(^|\.)(nazarene|ag|umc|elca|lcms|pcusa|sbc|episcopalchurch|ucc|efca|uua|pcanet|opc|rca|crcna|foursquare|vineyardusa|adventist|cofchrist|archden|diopueblo|diocs|episcopalcolorado|coloradobaptists|rmselca|mtnskyumc|iafcj|apostolicassembly|upci|cogic|churchofgod|calvarycca|acts29|jw|lds|churchofjesuschrist|salvationarmy\w*|abcrm)\.(org|net|com|church)$',dom(u)): drop['a shared site']+=1; continue
     good=[]
     for x in d['people']:
         w=x['name'].split()

@@ -136,6 +136,7 @@ for (const r of result) {
   if (tenant && !why.startsWith("held")) shares.set(r, tenant); if (tenant && !site && s.size === 1 && !strong) why = "held: at the address of " + tenant;
   if (!r.rows.some((x) => x.city && towns.has(x.city))) why = "held: no town given";
   const bare = r.rows.every((x) => telling(x.name).length === 0 && !/church of christ|latter|jehovah/i.test(x.name)) && !r.rows.some((x) => door(x.street)); if (bare && !why.startsWith("held")) why = "held: too plain a name without an address";
+  if (s.has("sbc" as any) && why.startsWith("held") && r.rows.some((x) => x.city && towns.has(x.city))) why = "the Southern Baptist list";
   (why.startsWith("held") ? held : take).push({ why, rows: r.rows, reg: r.reg, site, dead: !!dead, shares: shares.get(r), org: orgs.has(r), google: r.google }); const k = why.replace(/(at the address of).*/, "$1 another church"); final[k] = (final[k] ?? 0) + 1;
 }
 const gt: Record<string, number> = {}; for (const r of open) { const site = r.web ? own(r) : null, q = r.reg?.status === "Good Standing" && isCongregation(r.name) ? r.reg : null; const why = !towns.has(r.city) && !q ? "nothing confirms it" : site?.name && isCongregation(site.name) && /\bCO\b|colorado/i.test(site.page.body + site.page.title + site.page.desc) ? "its own website" : q ? "state register" : "nothing confirms it"; gt[why] = (gt[why] ?? 0) + 1;
