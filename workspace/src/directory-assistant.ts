@@ -63,6 +63,12 @@ export async function directoryAssistant(env: DirectoryEnv, who: Person, input: 
       if (!profile) throw new Failure(404, "This organization has no profile in the directory yet.");
       return { profile, personIds: await from<Record<string, string>>(store.personIds(profile.id)) };
     }
+    // The steward edited the form themselves. The directory checks every value and the version they were editing.
+    case "record": {
+      if (!input.record || typeof input.record !== "object" || Array.isArray(input.record)) throw new Failure(400, "There is nothing to save.");
+      const { saved } = await from<{ saved: ProfileRow }>(store.recordProfile(input.record as Input, by));
+      return { profile: saved, personIds: await from<Record<string, string>>(store.personIds(saved.id)) };
+    }
     case "photos": return from<{ photos: object[] }>(store.readPhotos(input.refs));
     case "update": break;
     default: throw new Failure(400, "Choose a directory action.");

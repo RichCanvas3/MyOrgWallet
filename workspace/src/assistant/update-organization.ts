@@ -353,7 +353,7 @@ async function step(input: UpdateRequest, deps: UpdateDeps, said: DiscussionEntr
     return words;
   };
   const context = () => ({ passed: [...passed], extra, now: deps.now(), told: when, ...(deps.site && { read }), ...(deps.match && { match }), ...(vets() && { sites, unopened: due().length > 0 }) });
-  const plans = () => { const a = agenda(lead, context()); return lead.status === 'Closed' ? a : { ...a, ahead: [...(owed() ? [{ purpose: 'Finance' as const, label: 'Reading their tax returns and audits' }] : []), ...(unchecked() ? [{ purpose: 'Checks' as const, label: 'Checking what a funder would ask about' }] : []), ...a.ahead] }; };
+  const plans = () => { const a = agenda(lead, context()); return lead.status === 'Closed' ? a : { ...a, ahead: [...(owed() ? [{ purpose: 'Finance' as const, label: 'Reading their tax returns and audits' }] : []), ...(unchecked() ? [{ purpose: 'Checks' as const, label: 'Checking registers, finances and governance' }] : []), ...a.ahead] }; };
   const finish = (more: Partial<UpdateReply> = {}): UpdateReply => ({ ...plans(), ...(money() && { finances: { ...money()!, ...financeNotes(money()!, deps.now()) } }), alerts: alerts(), lead, skipped: passed.size, ...portfolio(),
     ...(input.log && { log: replay(turns, lead, passed, vets()), ...(runRef && { runRef }) }), ...(coming && { photos: true }), ...more });
   /** Everything read about its work so far, newest first, with the grants its filings list. */
@@ -650,7 +650,7 @@ async function step(input: UpdateRequest, deps: UpdateDeps, said: DiscussionEntr
       const url = lead.website && organizationSiteUrl('Website', lead.website.replace(/^http:/, 'https:').replace(/^(https:\/\/[^/]+)$/, '$1/'));
       if (section === 'web' && url && deps.site && !managed(lead)) return finish({ show: 'web', look: { purpose: 'Website', label: 'Reading ' + siteHost(url), site: url } });
       if (section === 'money' && deps.finance && taxId() && !money()) return finish({ look: { purpose: 'Finance', label: 'Reading their tax returns and audits' } });
-      if (section === 'alerts' && deps.checks && taxId() && !checked()) return finish({ look: { purpose: 'Checks', label: 'Checking what a funder would ask about' } });
+      if (section === 'alerts' && deps.checks && taxId() && !checked()) return finish({ look: { purpose: 'Checks', label: 'Checking registers, finances and governance' } });
       const reached = roster(lead).some(c => c.name && (c.email || c.phone || c.linkedin));
       if (section === 'contact' && !reached && !plan.cards.some(c => c.step === 'contact' && c.items.some(i => i.field === 'contact' && i.label !== 'Organization office'))) return finish({ show: 'contact', look: { purpose: 'Governance', label: 'Finding who leads it and how to reach them' } });
       return showPart(section);

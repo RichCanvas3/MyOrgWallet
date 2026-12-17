@@ -178,6 +178,6 @@ export function alertsOf({ finances: f, checks: c, now, stateName, ended, namesa
 /** One line for the assistant's panel. */
 export function alertsSaid(a: Alerts): string {
   const red = a.items.filter(i => i.level === 'red'), yellow = a.items.filter(i => i.level === 'yellow'), n = (k: number, word: string) => `${k} ${word} ${k === 1 ? 'alert' : 'alerts'}`;
-  if (!a.items.length) return a.level === 'green' ? 'I checked their registers, finances and governance for a funder. Nothing stood out.' : 'No alerts so far, but not every check could be read.';
-  return `For a funder there ${a.items.length === 1 ? 'is' : 'are'} ${[red.length && n(red.length, 'red'), yellow.length && n(yellow.length, 'yellow')].filter(Boolean).join(' and ')}. ${(red.length ? red : yellow).slice(0, 3).map(i => i.title).join('. ')}.`;
+  if (!a.items.length) return a.level === 'green' ? 'I checked their registers, finances and governance. Nothing stood out.' : 'No alerts so far, but not every check could be read.';
+  return `There ${a.items.length === 1 ? 'is' : 'are'} ${[red.length && n(red.length, 'red'), yellow.length && n(yellow.length, 'yellow')].filter(Boolean).join(' and ')}. ${(red.length ? red : yellow).slice(0, 3).map(i => i.title).join('. ')}.`;
 }

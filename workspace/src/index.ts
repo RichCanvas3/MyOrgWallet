@@ -626,7 +626,9 @@ const walletSkills: Record<
   "myorgwallet.onboard.next": (env, who, input) => nextStep(env.SOS_LOOKUP, onboardingInput(input)),
   "myorgwallet.admin.status": (_env, who) => adminStatus(who),
   "myorgwallet.admin.organizations": adminOrganizations,
-  "myorgwallet.admin.directory": (env, who, input, keep) => directoryAssistant(env as unknown as DirectoryEnv, who, input, keep),
+  "myorgwallet.admin.directory": async (env, who, input, keep) =>
+    // Apart from the reply's own `person`, which names who is signed in.
+    ({ answer: await directoryAssistant(env as unknown as DirectoryEnv, who, input, keep) }),
   "myorgwallet.workspace.status": (env, who, input) =>
     workspaceStatus(env, who, input.target),
   "myorgwallet.workspace.playbook": (env, who) => assignPlaybook(env, who),

@@ -23,7 +23,7 @@ import { FaithnetWalletChat } from "./components/FaithnetWalletChat";
 import { headerButton, oneLine, OrganizationWalletSelect } from "./components/OrganizationWalletSelect";
 import LinkedinCallback from "./components/LinkedinCallback";
 import { WalletRecords } from "./components/WalletRecords";
-import { AdminOrganizations } from "./components/AdminOrganizations";
+import { AdminPage } from "./components/AdminPage";
 import { WorkspaceSetup } from "./components/WorkspaceSetup";
 import AboutUs from "./components/AboutUs";
 import ReadmeViewer from "./components/ReadmeViewer";
@@ -135,7 +135,7 @@ function WalletRoute({ page }: { page: View }) {
       </Box>
     );
   if (page === "admin") {
-    if (adminAccess === "granted") return <AdminOrganizations key={account.address} />;
+    if (adminAccess === "granted") return <AdminPage key={account.address} />;
     return (
       <Box component="main" sx={{ maxWidth: 640, mx: "auto", my: 4, p: 2 }}>
         <Typography variant="h4" component="h1" gutterBottom>Admin</Typography>

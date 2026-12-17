@@ -1,0 +1,9 @@
+/* The screens brought over from Salt Exchange, in MyOrgWallet's colors. */
+.directory-workspace {
+  --sx-orange: #1565c0; --sx-navy: #14233b; --lime: #1565c0; --quiet: #5a6b84; --rule: #d9e0ea; --action: #1565c0;
+  --sx-display: inherit; --sx-text: inherit;
+  max-width: 1480px; margin: 0 auto; padding: 20px clamp(12px, 2.5vw, 32px) 40px; color: var(--ink); text-align: left;
+}
+.directory-workspace .directory-id code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: .92em; user-select: all; }
+.directory-workspace .record-title h1 { font-size: clamp(1.5rem, 2.4vw, 2.1rem); line-height: 1.2; font-weight: 700; margin: 4px 0 0; overflow-wrap: anywhere; }
+.directory-workspace .loading-block { padding: 24px 0; }

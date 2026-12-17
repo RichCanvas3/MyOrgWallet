@@ -5,7 +5,6 @@ import {
   TextField, Typography,
 } from "@mui/material";
 import { useMediaQuery, useTheme } from "@mui/material";
-import AdminPanelSettingsOutlined from "@mui/icons-material/AdminPanelSettingsOutlined";
 import ArrowBack from "@mui/icons-material/ArrowBack";
 import ArrowForward from "@mui/icons-material/ArrowForward";
 import ChevronRight from "@mui/icons-material/ChevronRight";
@@ -16,7 +15,9 @@ import { countries, usAreas } from "../../sos-lookup-mcp/src/countries";
 import { registers } from "../../sos-lookup-mcp/src/states/registers";
 import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectorySource, type FilterList, type Profile, type Research } from "../../sos-lookup-mcp/src/records";
 import { useFaithnetSession } from "../context/faithnetSession";
+import { askDirectory } from "../service/directory";
 import { AgentError, callSkill } from "../service/workspaceAgent";
+import { useNavigate } from "react-router-dom";
 import { AddButton, AddDialog, type Addition } from "./AddOrganization";
 import { OrganizationResearch } from "./OrganizationResearch";
 import { OrganizationDetails, RegistryLink, statusColor } from "./OrganizationDetails";
@@ -91,6 +92,14 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
   const research = useAdminRequest<{ research: Research }>(collect), [collected, setCollected] = useState<Research>();
   useEffect(() => { if (research.data) setCollected(research.data.research); }, [research.data]);
   const stored = row.record;
+  // Its profile is made the first time a steward opens the full report. The directory keeps one for each organization.
+  const navigate = useNavigate(), [opening, setOpening] = useState<"" | "busy" | string>("");
+  const openProfile = () => {
+    setOpening("busy");
+    askDirectory<{ profile: { id: string } }>({ action: "open", key }).then(
+      ({ profile }) => navigate("/admin?organization=" + encodeURIComponent(profile.id)),
+      (e) => setOpening(e instanceof Error ? e.message : "The profile could not be opened."));
+  };
   const [removing, setRemoving] = useState<"" | "busy" | "failed">("");
   const extra = [
     stored?.dba && "Also listed as " + stored.dba,
@@ -116,6 +125,12 @@ function RegistryDialog({ row, close, add, remove }: { row: DirectoryEntry; clos
       </DialogTitle>
       <DialogContent dividers>
         <Stack spacing={2} sx={{ overflowWrap: "anywhere" }}>
+          {key && (
+            <Box>
+              <Button variant="contained" disableElevation disabled={opening === "busy"} onClick={openProfile} sx={{ textTransform: "none" }}>{opening === "busy" ? "Opening…" : "Full report and assistant"}</Button>
+              {opening && opening !== "busy" && <Alert severity="error" sx={{ mt: 1 }}>{opening}</Alert>}
+            </Box>
+          )}
           {(!data || (stored && stored.kind !== "business") || data.organization.legalName !== row.name) && (
             <Box>
               <Typography variant="body2">
@@ -333,13 +348,8 @@ export function AdminOrganizations() {
   };
 
   return (
-    <Box component="main" sx={{ maxWidth: 1140, mx: "auto", px: { xs: 1.5, sm: 3 }, py: { xs: 3, sm: 5 }, color: "text.primary" }}>
-      <Stack direction="row" gap={0.75} alignItems="center" color="primary.main">
-        <AdminPanelSettingsOutlined fontSize="small" />
-        <Typography variant="overline" fontWeight={600}>Admin</Typography>
-      </Stack>
-      <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Organizations</Typography>
-      <Typography color="text.secondary">Browse the directory, or search one state's register by name.</Typography>
+    <>
+      <Typography color="text.secondary" sx={{ mt: 2 }}>Browse the directory, or search one state's register by name.</Typography>
       <Paper ref={start} variant="outlined" sx={{ mt: 3, borderRadius: 2, overflow: "hidden" }}>
         <Tabs aria-label="Organization search" value={mode} sx={{ px: 1 }}
           onChange={(_, action: Query["action"]) => {
@@ -480,6 +490,6 @@ export function AdminOrganizations() {
         setNotice(organization.name + (existed ? " was already in the directory" : " was added to the directory") + (organization.address ? ", in " + organization.address + "." : "."));
         setAdding(null); setSelected(null);
       }} />}
-    </Box>
+    </>
   );
 }
