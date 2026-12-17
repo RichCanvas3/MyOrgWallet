@@ -33,6 +33,8 @@ import { matchKey, nameKey } from "../src/store";
 import { website } from "../src/websites";
 import { build, publishers, type Held } from "./churches";
 import { liftShared, sitesOver } from "../src/sites";
+import { contactsOf, readList, type Held as HeldPerson, type Place } from "../src/church-contacts";
+import { keepPeople } from "../src/people";
 import { distinctWords, doorOf, foldMerged, planMerge, sameKind, sameNames, sides, type Side } from "../src/merge";
 import type { Entity } from "../src/types";
 
@@ -132,6 +134,9 @@ async function churches(path: string, check: boolean) {
   const { profiles: clean, people: folded1, folded } = foldMerged(valid, built.people, merges);
   // Somebody named at several sites of one organization serves the whole of it, and is named there too (src/sites.ts).
   const { people, lifted } = liftShared(folded1, sitesOver(clean));
+  // Somebody already here with contact details (from a steward or the church list) keeps their directory ID.
+  const reached = new Map(all<{ k: string; person: string }>("SELECT a.profile || '|' || a.person_key AS k, a.person FROM directory_affiliations a JOIN directory_people p ON p.id = a.person WHERE p.details != '{}' ORDER BY k").map((r) => [r.k, r.person]));
+  for (const q of people) { const hit = q.at.map((a) => reached.get(a.profile + "|" + a.key)).find(Boolean); if (hit) q.id = hit; }
   for (const p of clean) {
     const old = here.get(p.id);
     if (!old) { const f = p.record; fresh.push([p.id, p.listing, f.name, nameKey(f.name) || f.name, f.state ?? "", f.ein.replace("-", "") || null, null, LIST, JSON.stringify(f), at, at, "list"]); continue; }
@@ -169,6 +174,32 @@ async function churches(path: string, check: boolean) {
   if (check) return;
   // D1 takes a file at a time. The order above puts profiles before what points at them.
   for (let i = 0, part: string[] = [], size = 0; i <= sql.length; i++) { if (i === sql.length || size > 4_000_000) { if (part.length) run(part.join("\n")); part = []; size = 0; console.log(`${i} of ${sql.length} statements`); } if (i < sql.length) { part.push(sql[i]!); size += sql[i]!.length; } }
+}
+/** The pastors' emails, phones and LinkedIn profiles from the Front Range church list (src/church-contacts.ts says how each is placed). */
+async function churchContacts(path: string, check: boolean) {
+  const places = all<Place>(`SELECT p.id, p.name, json_extract(p.record, '$.city') AS city, json_extract(p.record, '$.website') AS website,
+    (SELECT r.target FROM directory_relations r JOIN directory_profiles t ON t.id = r.target WHERE r.profile = p.id AND r.kind IN ('site-of', 'parent', 'chapter', 'subsidiary') AND t.standing = 'Listed' LIMIT 1) AS top
+    FROM directory_profiles p WHERE p.state = 'CO' AND p.standing = 'Listed' ORDER BY p.id`);
+  const held = all<HeldPerson>(`SELECT a.profile, a.person, a.person_key AS key, p.name, a.role, a.source, a.url, a.confirmed FROM directory_affiliations a JOIN directory_people p ON p.id = a.person
+    JOIN directory_profiles o ON o.id = a.profile WHERE o.state = 'CO' AND o.standing = 'Listed' ORDER BY a.profile, a.person`);
+  const rows = readList(readFileSync(path, "utf8")), { contacts, unplaced, nobody } = contactsOf(rows, places, held);
+  const steward = contacts.filter((c) => c.held?.confirmed);
+  console.log({ rows: rows.length, people: contacts.length, alreadyNamed: contacts.filter((c) => c.held).length, added: contacts.filter((c) => !c.held).length,
+    emails: contacts.filter((c) => c.email).length, ownEmails: contacts.filter((c) => c.email && !c.mailbox).length, phones: contacts.filter((c) => c.phone).length, linkedin: contacts.filter((c) => c.linkedin).length,
+    stewardConfirmed: steward.length, churchNotFound: unplaced.length, noPastorNamed: nobody, notFoundExamples: unplaced.slice(0, 8).map((r) => r.church + " · " + r.town) });
+  if (check) return;
+  const proxy = await connect();
+  try {
+    const byProfile = new Map<string, typeof contacts>();
+    for (const c of contacts) if (!c.held?.confirmed) byProfile.set(c.profile, [...byProfile.get(c.profile) ?? [], c]);
+    let done = 0;
+    for (const [profile, list] of byProfile) {
+      // Somebody already named keeps their title, source and page; only their details are added.
+      await keepPeople(proxy.lists, profile, { found: list.map((c) => ({ name: c.name, email: c.email, phone: c.phone, ...(c.linkedin && { linkedin: c.linkedin }),
+        role: c.held?.role ?? "Pastor", confirmed: false, source: c.held?.source ?? "Front Range church list", ...(c.held?.url && { url: c.held.url }), ...(c.held && { key: c.held.key }) })) });
+      if (++done % 100 === 0) console.log(`${done} of ${byProfile.size} churches`);
+    }
+  } finally { await proxy.dispose(); }
 }
 /** Duplicates in one state's directory. First it writes the groups it would merge, with the one it would keep, to `plan` to be read; with
  *  --apply it merges the groups in that file, as edited. A group is only the same place: one name, or a like name at the same street door,
@@ -341,7 +372,7 @@ async function connect() {
   const path = join(dir, "wrangler.json");
   writeFileSync(path, JSON.stringify({ name: "sos-lookup-load", compatibility_date: "2026-06-01", d1_databases: databases.map((d) => ({ ...d, remote: true })) }));
   const proxy = await getPlatformProxy<Record<string, D1Database>>({ configPath: path, persist: false, remoteBindings: true });
-  return { env: { DB: open(Object.fromEntries(databases.map((d) => [d.binding, steady(proxy.env[d.binding]!)])) as unknown as Databases) }, dispose: () => proxy.dispose() };
+  return { env: { DB: open(Object.fromEntries(databases.map((d) => [d.binding, steady(proxy.env[d.binding]!)])) as unknown as Databases) }, lists: steady(proxy.env.LISTS!), dispose: () => proxy.dispose() };
 }
 async function counts() {
   const proxy = await connect();
@@ -423,11 +454,12 @@ try {
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
   else if (what === "profiles") await profileList(rest[0]!, rest[1]!);
   else if (what === "churches") await churches(rest[0]!, rest.includes("--check"));
+  else if (what === "church-contacts") await churchContacts(rest[0]!, rest.includes("--check"));
   else if (what === "duplicates") await duplicates(rest[0]!.toUpperCase(), rest[1]!, rest.includes("--apply"));
   else if (what === "census") await census(rest[0]!);
   else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles, churches, census or counts.");
   // Profiles are not one of the records the filters count.
-  if (!["profiles", "census", "duplicates"].includes(what) && !rest.includes("--check")) await counts();
+  if (!["profiles", "census", "duplicates", "church-contacts"].includes(what) && !rest.includes("--check")) await counts();
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

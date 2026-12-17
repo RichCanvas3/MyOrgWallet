@@ -11,7 +11,7 @@ What is kept, and what is not:
 
 - Nothing enters without a real source, and each record names its sources. One unsure map listing is not enough. A name only Google lists is not enough.
 - A record only the IRS lists says so. It carries a town and no street, because a small organization's address is often a home.
-- People: a name, the title printed beside it, what that page says they do, and the page. A photo only from the page that names them, and only when it shows exactly one face. No email or telephone number is taken in bulk.
+- People: a name, the title printed beside it, what that page says they do, and the page. A photo only from the page that names them, and only when it shows exactly one face. Each pastor's email, phone and LinkedIn profile come from the Front Range church list (`npm run load -- church-contacts <list>`, src/church-contacts.ts); stewards see them, and other systems get only the person's name and directory ID.
 - Languages are the organization's own words on its own pages. Race is never guessed. Census figures describe the town.
 - OpenStreetMap data needs the credit "© OpenStreetMap contributors", which the page shows as the source name.
 
