@@ -2,6 +2,7 @@
 // Exchange's lead workspace, without stages, outreach, invitations or campaigns. The directory has one list.
 import { el, loadingBlock, place, updateOrganization, readProfile, recordProfile } from './session.js';
 import { duplicatesPanel, mergedNotice } from './merge-panel.js';
+import { organizationParts } from './organization-parts.js';
 import { contactOptions, linkedinProfile, workEmail } from '../../sos-lookup-mcp/src/profile/contact-options';
 import { personFace, setFace } from './person-photos.js';
 import { emailLink } from './contact-links.js';
@@ -318,6 +319,7 @@ function show(shell, lead, chat, drafts, view, publish) {
     changed();
   }, 'outline');
   const title = el('h1', { tabIndex: -1, textContent: lead.name, title: lead.name });
+  const parts = organizationParts(lead);
   const people = contactEditor(lead, () => switchTo('Research'), changed);
   const profiles = siteEditor(lead, changed);
   const requested = new URLSearchParams(location.search).get('section');
@@ -325,7 +327,7 @@ function show(shell, lead, chat, drafts, view, publish) {
   const sections = el('nav', { className: 'record-sections', ariaLabel: 'Organization details' });
   const tabs = group('record-tabs');
   const head = group('record-head', group('record-title',
-    group('record-context', back(), stageBadge(lead)), title),
+    group('record-context', back(), stageBadge(lead), parts.badge), title),
     group('record-actions', reset, save));
   const noteSummary = text('span', '');
   const notePreview = button('', () => {
@@ -387,7 +389,7 @@ function show(shell, lead, chat, drafts, view, publish) {
     } catch (error) { ids.say('The registers were not searched: ' + error.message); }
   });
   const org = group('record-section',
-    text('h2', 'Organization details'), reviewResearch, ...workspace,
+    text('h2', 'Organization details'), parts.node, reviewResearch, ...workspace,
     group('record-contact', field('ein', 'EIN', 10, lead.ein, { pattern: '[0-9]{2}-?[0-9]{7}', placeholder: 'XX-XXXXXXX' }),
       field('registration', 'State registration', 80, lead.registration && [lead.registration.authority, lead.registration.number].join(':'),
         { readOnly: true, placeholder: 'The assistant can check this' })),
@@ -728,8 +730,11 @@ function show(shell, lead, chat, drafts, view, publish) {
     return note;
   }
   const structure = structureView(lead, () => switchTo('Chart'));
-  const panes = group('record-panes', sections, tabs, details, assistant.node, dossier, structure.node);
-  foldPanel(panes, tabs);
+  // The record and the views of it are on the left; the assistant that helps fill the record in is on the right, on its own.
+  const assistHead = group('assist-head', group('assist-label', text('strong', 'Assistant'), text('span', 'Helps fill in this record')));
+  const panes = group('record-panes', sections, tabs, details, assistHead, assistant.node, dossier, structure.node);
+  foldPanel(panes, assistHead);
+  const wide = () => !tabs.querySelector('[data-panel="Assistant"]').getClientRects().length;
   function review(key, name) {
     chooseSection('organization');
     changed(name + ' added to the form. Review before saving.');
@@ -743,14 +748,16 @@ function show(shell, lead, chat, drafts, view, publish) {
     const next = place({ organization: lead.id, ...(panel === 'Research' ? { report: '1' } : panel === 'Details' ? { section } : structurePanels.some(([name]) => name === panel) ? { panel } : {}) });
     if (location.pathname + location.search !== next && shell.isConnected) history.replaceState(history.state, '', next);
     panes.dataset.panel = panel;
+    // Beside the assistant, the left shows the record when the assistant is what was asked for.
+    panes.dataset.left = panel === 'Assistant' ? 'Details' : panel;
     void structure.draw(panel);
     for (const b of tabs.querySelectorAll('[data-panel]')) {
-      const active = b.dataset.panel === panel || (panel === 'Details' && b.dataset.panel === 'Assistant' && !tabs.querySelector('[data-panel="Details"]').getClientRects().length);
+      const active = b.dataset.panel === panel || (panel === 'Assistant' && b.dataset.panel === 'Details' && wide());
       b.setAttribute('aria-pressed', String(active));
     }
   }
   for (const [name, label] of [['Details', 'Details'], ['Assistant', 'Assistant'], ['Research', 'Full report'], ...structurePanels]) {
-    const tab = button(label, () => { openPanel(panes); switchTo(name); });
+    const tab = button(label, () => { if (name === 'Assistant') openPanel(panes); switchTo(name); });
     tab.dataset.panel = name;
     tabs.append(tab);
   }

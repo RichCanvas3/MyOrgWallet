@@ -36,7 +36,8 @@ function chart(lead, s) {
     const sites = whole.units.filter(u => u.id !== whole.id);
     body.replaceChildren(top(whole.name || lead.name, count(sites.length, 'location')),
       el('nav', { className: 'chart-sites', ariaLabel: 'Locations' }, ...sites.map(u => el('a', { href: place({ organization: u.id, panel: 'Chart' }), ...(u.id === lead.id && { ariaCurrent: 'true' }) }, text('strong', u.name), text('span', [u.city, count(u.people.length, 'person', 'people')].filter(Boolean).join(' · '))))),
-      ...areas([...people.values()], p => card(p, p.at[0].id, p.at.length === sites.length && sites.length > 1 ? 'All locations' : p.at.map(u => u.city || u.name).join(', '))));
+      ...areas([...people.values()], p => { const at = p.at.filter(u => u.id !== whole.id);
+        return card(p, p.at[0].id, at.length === sites.length && sites.length > 1 ? 'All locations' : at.length ? [...new Set(at.map(u => u.city || u.name))].join(', ') : 'Whole organization'); }));
   }
   const toggle = whole && group('view-toggle', ...[['This location', ''], ['Whole organization · ' + whole.units.filter(u => u.id !== whole.id).length, '1']].map(([label, all]) => { const b = button(label, () => draw(!!all)); b.dataset.all = all; return b; }));
   const unsure = s.people.some(p => !p.confirmed) || whole?.units.some(u => u.people.some(p => !p.confirmed));

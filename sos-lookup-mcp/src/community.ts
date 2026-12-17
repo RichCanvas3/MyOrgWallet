@@ -4,6 +4,7 @@
 import { chartPeople } from "./people";
 import type { Area, Community, RelationKind, ShownRelation, Structure } from "./profile/community";
 import { requireThat } from "./profile/fields";
+import { PART_OF } from "./sites";
 
 type Row = { kind: RelationKind; target: string; name: string; source: string | null; id: string | null; now: string | null; city: string | null; state: string | null; inverse: number };
 const shown = (r: Row): ShownRelation => ({ kind: r.kind, inverse: !!r.inverse, target: r.target, name: r.now ?? r.name, ...(r.id && { id: r.id }), ...(r.city && { city: r.city }), ...(r.state && { state: r.state }), ...(r.source && { source: r.source }) });
@@ -19,8 +20,9 @@ export async function structure(db: D1Database, id: unknown): Promise<Structure>
     db.prepare("SELECT c.name, c.data FROM directory_profiles p JOIN census_places c ON c.state = p.state AND c.key = upper(json_extract(p.record, '$.city')) WHERE p.id = ?").bind(id),
   ]);
   const community = own!.results[0] as { place: string | null; data: string } | undefined, relations = [...links!.results, ...towards!.results].map((r) => shown(r as unknown as Row));
-  const over = relations.find((r) => r.kind === "site-of" && !r.inverse && r.id), top = over?.id ?? (relations.some((r) => r.kind === "site-of" && r.inverse) ? id : null);
-  const { results: sites } = top ? await db.prepare("SELECT p.id, p.name, json_extract(p.record, '$.city') AS city FROM directory_relations r JOIN directory_profiles p ON p.id = r.profile WHERE r.target = ? AND r.kind = 'site-of' ORDER BY p.name_key LIMIT 60").bind(top).all<{ id: string; name: string; city: string | null }>() : { results: [] };
+  // An organization over its sites, chapters or other parts (src/sites.ts says which kinds), and the parts beside this one.
+  const over = relations.find((r) => PART_OF.has(r.kind) && !r.inverse && r.id), top = over?.id ?? (relations.some((r) => PART_OF.has(r.kind) && r.inverse) ? id : null);
+  const { results: sites } = top ? await db.prepare(`SELECT p.id, p.name, json_extract(p.record, '$.city') AS city FROM directory_relations r JOIN directory_profiles p ON p.id = r.profile WHERE r.target = ? AND r.kind IN (${[...PART_OF].map((k) => `'${k}'`).join(", ")}) AND p.standing = 'Listed' ORDER BY p.name_key LIMIT 60`).bind(top).all<{ id: string; name: string; city: string | null }>() : { results: [] };
   const people = await chartPeople(db, [...new Set([id, ...(top ? [top] : []), ...sites.map((s) => s.id)])]);
   const { results: nearby } = community?.place ? await db.prepare("SELECT p.id, p.name, c.tradition FROM directory_community c JOIN directory_profiles p ON p.id = c.profile WHERE c.place = ? AND c.profile != ? ORDER BY p.name_key LIMIT 80").bind(community.place, id).all<{ id: string; name: string; tradition: string | null }>() : { results: [] };
   const family = new Set([id, top, ...sites.map((s) => s.id)]);

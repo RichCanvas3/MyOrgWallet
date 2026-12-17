@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { duplicatesOf, foldMerged, mergeProfiles } from "../src/merge";
-import { profilesPage, readProfile, listColumns, published } from "../src/profiles";
+import { profilesPage, readProfile, listColumns, published, recordProfile } from "../src/profiles";
 import { people } from "../src/people";
 import { profileFields } from "../src/profile/fields";
 import type { Community } from "../src/profile/community";
@@ -55,6 +55,10 @@ test("merging duplicates keeps one primary, marks the others Merged with a link 
   assert.deepEqual((await profilesPage(db, { standing: "Merged" })).profiles.map((x) => x.id).sort(), ["d-1", "d-2"]);
   assert.equal((await published(db, "d-1"))?.mergedInto, "ein-840522064");
   await assert.rejects(mergeProfiles(db, { into: "d-1", from: ["ein-111111111"] }, steward), /merged into another/);
+  // What the page is told about merges is never saved into the record.
+  await recordProfile(db, { candidate: "ein-840522064", version: p.updatedAt, contacts: [] }, steward);
+  const kept = JSON.parse((await db.prepare("SELECT record FROM directory_profiles WHERE id = 'ein-840522064'").first<{ record: string }>())!.record);
+  assert.deepEqual(["mergedInto" in kept, "merged" in kept], [false, false]);
 });
 
 test("a load folds a merged duplicate's row and people into the one it went into", () => {
@@ -65,4 +69,16 @@ test("a load folds a merged duplicate's row and people into the one it went into
     [{ at: [at1("p", "IRS"), at1("d", "Site")] }, { at: [at1("d", "Graph")] }], new Map([["d", "p"]]));
   assert.deepEqual([folded, profiles.map((p) => p.id), profiles[0]!.record.street, profiles[0]!.community.phone, profiles[0]!.keys, profiles[1]!.relations, ps[0]!.at.length, ps[0]!.at[0]!.found.length, ps.length],
     [1, ["p", "e"], "1 Main St", "1", ["l:d"], [{ target: "p" }], 1, 3, 1]);
+});
+
+test("somebody named at several sites of one organization is named on the organization too", async () => {
+  const { liftShared, sitesOver } = await import("../src/sites");
+  const at = (profile: string, role: string, source = "Church website") => ({ profile, role, found: [{ source, role }], photo: "", duties: "", board: false, url: "" });
+  const over = sitesOver([{ id: "top", relations: [] }, { id: "a", relations: [{ kind: "site-of", target: "top" }] }, { id: "b", relations: [{ kind: "site-of", target: "top" }] }, { id: "lone", relations: [{ kind: "site-of", target: "x" }] }]);
+  const { people, lifted } = liftShared([
+    { at: [at("a", "Senior Pastor"), at("b", "Senior Pastor", "Graph")] },
+    { at: [at("a", "Campus Pastor"), at("b", "Campus Pastor")] },
+    { at: [at("a", "Kids Director")] },
+  ], over);
+  assert.deepEqual([[...over.keys()], lifted, people.map((q) => q.at.map((a) => a.profile).join()), people[0]!.at[2]!.found.length, people[0]!.at[2]!.role], [["a", "b"], 1, ["a,b,top", "a,b", "a"], 2, "Senior Pastor"]);
 });

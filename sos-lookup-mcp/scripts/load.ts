@@ -32,6 +32,7 @@ import { profileFields, type ProfileFields } from "../src/profile/fields";
 import { matchKey, nameKey } from "../src/store";
 import { website } from "../src/websites";
 import { build, publishers, type Held } from "./churches";
+import { liftShared, sitesOver } from "../src/sites";
 import { distinctWords, doorOf, foldMerged, planMerge, sameKind, sameNames, sides, type Side } from "../src/merge";
 import type { Entity } from "../src/types";
 
@@ -128,7 +129,9 @@ async function churches(path: string, check: boolean) {
   const valid = built.profiles.flatMap((p) => { try { return [{ ...p, record: profileFields(p.fields) }]; } catch (e) { try { return [{ ...p, record: profileFields({ ...p.fields, website: "", sites: [], street: "" }) }]; } catch { bad.push(p.fields.name + ": " + String(e).slice(0, 80)); return []; } } });
   // A duplicate a steward merged stays merged: its row goes into the profile it was merged into (src/merge.ts).
   const merges = new Map(all<{ id: string; target: string }>("SELECT id, merged_into AS target FROM directory_profiles WHERE standing = 'Merged' ORDER BY id").map((r) => [r.id, r.target]));
-  const { profiles: clean, people, folded } = foldMerged(valid, built.people, merges);
+  const { profiles: clean, people: folded1, folded } = foldMerged(valid, built.people, merges);
+  // Somebody named at several sites of one organization serves the whole of it, and is named there too (src/sites.ts).
+  const { people, lifted } = liftShared(folded1, sitesOver(clean));
   for (const p of clean) {
     const old = here.get(p.id);
     if (!old) { const f = p.record; fresh.push([p.id, p.listing, f.name, nameKey(f.name) || f.name, f.state ?? "", f.ein.replace("-", "") || null, null, LIST, JSON.stringify(f), at, at, "list"]); continue; }
@@ -162,7 +165,7 @@ async function churches(path: string, check: boolean) {
   const now = new Set(known.map((p) => p.id)), past = all<{ id: string }>(`SELECT DISTINCT person AS id FROM directory_affiliations WHERE confirmed = 0 AND source IN (${[...SOURCES].map((s) => q(s)).join(",")}) ORDER BY id`).map((r) => r.id).filter((i) => !now.has(i));
   for (let i = 0; i < past.length; i += 100) sql.push(`DELETE FROM directory_people WHERE id IN (${past.slice(i, i + 100).map((v) => q(v)).join(",")}) AND details = '{}' AND id NOT IN (SELECT person FROM directory_affiliations);`);
   const how = clean.reduce<Record<string, number>>((m, p) => ({ ...m, [p.how]: (m[p.how] ?? 0) + 1 }), {});
-  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, changed: filled, removed: gone.length, kept: stale.length - gone.length, how, people: known.length, left, refused: bad, folded });
+  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, changed: filled, removed: gone.length, kept: stale.length - gone.length, how, people: known.length, left, refused: bad, folded, lifted });
   if (check) return;
   // D1 takes a file at a time. The order above puts profiles before what points at them.
   for (let i = 0, part: string[] = [], size = 0; i <= sql.length; i++) { if (i === sql.length || size > 4_000_000) { if (part.length) run(part.join("\n")); part = []; size = 0; console.log(`${i} of ${sql.length} statements`); } if (i < sql.length) { part.push(sql[i]!); size += sql[i]!.length; } }

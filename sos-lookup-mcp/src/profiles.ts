@@ -88,7 +88,7 @@ export async function recordProfile(db: D1Database, args: Record<string, unknown
   requireThat(before, "This organization has no profile in the directory yet.", 404);
   requireThat(args.version === before.updatedAt, "Somebody changed this organization since you opened it. Open it again.", 409);
   requireThat(before.status !== "Merged", "This organization was merged into another. Make changes there.");
-  const { id, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, research, ...fields } = before;
+  const { id, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, mergedInto: _m, merged: _d, research, ...fields } = before;
   const peopleOnly = Object.keys(args).every((k) => ["candidate", "version", "contact", "contacts"].includes(k));
   const next = peopleOnly ? { ...fields, ...contactFields(args, fields) } : profileFields(args, fields);
   const changed = researchIdentity(fields) !== researchIdentity(next) || JSON.stringify(researchKeys(before)) !== JSON.stringify(researchKeys({ ...before, ...next }));
@@ -110,7 +110,7 @@ export async function markProfile(db: D1Database, args: { candidate?: unknown; s
   requireThat((standings as readonly string[]).includes(status), "Choose Listed or Closed.");
   requireThat(before.status !== "Merged", "This organization was merged into another. Open that one.");
   requireThat(args.version === before.updatedAt, "Somebody changed this organization since you opened it. Open it again.", 409);
-  const { id: _i, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, research, ...fields } = before;
+  const { id: _i, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, mergedInto: _m, merged: _d, research, ...fields } = before;
   await replace(db, before, fields, research, by, status);
   return { marked: status };
 }
@@ -125,7 +125,7 @@ export async function keepResearch(db: D1Database, args: Record<string, unknown>
   for (let again = 2; ; again--) {
     const row = await readProfile(db, args.candidate);
     requireThat(row, "This organization has no profile in the directory yet.", 404);
-    const dossier = acceptResearch(researchSeed(row, args), result), { id: _i, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, research, ...fields } = row;
+    const dossier = acceptResearch(researchSeed(row, args), result), { id: _i, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, mergedInto: _m, merged: _d, research, ...fields } = row;
     const next = researchHistory(research, { ...dossier, id: crypto.randomUUID(), at: new Date().toISOString(), by: by.label });
     try { await replace(db, row, fields, next, by); } catch (e) { if (again && e instanceof Refusal && e.status === 409) continue; throw e; }
     await keepPeople(db, row.id, { found: peopleIn(dossier) });
