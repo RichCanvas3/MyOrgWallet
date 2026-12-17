@@ -3,6 +3,7 @@
 // registries (states/charities.ts), the IRS exempt organizations files of all 50 states and GLEIF's registration authority directory are synced once a day; Colorado charity, trade
 // name and filing datasets, GLEIF LEIs and the optional OpenCorporates, SAM.gov and SEC sources are read live.
 // Tools are read-only at /mcp; syncing runs only on the schedule.
+import { duplicatesOf, mergeProfiles } from "./merge";
 import { open } from "./shards";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import { addOrganization, flagHeld, removeOrganization } from "./added";
@@ -95,6 +96,8 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> implements Prof
   async decideClaim(args: Parameters<typeof decideClaim>[1], by: Steward) { return kept(decideClaim(this.env.LISTS, args, by)); }
   async recordProfile(args: Record<string, unknown>, by: Steward) { return kept(profiles.recordProfile(this.env.LISTS, args, by)); }
   async markProfile(args: Record<string, unknown>, by: Steward) { return kept(profiles.markProfile(this.env.LISTS, args, by)); }
+  async mergeProfiles(args: Record<string, unknown>, by: Steward) { return kept(mergeProfiles(this.env.LISTS, args, by)); }
+  async duplicates(id: string) { return kept(duplicatesOf(this.env.LISTS, id)); }
   async researchSeed(args: Record<string, unknown>) { return kept(profiles.profileResearchSeed(this.env.LISTS, args)); }
   async keepResearch(args: Record<string, unknown>, result: unknown, by: Steward) { return kept(profiles.keepResearch(this.env.LISTS, args, result, by)); }
   async readDiscussion(by: Steward, id: string, person?: string) { return kept(profiles.readDiscussion(this.env.LISTS, by, id, person)); }

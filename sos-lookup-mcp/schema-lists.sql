@@ -158,15 +158,17 @@ CREATE TABLE IF NOT EXISTS directory_profiles (
   id TEXT PRIMARY KEY,
   listing TEXT NOT NULL UNIQUE,    -- "ein:123456789", or the key of the one listing it was opened from
   name TEXT NOT NULL, name_key TEXT NOT NULL, state TEXT NOT NULL DEFAULT '', ein TEXT, phase TEXT, collection TEXT,
-  standing TEXT NOT NULL DEFAULT 'Listed' CHECK (standing IN ('Listed', 'Closed')),
+  standing TEXT NOT NULL DEFAULT 'Listed' CHECK (standing IN ('Listed', 'Closed', 'Merged')),
   record TEXT NOT NULL CHECK (json_valid(record)), research TEXT NOT NULL DEFAULT '[]' CHECK (json_valid(research)),
-  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL
+  created_at TEXT NOT NULL, updated_at TEXT NOT NULL, updated_by TEXT NOT NULL,
+  merged_into TEXT, CHECK ((standing = 'Merged') = (merged_into IS NOT NULL)) -- merged_into: the profile it was merged into (src/merge.ts)
 ) WITHOUT ROWID;
 CREATE INDEX IF NOT EXISTS directory_profiles_names ON directory_profiles (name_key, id);
 CREATE INDEX IF NOT EXISTS directory_profiles_states ON directory_profiles (state, name_key, id);
 CREATE INDEX IF NOT EXISTS directory_profiles_phases ON directory_profiles (phase, name_key, id);
 CREATE INDEX IF NOT EXISTS directory_profiles_ein ON directory_profiles (ein);
 CREATE INDEX IF NOT EXISTS directory_profiles_updated ON directory_profiles (updated_at, id);
+CREATE INDEX IF NOT EXISTS directory_profiles_merged ON directory_profiles (merged_into) WHERE merged_into IS NOT NULL;
 -- The people directory (src/people.ts). `id` is the person's directory ID, and `details` their email, phone and LinkedIn. Details never
 -- leave MyOrgWallet: another system is given the ID and the name.
 CREATE TABLE IF NOT EXISTS directory_people (

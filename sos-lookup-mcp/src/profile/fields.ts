@@ -24,10 +24,13 @@ export interface ProfileFields {
 }
 /** "Closed" is an organization a register says has ended, or a steward marked so. It stays in the directory under that word. */
 export const standings = ["Listed", "Closed"] as const;
-export type ProfileStanding = typeof standings[number];
+/** "Merged": a duplicate a steward merged into another profile, which `mergedInto` names (src/merge.ts). It cannot be chosen by marking. */
+export type ProfileStanding = typeof standings[number] | "Merged";
 export interface ProfileRow extends ProfileFields {
   id: string; listing: string; status: ProfileStanding; updatedAt: string; collection: string | null;
   otherIds: OtherId[]; research: HistoryEntry[];
+  /** The profile this one was merged into, and the ones merged into this one. */
+  mergedInto?: { id: string; name: string } | null; merged?: { id: string; name: string }[];
 }
 export const researchFields = ["name", "state", "city", "website", "topics", "mission", "ein", "registration", "street", "postalCode"];
 export function requireThat(ok: unknown, message: string, status = 400): asserts ok { if (!ok) throw new Refusal(message, status); }

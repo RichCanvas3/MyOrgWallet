@@ -56,9 +56,10 @@ export function DirectoryProfiles() {
             <MenuItem value="yes">With people on record</MenuItem>
           </TextField>
           <TextField select label="Standing" size="small" value={query.standing} onChange={(e) => choose({ standing: e.target.value })}>
-            <MenuItem value="">Any standing</MenuItem>
+            <MenuItem value="">Listed or closed</MenuItem>
             <MenuItem value="Listed">Listed</MenuItem>
             <MenuItem value="Closed">Closed</MenuItem>
+            <MenuItem value="Merged">Merged duplicates</MenuItem>
           </TextField>
           <TextField select label="From the list" size="small" value={data?.collections || !query.collection ? query.collection : ""} onChange={(e) => choose({ collection: e.target.value })}>
             <MenuItem value="">Any list</MenuItem>
@@ -79,7 +80,7 @@ export function DirectoryProfiles() {
               <Stack direction="row" flexWrap="wrap" alignItems="baseline" columnGap={1.5}>
                 <MuiLink component={Link} to={"/admin?organization=" + encodeURIComponent(p.id)} underline="hover" fontWeight={600}>{p.name}</MuiLink>
                 <Typography component="span" variant="body2" color="text.secondary">{[p.city, p.state].filter(Boolean).join(", ")}</Typography>
-                {p.status === "Closed" && <Chip size="small" label="Closed" />}
+                {(p.status === "Closed" || p.status === "Merged") && <Chip size="small" label={p.status} />}
               </Stack>
               {p.mission && <Typography variant="body2" sx={{ display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical", overflow: "hidden" }}>{p.mission}</Typography>}
               <Typography variant="caption" color="text.secondary">

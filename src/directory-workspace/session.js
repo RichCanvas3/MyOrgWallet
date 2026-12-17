@@ -20,6 +20,9 @@ export const place = (at = { view: 'profiles' }) => '/admin?' + new URLSearchPar
 const held = ({ profile, personIds }) => ({ ...profile, personIds: personIds ?? {} });
 
 export const readProfile = async id => held(await ask({ action: 'read', id }));
+/** Others that may be this same organization, and merging the chosen ones into it (src/merge.ts says what is kept). */
+export const findDuplicates = async id => (await ask({ action: 'duplicates', id })).duplicates;
+export const mergeInto = (into, from, version, name) => ask({ action: 'merge', into, from, version, ...(name && { name }) });
 export const recordProfile = async args => held(await ask({ action: 'record', record: args }));
 /** One step of the assistant. The words are what the steward typed, or a short name for the button. */
 export async function updateOrganization(update, words = '') {

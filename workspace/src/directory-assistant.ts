@@ -77,6 +77,13 @@ export async function directoryAssistant(env: DirectoryEnv, who: Person, input: 
       return { profile: saved, personIds: await from<Record<string, string>>(store.personIds(saved.id)) };
     }
     case "photos": return from<{ photos: object[] }>(store.readPhotos(input.refs));
+    // Others that may be this same organization, and merging the ones the steward chose into the one they keep.
+    case "duplicates": return from<{ duplicates: object[] }>(store.duplicates(String(input.id ?? "")));
+    case "merge": {
+      const merged = await from<{ merged: string[]; into: string }>(store.mergeProfiles({ into: input.into, from: input.from, version: input.version, name: input.name }, by));
+      const profile = await from<ProfileRow | null>(store.readProfile(merged.into));
+      return { ...merged, profile, personIds: profile ? await from<Record<string, string>>(store.personIds(profile.id)) : {} };
+    }
     case "update": break;
     default: throw new Failure(400, "Choose a directory action.");
   }

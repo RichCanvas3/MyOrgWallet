@@ -26,6 +26,8 @@ export interface PublishedProfile {
   id: string; name: string; status: ProfileStanding; city: string | null; state: string | null; mission: string | null; website: string | null; phase: string | null; topics: string[];
   ein: string | null; registration: { authority: string; number: string } | null; otherIds: Pick<OtherId, "kind" | "number" | "state">[]; sites: { platform: string; url: string }[];
   evidence: { field: string; source: string; url?: string; observedAt?: string }[]; people: SharedPerson[]; updatedAt: string;
+  /** Set when this was a duplicate: the directory ID of the profile it was merged into. Copies should follow it. */
+  mergedInto?: string;
   /** Who it belongs with. `id` is a directory ID when the other side has a profile here. */
   relations: { kind: string; name: string; id?: string }[];
 }
@@ -44,6 +46,8 @@ export interface ProfileStore {
   decideClaim(args: { organization: string; account: string; accept: boolean }, by: Steward): Promise<string>;
   recordProfile(args: Fields, by: Steward): Promise<string>;
   markProfile(args: Fields, by: Steward): Promise<string>;
+  mergeProfiles(args: Fields, by: Steward): Promise<string>;
+  duplicates(id: string): Promise<string>;
   researchSeed(args: Fields): Promise<string>;
   keepResearch(args: Fields, result: unknown, by: Steward): Promise<string>;
   readDiscussion(by: Steward, id: string, person?: string): Promise<string>;

@@ -1,6 +1,7 @@
 // One organization of the directory: its details on the left, the assistant and the full report beside them. Brought over from Salt
 // Exchange's lead workspace, without stages, outreach, invitations or campaigns. The directory has one list.
 import { el, loadingBlock, place, updateOrganization, readProfile, recordProfile } from './session.js';
+import { duplicatesPanel, mergedNotice } from './merge-panel.js';
 import { contactOptions, linkedinProfile, workEmail } from '../../sos-lookup-mcp/src/profile/contact-options';
 import { personFace, setFace } from './person-photos.js';
 import { emailLink } from './contact-links.js';
@@ -253,6 +254,8 @@ export async function organizationPage(root, id, view, publish = () => {}) {
   try {
     const lead = await readProfile(id);
     if (!shell.isConnected) return;
+    // A duplicate that was merged says where it went, and is not edited here.
+    if (lead.status === 'Merged') { shell.replaceChildren(back(), mergedNotice(lead)); shell.querySelector('h1')?.focus({ preventScroll: true }); return; }
     if (key !== thread?.key) { thread = { key, assistant: {}, panel: 'Assistant' }; drafts = {}; }
     const link = new URLSearchParams(location.search);
     if (link.get('report') === '1') thread.panel = 'Research';
@@ -751,7 +754,7 @@ function show(shell, lead, chat, drafts, view, publish) {
     tab.dataset.panel = name;
     tabs.append(tab);
   }
-  shell.replaceChildren(head, status, panes);
+  shell.replaceChildren(head, duplicatesPanel(lead, () => location.reload()), status, panes);
   switchTo(chat.panel);
   const value = k => fields.get(k).input.value.trim();
   const topic = fields.get('topics').input;

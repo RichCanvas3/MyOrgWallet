@@ -23,7 +23,7 @@ import { REGISTER_NUMBER } from "./profile/registers";
 import { researchKeys } from "./profile/research-keys";
 import { workPhases } from "./work-concepts";
 
-type Row = { id: string; listing: string; name: string; state: string; phase: string | null; collection: string | null; standing: ProfileStanding; record: string; research: string; updated_at: string; ids?: string | null };
+type Row = { merged_into?: string | null; id: string; listing: string; name: string; state: string; phase: string | null; collection: string | null; standing: ProfileStanding; record: string; research: string; updated_at: string; ids?: string | null };
 /** The seven phases of the shared organizations ontology (Skills, domains/organizations, orgn:WorkPhase). */
 export const PHASES = workPhases.map((p) => p.id);
 const ID = /^[A-Za-z0-9/_-]{1,80}$/;
@@ -40,7 +40,12 @@ async function known(db: D1Database, id: unknown): Promise<string> {
 }
 export async function readProfile(db: D1Database, id: unknown): Promise<ProfileRow | null> {
   const row = await db.prepare(SELECT + " WHERE p.id = ?").bind(idOf(id)).first<Row>();
-  return row && rowOf(row);
+  if (!row) return null;
+  const [into, { results: merged }] = await Promise.all([
+    row.merged_into ? db.prepare("SELECT id, name FROM directory_profiles WHERE id = ?").bind(row.merged_into).first<{ id: string; name: string }>() : null,
+    db.prepare("SELECT id, name FROM directory_profiles WHERE merged_into = ? ORDER BY name_key LIMIT 50").bind(row.id).all<{ id: string; name: string }>(),
+  ]);
+  return { ...rowOf(row), mergedInto: into ?? (row.merged_into ? { id: row.merged_into, name: "" } : null), merged };
 }
 
 const insert = (db: D1Database, id: string, listing: string, fields: ProfileFields, collection: string | null, by: string, at: string) =>
@@ -82,6 +87,7 @@ export async function recordProfile(db: D1Database, args: Record<string, unknown
   const before = await readProfile(db, args.candidate);
   requireThat(before, "This organization has no profile in the directory yet.", 404);
   requireThat(args.version === before.updatedAt, "Somebody changed this organization since you opened it. Open it again.", 409);
+  requireThat(before.status !== "Merged", "This organization was merged into another. Make changes there.");
   const { id, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, research, ...fields } = before;
   const peopleOnly = Object.keys(args).every((k) => ["candidate", "version", "contact", "contacts"].includes(k));
   const next = peopleOnly ? { ...fields, ...contactFields(args, fields) } : profileFields(args, fields);
@@ -101,7 +107,8 @@ async function replace(db: D1Database, before: ProfileRow, next: ProfileFields, 
 export async function markProfile(db: D1Database, args: { candidate?: unknown; status?: unknown; version?: unknown }, by: Steward): Promise<{ marked: ProfileStanding }> {
   const before = await readProfile(db, args.candidate), status = args.status as ProfileStanding;
   requireThat(before, "This organization has no profile in the directory yet.", 404);
-  requireThat(standings.includes(status), "Choose Listed or Closed.");
+  requireThat((standings as readonly string[]).includes(status), "Choose Listed or Closed.");
+  requireThat(before.status !== "Merged", "This organization was merged into another. Open that one.");
   requireThat(args.version === before.updatedAt, "Somebody changed this organization since you opened it. Open it again.", 409);
   const { id: _i, listing: _l, status: _s, updatedAt: _u, collection: _c, otherIds: _o, research, ...fields } = before;
   await replace(db, before, fields, research, by, status);
@@ -226,7 +233,9 @@ async function listed(db: D1Database, q: ProfileQuery, size: number) {
   if (phase) and("p.phase = ?", phase);
   if (topic) and("EXISTS (SELECT 1 FROM json_each(p.record, '$.topics') t WHERE t.value = ?)", topic);
   if (collection) and("p.collection = ?", collection);
+  // A merged duplicate is listed only when asked for, or to a copy reading what changed, so it learns where it went.
   if (standing) and("p.standing = ?", standing);
+  else if (!since) and("p.standing != 'Merged'");
   if (relation) and("p.id IN (SELECT profile FROM directory_relations WHERE target = ?)", relation);
   if (tradition) and("p.id IN (SELECT profile FROM directory_relations WHERE target = ? AND kind = 'tradition')", tradition);
   if (city) and("json_extract(p.record, '$.city') = ? COLLATE NOCASE", city);
@@ -259,7 +268,7 @@ async function publish(db: D1Database, rows: Row[]): Promise<PublishedProfile[]>
   return rows.map((r) => { const p = rowOf(r); return {
     id: p.id, name: p.name, status: p.status, city: p.city, state: p.state, mission: p.mission || null, website: p.website, phase: r.phase, topics: p.topics.filter((t) => t !== r.phase),
     ein: p.ein || null, registration: p.registration, otherIds: p.otherIds.map(({ kind, number, state }) => ({ kind, number, state })), sites: p.sites.map(({ platform, url }) => ({ platform, url })),
-    evidence: p.evidence.filter((e) => !["street", "postalCode"].includes(e.field)), people: people.get(r.id) ?? [], relations: relations.get(r.id) ?? [], updatedAt: p.updatedAt }; });
+    evidence: p.evidence.filter((e) => !["street", "postalCode"].includes(e.field)), people: people.get(r.id) ?? [], relations: relations.get(r.id) ?? [], updatedAt: p.updatedAt, ...(r.merged_into && { mergedInto: r.merged_into }) }; });
 }
 /** One profile by its directory ID or EIN. */
 export async function published(db: D1Database, ref: string): Promise<PublishedProfile | null> {

@@ -32,6 +32,7 @@ import { profileFields, type ProfileFields } from "../src/profile/fields";
 import { matchKey, nameKey } from "../src/store";
 import { website } from "../src/websites";
 import { build, publishers, type Held } from "./churches";
+import { distinctWords, doorOf, foldMerged, planMerge, sameKind, sameNames, sides, type Side } from "../src/merge";
 import type { Entity } from "../src/types";
 
 type Value = string | number | null | undefined;
@@ -120,11 +121,14 @@ async function churches(path: string, check: boolean) {
     places: all("SELECT id, name, city, ein FROM faith_places WHERE state = 'CO' AND id NOT LIKE 'church:%' ORDER BY id"),
     websites: [...all<{ o: string; d: string }>("SELECT w.owner o, w.domain d FROM websites w JOIN faith_places f ON f.id = w.owner WHERE f.state = 'CO' AND f.id NOT LIKE 'church:%' ORDER BY w.owner, w.domain"), ...all<{ o: string; d: string }>("SELECT w.owner o, w.domain d FROM websites w JOIN nonprofits f ON w.owner = 'ein:' || f.ein WHERE f.state = 'CO' ORDER BY w.owner, w.domain")],
   };
-  const { profiles, people, left } = build(JSON.parse(readFileSync(path, "utf8")), held, at);
+  const built = build(JSON.parse(readFileSync(path, "utf8")), held, at), left = built.left;
   const here = new Map(all<{ id: string; record: string; by: string; at: string; collection: string }>("SELECT id, record, updated_by AS by, updated_at AS at, collection FROM directory_profiles WHERE state = 'CO' ORDER BY id").map((r) => [r.id, r])), sql: string[] = [], bad: string[] = [];
   const add = (table: string, columns: string, rows: Value[][], how = "INSERT OR REPLACE") => { for (let i = 0; i < rows.length; i += 20) sql.push(`${how} INTO ${table} (${columns}) VALUES\n${rows.slice(i, i + 20).map((r) => "(" + r.map((v) => v === "" ? "''" : q(v)).join(",") + ")").join(",\n")};`); };
   const fresh: Value[][] = []; let filled = 0;
-  const clean = profiles.flatMap((p) => { try { return [{ ...p, record: profileFields(p.fields) }]; } catch (e) { try { return [{ ...p, record: profileFields({ ...p.fields, website: "", sites: [], street: "" }) }]; } catch { bad.push(p.fields.name + ": " + String(e).slice(0, 80)); return []; } } });
+  const valid = built.profiles.flatMap((p) => { try { return [{ ...p, record: profileFields(p.fields) }]; } catch (e) { try { return [{ ...p, record: profileFields({ ...p.fields, website: "", sites: [], street: "" }) }]; } catch { bad.push(p.fields.name + ": " + String(e).slice(0, 80)); return []; } } });
+  // A duplicate a steward merged stays merged: its row goes into the profile it was merged into (src/merge.ts).
+  const merges = new Map(all<{ id: string; target: string }>("SELECT id, merged_into AS target FROM directory_profiles WHERE standing = 'Merged' ORDER BY id").map((r) => [r.id, r.target]));
+  const { profiles: clean, people, folded } = foldMerged(valid, built.people, merges);
   for (const p of clean) {
     const old = here.get(p.id);
     if (!old) { const f = p.record; fresh.push([p.id, p.listing, f.name, nameKey(f.name) || f.name, f.state ?? "", f.ein.replace("-", "") || null, null, LIST, JSON.stringify(f), at, at, "list"]); continue; }
@@ -158,11 +162,84 @@ async function churches(path: string, check: boolean) {
   const now = new Set(known.map((p) => p.id)), past = all<{ id: string }>(`SELECT DISTINCT person AS id FROM directory_affiliations WHERE confirmed = 0 AND source IN (${[...SOURCES].map((s) => q(s)).join(",")}) ORDER BY id`).map((r) => r.id).filter((i) => !now.has(i));
   for (let i = 0; i < past.length; i += 100) sql.push(`DELETE FROM directory_people WHERE id IN (${past.slice(i, i + 100).map((v) => q(v)).join(",")}) AND details = '{}' AND id NOT IN (SELECT person FROM directory_affiliations);`);
   const how = clean.reduce<Record<string, number>>((m, p) => ({ ...m, [p.how]: (m[p.how] ?? 0) + 1 }), {});
-  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, changed: filled, removed: gone.length, kept: stale.length - gone.length, how, people: known.length, left, refused: bad });
+  console.log({ organizations: clean.length, alreadyProfiled: clean.length - fresh.length, changed: filled, removed: gone.length, kept: stale.length - gone.length, how, people: known.length, left, refused: bad, folded });
   if (check) return;
   // D1 takes a file at a time. The order above puts profiles before what points at them.
   for (let i = 0, part: string[] = [], size = 0; i <= sql.length; i++) { if (i === sql.length || size > 4_000_000) { if (part.length) run(part.join("\n")); part = []; size = 0; console.log(`${i} of ${sql.length} statements`); } if (i < sql.length) { part.push(sql[i]!); size += sql[i]!.length; } }
 }
+/** Duplicates in one state's directory. First it writes the groups it would merge, with the one it would keep, to `plan` to be read; with
+ *  --apply it merges the groups in that file, as edited. A group is only the same place: one name, or a like name at the same street door,
+ *  never two tax IDs, never a school or institute with a church, never two different addresses. src/merge.ts says what each merge keeps. */
+async function duplicates(state: string, plan: string, apply: boolean) {
+  requireState(state);
+  type P = { id: string; name: string; ein: string | null; collection: string | null; city: string | null; street: string | null; website: string | null; created_at: string; people: number; claimed: number };
+  if (!apply) {
+    const rows = all<P>(`SELECT p.id, p.name, p.ein, p.collection, json_extract(p.record, '$.city') AS city, json_extract(p.record, '$.street') AS street, json_extract(p.record, '$.website') AS website, p.created_at,
+      (SELECT count(*) FROM directory_affiliations a WHERE a.profile = p.id) AS people, (SELECT count(*) FROM directory_claims c WHERE c.profile = p.id AND c.state = 'accepted') AS claimed
+      FROM directory_profiles p WHERE p.state = ${q(state)} AND p.standing = 'Listed' ORDER BY p.id`);
+    const dom = (u: string | null) => (u ?? "").toLowerCase().replace(/^https?:\/\/(?:www\.)?/, "").split("/")[0]!, town = (c: string | null) => nameKey((c ?? "").normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+    const siteCount = new Map<string, number>(); for (const r of rows) if (dom(r.website)) siteCount.set(dom(r.website), (siteCount.get(dom(r.website)) ?? 0) + 1);
+    const apart = /\b(?:institute|school|academy|college|seminary|preschool|daycare|foundation|thrift|food bank|bsf|bible study|camp|cemetery)\b/i;
+    const key = (n: string, t: string | null) => distinctWords(n, t ?? "").sort().join(" ");
+    const byTown = new Map<string, P[]>(); for (const r of rows) if (town(r.city)) byTown.set(town(r.city), [...byTown.get(town(r.city)) ?? [], r]);
+    const parent = new Map<string, string>(), find = (x: string): string => { while (parent.has(x) && parent.get(x) !== x) x = parent.get(x)!; return x; };
+    const why = new Map<string, string>();
+    for (const list of byTown.values()) {
+      const names = new Map<string, number>(); for (const r of list) names.set(key(r.name, r.city), (names.get(key(r.name, r.city)) ?? 0) + 1);
+      for (let i = 0; i < list.length; i++) for (let j = i + 1; j < list.length; j++) {
+        const a = list[i]!, b = list[j]!, ka = key(a.name, a.city), kb = key(b.name, b.city);
+        if ((a.ein && b.ein && a.ein !== b.ein) || apart.test(a.name) !== apart.test(b.name)) continue;
+        const da = doorOf(a.street), db = doorOf(b.street), sa = dom(a.website), sb = dom(b.website);
+        const sameDoor = !!da && da === db, sameSite = !!sa && sa === sb && (siteCount.get(sa) ?? 0) <= 3, bare = (r: P) => !r.street && !r.website;
+        if (da && db && da !== db) continue;
+        // Two websites of their own: two organizations, even at one address.
+        if (sa && sb && sa !== sb && (siteCount.get(sa) ?? 0) <= 3 && (siteCount.get(sb) ?? 0) <= 3) continue;
+        const like = sameNames(a.name, b.name, a.city ?? "", sameSite), sameName = like && nameKey(a.name) === nameKey(b.name);
+        // Known only by its name, it joins the one other of that name in town, and only for a name of two or more telling words.
+        const reason = !like ? "" : sameDoor ? (sameName ? "same name, same street" : "like name, same street") : sameSite && (!da || !db) ? (sameName ? "same name, same website" : "like name, same website")
+          : (bare(a) || bare(b)) && ka === kb && ka.split(" ").length >= 2 && names.get(ka) === 2 && sameKind(a.name, b.name) ? "same name, one known only by name" : "";
+        if (!reason) continue;
+        parent.set(find(b.id), find(a.id)); why.set(a.id + "|" + b.id, reason);
+      }
+    }
+    const groups = new Map<string, P[]>(); const byId = new Map(rows.map((r) => [r.id, r]));
+    for (const id of new Set([...parent.keys(), ...parent.values()])) groups.set(find(id), [...groups.get(find(id)) ?? [], byId.get(id)!]);
+    const rank = (r: P) => [r.claimed ? 0 : 1, r.ein ? 0 : 1, r.id.startsWith("ein-") ? 0 : 1, r.collection === "Colorado churches" ? 1 : 0, -r.people, r.street ? 0 : 1, r.created_at];
+    const cmp = (x: P, y: P) => { const a = rank(x), b = rank(y); for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return a[i]! < b[i]! ? -1 : 1; return 0; };
+    const out: { keep: P; merge: P[]; why: string[] }[] = [], refused: string[] = [];
+    for (const g of groups.values()) {
+      const eins = new Set(g.map((r) => r.ein).filter(Boolean)), doors = new Set(g.map((r) => doorOf(r.street)).filter(Boolean));
+      if (eins.size > 1 || doors.size > 1 || g.filter((r) => r.claimed).length > 1) { refused.push(g.map((r) => r.name + " (" + r.id + ")").join(" + ")); continue; }
+      const [keep, ...merge] = g.sort(cmp);
+      out.push({ keep: keep!, merge, why: [...new Set([...why.entries()].filter(([k]) => g.some((r) => k.startsWith(r.id + "|"))).map(([, v]) => v))] });
+    }
+    writeFileSync(plan, JSON.stringify({ state, groups: out.sort((a, b) => a.keep.name.localeCompare(b.keep.name)), refused }, null, 1));
+    console.log({ groups: out.length, profiles: out.reduce((n, g) => n + g.merge.length, 0), leftForAStewardToDecide: refused.length, plan });
+    return;
+  }
+  const read = JSON.parse(readFileSync(plan, "utf8")) as { state: string; groups: { keep: { id: string }; merge: { id: string }[] }[] };
+  requireThat2(read.state === state, "That plan is for another state.");
+  const ids = read.groups.flatMap((g) => [g.keep.id, ...g.merge.map((m) => m.id)]), chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += 200) chunks.push(ids.slice(i, i + 200));
+  const pull = (sql: string) => chunks.flatMap((c) => all<Record<string, unknown>>(sql.replace("$IDS", c.map((v) => q(v)).join(","))));
+  const found = sides(pull("SELECT id, listing, name, standing, updated_at, record FROM directory_profiles WHERE id IN ($IDS) ORDER BY id"), pull("SELECT profile, place, tradition, data FROM directory_community WHERE profile IN ($IDS) ORDER BY profile"),
+    pull("SELECT * FROM directory_affiliations WHERE profile IN ($IDS) ORDER BY profile, person"), pull("SELECT profile, kind, at, data FROM directory_facts WHERE profile IN ($IDS) ORDER BY profile, kind"),
+    pull("SELECT profile FROM directory_claims WHERE state = 'accepted' AND profile IN ($IDS) ORDER BY profile"));
+  const side = new Map(found.map((s) => [s.id, s])), at = new Date().toISOString(), by = { id: "merge-duplicates", label: "Duplicate merge, " + at.slice(0, 10) };
+  const sql: string[] = []; let merged = 0, people = 0; const skipped: string[] = [];
+  for (const g of read.groups) {
+    const keep = side.get(g.keep.id), others = g.merge.map((m) => side.get(m.id)).filter((s): s is Side => !!s);
+    if (!keep || others.length !== g.merge.length) { skipped.push(g.keep.id + ": no longer there"); continue; }
+    try {
+      const p = planMerge(keep, others, by, at); merged += others.length; people += p.people;
+      for (const s of p.statements) { const parts = s.sql.split("?"); sql.push(parts.map((x, i) => i ? q(s.params[i - 1] as Value) + x : x).join("") + ";"); }
+    } catch (e) { skipped.push(g.keep.id + ": " + (e as Error).message); }
+  }
+  console.log({ groups: read.groups.length, merged, people, skipped });
+  for (let i = 0, part: string[] = [], size = 0; i <= sql.length; i++) { if (i === sql.length || size > 2_000_000) { if (part.length) run(part.join("\n")); part = []; size = 0; } if (i < sql.length) { part.push(sql[i]!); size += sql[i]!.length; } }
+}
+const requireState = (s: string) => { if (!/^[A-Z]{2}$/.test(s)) throw Error("Name the state as two letters, such as CO."); };
+const requireThat2 = (ok: unknown, message: string) => { if (!ok) throw Error(message); };
 /** `again`: also a file already loaded, after the columns kept from it change. */
 async function irs(wanted: string[], again = false) {
   const held = new Map(ask<{ state: string; high_water: string }>("SELECT state, high_water FROM sync_state WHERE state LIKE 'IRS:%'").map((r) => [r.state, r.high_water]));
@@ -343,10 +420,11 @@ try {
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
   else if (what === "profiles") await profileList(rest[0]!, rest[1]!);
   else if (what === "churches") await churches(rest[0]!, rest.includes("--check"));
+  else if (what === "duplicates") await duplicates(rest[0]!.toUpperCase(), rest[1]!, rest.includes("--apply"));
   else if (what === "census") await census(rest[0]!);
   else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles, churches, census or counts.");
   // Profiles are not one of the records the filters count.
-  if (what !== "profiles" && what !== "census" && !rest.includes("--check")) await counts();
+  if (!["profiles", "census", "duplicates"].includes(what) && !rest.includes("--check")) await counts();
   console.log(what + " is loaded");
 } finally {
   rmSync(dir, { recursive: true, force: true });

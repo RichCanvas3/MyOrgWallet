@@ -28,3 +28,11 @@ Every person keeps each place that names them (`found`), with the title used the
 5. `people.py` turns pages into people, `where.py` and `elsewhere.py` check a site is the Colorado one, `assemble.py` puts it together, `faces.py` counts faces in each photo (OpenCV YuNet, `ppl/yunet.onnx`; it counts faces, it does not recognise anyone), then `assemble.py` again. Photos that are not of exactly one face are dropped.
 
 Not read: sites whose robots.txt turns readers away, sites behind a bot check, and denominations that turn readers away (Assemblies of God, Greek Orthodox, Christian Reformed, the Diocese of Colorado Springs).
+
+## Duplicates
+
+A duplicate is merged, never deleted: it stays in the directory as "Merged", with the ID of the profile it went into (`merged_into`), and lists leave it out unless asked for "Merged". `src/merge.ts` says what a merge brings over: details the primary lacks, other names, a second address or website (in the steward's notes), sources, the people named there and every place that names them, relations, other registrations and claims. Nothing the primary says is overwritten, and two tax IDs are never merged.
+
+- A steward merges from an organization's page: **Find duplicates**, tick the records that are this organization, choose the name to keep, **Merge**.
+- `npm run load -- duplicates CO <plan.json>` writes the groups the rules would merge, with the one each keeps, for reading. Edit it, then run it again with `--apply`. The rules take only one place: the same name with the same website or street door, or a record known only by its name joining the one other of that name in town. Two addresses for one name (a move, or two campuses) are left for a steward.
+- Every later `npm run load -- churches` folds a merged record's row into its primary, so merges last.

@@ -1102,3 +1102,29 @@
   .directory-workspace .match-table td:nth-child(3)::before { content: 'Filed: '; color: var(--quiet); }
 }
 .directory-workspace .match .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
+/* Duplicates: the records merged into an organization, others that may be it, and merging them (merge-panel.js). */
+.directory-workspace .merge-panel { margin: 0 0 .75rem; padding: .6rem .9rem; border: 1px solid var(--line); border-radius: 6px; background: #fafbfc; }
+.directory-workspace .merge-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; }
+.directory-workspace .merge-here { margin: 0; font-size: .9rem; }
+.directory-workspace .merge-said { margin: .4rem 0 0; font-size: .85rem; color: #4a5160; }
+.directory-workspace .merge-said:empty { display: none; }
+.directory-workspace .merge-list:empty { display: none; }
+.directory-workspace .merge-list { display: grid; gap: .35rem; margin-top: .5rem; }
+.directory-workspace .merge-row { display: grid; grid-template-columns: auto 1fr auto; gap: .6rem; align-items: start; padding: .45rem .55rem; border: 1px solid #e1e4e9; border-radius: 5px; background: white; cursor: pointer; }
+.directory-workspace .merge-row > span:nth-child(2) { display: grid; gap: .1rem; min-width: 0; }
+.directory-workspace .merge-row small { color: #4a5160; overflow-wrap: anywhere; }
+.directory-workspace .merge-row input { margin-top: .2rem; width: 1.05rem; height: 1.05rem; }
+.directory-workspace .merge-why { font-size: .75rem; color: #4a5160; white-space: nowrap; }
+.directory-workspace .merge-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: end; justify-content: flex-end; margin-top: .25rem; }
+.directory-workspace .merge-keep { display: grid; gap: .2rem; font-size: .8rem; font-weight: 600; margin-right: auto; max-width: 100%; }
+.directory-workspace .merge-keep select { max-width: 100%; padding: .35rem; }
+.directory-workspace .merge-confirm { padding: .6rem; border: 1px solid #bfc7d4; border-radius: 5px; background: white; }
+.directory-workspace .merge-confirm p { margin: 0 0 .4rem; }
+.directory-workspace .merge-small { font-size: .85rem; color: #4a5160; }
+.directory-workspace .merged-notice { max-width: 40rem; padding: 1.5rem 0; display: grid; gap: .6rem; justify-items: start; }
+.directory-workspace .merged-notice h1 { margin: 0; }
+.directory-workspace .merged-open { font-weight: 600; }
+@media (max-width: 600px) { .directory-workspace .merge-row { grid-template-columns: auto 1fr; } .directory-workspace .merge-why { grid-column: 2; white-space: normal; } }
+.directory-workspace .merge-here a, .directory-workspace .merge-row a { color: var(--action); text-decoration: underline; }
+.directory-workspace .merge-row small, .directory-workspace .merge-why { font-weight: 400; }
