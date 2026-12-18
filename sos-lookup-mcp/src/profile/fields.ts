@@ -17,11 +17,18 @@ type Args = Record<string, unknown>;
 export interface Contact extends PersonTags { name: string; email: string; phone: string; linkedin?: string; role?: string; /** Their own Facebook, X and Instagram profiles. */ facebook?: string; x?: string; instagram?: string; /** The office address of the organization where they serve (info@, office@), not their own. */ office?: string }
 export interface LeadSite { platform: Exclude<SitePlatform, "Website">; url: string }
 export interface EvidenceRow { field: string; source: string; url?: string; observedAt?: string }
-export interface ProfileFields {
+export type ProfileFields = {
   name: string; state: string | null; city: string | null; street?: string; postalCode?: string; topics: string[]; website: string | null; mission: string;
   ein: string; registration: { authority: string; number: string } | null; source: string; notes: string;
   contact: Contact | null; contacts: Contact[]; sites: LeadSite[]; evidence: EvidenceRow[];
+} & OrganizationFacts;
+/** What else is known of the organization itself, each with its source in `evidence`: how to reach its office, when it meets, the
+ *  names it also goes by, its tradition and languages, when it began, how large it is, and what it says of itself. */
+export interface OrganizationFacts {
+  phone?: string; email?: string; meetings?: string; founded?: string; size?: string; otherNames?: string[]; tradition?: string; languages?: string[];
+  about?: string; beliefs?: string;
 }
+export const factFields = ["phone", "email", "meetings", "founded", "size", "otherNames", "tradition", "languages", "about", "beliefs"] as const;
 /** "Closed" is an organization a register says has ended, or a steward marked so. It stays in the directory under that word. */
 export const standings = ["Listed", "Closed"] as const;
 /** "Merged": a duplicate a steward merged into another profile, which `mergedInto` names (src/merge.ts). It cannot be chosen by marking. */
@@ -32,7 +39,7 @@ export interface ProfileRow extends ProfileFields {
   /** The profile this one was merged into, and the ones merged into this one. */
   mergedInto?: { id: string; name: string } | null; merged?: { id: string; name: string }[];
 }
-export const researchFields = ["name", "state", "city", "website", "topics", "mission", "ein", "registration", "street", "postalCode"];
+export const researchFields = ["name", "state", "city", "website", "topics", "mission", "ein", "registration", "street", "postalCode", ...factFields];
 export function requireThat(ok: unknown, message: string, status = 400): asserts ok { if (!ok) throw new Refusal(message, status); }
 function publicName(value: unknown) {
   requireThat(typeof value === "string", "Enter the organization’s name.");
@@ -173,6 +180,7 @@ export function profileFields(v: unknown, previous?: ProfileFields): ProfileFiel
     registration = { authority: r.authority, number: r.number };
   }
   const ein = optionalEin(a.ein)?.replace(/^(\d{2})/, '$1-') ?? '';
+  const facts = organizationFacts(a, previous);
   const used = new Set<string>();
   const evidence = list(a.evidence ?? [], 0, researchFields.length).map(item => {
     requireThat(item && typeof item === 'object', 'Include the source of each finding.');
@@ -189,7 +197,26 @@ export function profileFields(v: unknown, previous?: ProfileFields): ProfileFiel
   });
   return { ein, evidence, mission: plain(a.mission, 1200, 'The purpose'), name, state: state || null, city: city || null, topics: [...new Set(topics)], website: website || null,
     source: plain(a.source, 120, 'The source') || 'Added by a steward', registration, ...contactFields(a,previous),
-    sites: Object.hasOwn(a,'sites') ? profileSites(a.sites) : previous?.sites ?? [], notes: plain(a.notes, 600, 'The notes'), ...((street || previous?.street !== undefined) && { street }), ...((postalCode || previous?.postalCode !== undefined) && { postalCode }) };
+    sites: Object.hasOwn(a,'sites') ? profileSites(a.sites) : previous?.sites ?? [], notes: plain(a.notes, 600, 'The notes'), ...((street || previous?.street !== undefined) && { street }), ...((postalCode || previous?.postalCode !== undefined) && { postalCode }), ...facts };
+}
+/** The organization's own facts. Left out, a saved one stays; an empty value clears it. */
+function organizationFacts(a: Args, previous?: ProfileFields): OrganizationFacts {
+  const out: OrganizationFacts = {}, given = (k: keyof OrganizationFacts) => Object.hasOwn(a, k) ? a[k] : previous?.[k];
+  const words = (k: "phone" | "email" | "meetings" | "founded" | "size" | "tradition" | "about" | "beliefs", max: number, what: string) => { const v = plain(given(k), max, what); if (v) out[k] = v; };
+  words("phone", 60, "The phone number"); words("meetings", 600, "When it meets"); words("size", 30, "The size"); words("tradition", 120, "The tradition");
+  words("about", 2000, "What it says of itself"); words("beliefs", 2000, "What it believes"); words("founded", 4, "The year it began"); words("email", 254, "The office email");
+  requireThat(!out.email || /^[^@\s<>]+@[^@\s<>]+\.[^@\s<>]+$/.test(out.email), "Enter a valid office email address.");
+  if (out.email) out.email = out.email.toLowerCase();
+  requireThat(!out.founded || /^\d{4}$/.test(out.founded), "Enter the year it began as four digits.");
+  requireThat(!out.phone || /\d{3}\D*\d{4}/.test(out.phone), "Enter the office phone number with its area code.");
+  for (const k of ["otherNames", "languages"] as const) {
+    const v = given(k);
+    if (v == null || v === "") continue;
+    const items = (typeof v === "string" ? v.split(/\s*[;\n]\s*/) : list(v, 0, 12)).map((x) => plain(x, 160, k === "otherNames" ? "Another name" : "A language")).filter(Boolean);
+    requireThat(items.length <= 12, "Keep at most 12.");
+    if (items.length) out[k] = [...new Set(items)];
+  }
+  return out;
 }
 function optionalEin(v: unknown) {
   if (v == null || v === '') return null;

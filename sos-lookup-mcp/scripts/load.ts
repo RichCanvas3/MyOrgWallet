@@ -28,7 +28,8 @@ import { faithPlaces, revokedFile, websiteFile } from "./places";
 import { audits, filings } from "./filings";
 import { homeOf } from "../src/states/registers";
 import { listColumns, listRow } from "../src/profiles";
-import { profileFields, type ProfileFields } from "../src/profile/fields";
+import { factFields, profileFields, type ProfileFields } from "../src/profile/fields";
+import type { Named } from "../src/profile/community";
 import { matchKey, nameKey } from "../src/store";
 import { website } from "../src/websites";
 import { build, publishers, type Held } from "./churches";
@@ -144,7 +145,8 @@ async function churches(path: string, check: boolean) {
     // What an earlier load of these lists gave is put right. What anything else gave stays.
     const ours = (k: string) => k === "street" || k === "postalCode" ? true : was.evidence.some((e) => e.field === k && SOURCES.has(e.source)), mine = old.by === "list" && (old.collection === LIST || was.evidence.some((e) => SOURCES.has(e.source)));
     if (mine && old.collection === LIST && p.record.name !== was.name) { next.name = p.record.name; gained.push("name"); }
-    for (const k of ["city", "website", "mission", "street", "postalCode"] as const) if ((!was[k] && p.record[k]) || (mine && ours(k) && (was[k] ?? "") !== (p.record[k] ?? ""))) { Object.assign(next, { [k]: p.record[k] }); if (!p.record[k] && (k === "street" || k === "postalCode")) delete next[k]; gained.push(k); }
+    const same = (x: unknown, y: unknown) => JSON.stringify(x ?? "") === JSON.stringify(y ?? "");
+    for (const k of ["city", "website", "mission", "street", "postalCode", ...factFields] as const) if ((!was[k] && p.record[k]) || (mine && ours(k) && !same(was[k], p.record[k]))) { Object.assign(next, { [k]: p.record[k] }); if (!p.record[k] && k !== "city" && k !== "website" && k !== "mission") delete next[k as keyof typeof next]; gained.push(k); }
     if ((!was.sites.length || (mine && old.collection === LIST)) && JSON.stringify(was.sites) !== JSON.stringify(p.record.sites)) { next.sites = p.record.sites; gained.push("sites"); }
     if (!gained.length) continue;
     next.evidence = [...was.evidence.filter((e) => !gained.includes(e.field)), ...p.record.evidence.filter((e) => gained.includes(e.field))];
@@ -166,7 +168,14 @@ async function churches(path: string, check: boolean) {
   add("websites", "owner, domain, url, source", placed.flatMap((p) => { const w = website(p.id, p.website, "Colorado church directory"); return w ? [[w.owner, w.domain, w.url, w.source]] : []; }));
   const known = people.filter((p) => p.at.some((a) => ids.has(a.profile)));
   add("directory_people", "id, name, name_key, details, created_at, updated_at", known.map((p) => [p.id, p.name, nameKey(p.name), "{}", at, at]), "INSERT OR IGNORE");
-  add("directory_affiliations", "profile, person, person_key, role, board, confirmed, source, url, updated_at, photo, duties, found", known.flatMap((p) => p.at.filter((a) => ids.has(a.profile)).map((a) => [a.profile, p.id, a.key, a.role || null, a.board ? 1 : 0, 0, a.source, a.url || null, at, a.photo || null, a.duties || null, a.found.length ? JSON.stringify(a.found) : null])), "INSERT OR IGNORE");
+  // What was added to someone since the last load (a photo, a page a search found them on) stays with them.
+  const since = new Map(all<{ k: string; photo: string | null; found: string | null }>("SELECT profile || '|' || person AS k, photo, found FROM directory_affiliations WHERE confirmed = 0 AND (photo IS NOT NULL OR found IS NOT NULL) ORDER BY k").map((r) => [r.k, r]));
+  const carried = (a: { profile: string; photo?: string; found: Named[] }, person: string) => {
+    const old = since.get(a.profile + "|" + person), was = old?.found ? JSON.parse(old.found) as Named[] : [];
+    const found = [...a.found, ...was.filter((f) => !a.found.some((g) => g.source === f.source && g.url === f.url))];
+    return { photo: a.photo || old?.photo || null, found: found.length ? JSON.stringify(found) : null };
+  };
+  add("directory_affiliations", "profile, person, person_key, role, board, confirmed, source, url, updated_at, photo, duties, found", known.flatMap((p) => p.at.filter((a) => ids.has(a.profile)).map((a) => { const c = carried(a, p.id); return [a.profile, p.id, a.key, a.role || null, a.board ? 1 : 0, 0, a.source, a.url || null, at, c.photo, a.duties || null, c.found]; })), "INSERT OR IGNORE");
   const now = new Set(known.map((p) => p.id)), past = all<{ id: string }>(`SELECT DISTINCT person AS id FROM directory_affiliations WHERE confirmed = 0 AND source IN (${[...SOURCES].map((s) => q(s)).join(",")}) ORDER BY id`).map((r) => r.id).filter((i) => !now.has(i));
   for (let i = 0; i < past.length; i += 100) sql.push(`DELETE FROM directory_people WHERE id IN (${past.slice(i, i + 100).map((v) => q(v)).join(",")}) AND details = '{}' AND id NOT IN (SELECT person FROM directory_affiliations);`);
   const how = clean.reduce<Record<string, number>>((m, p) => ({ ...m, [p.how]: (m[p.how] ?? 0) + 1 }), {});

@@ -138,3 +138,19 @@ test("a person named in several places is one person, with each place, the best 
   const o = (await people(db, { id: mark!.id })).people[0]!.organizations[0]!;
   assert.deepEqual([o.confirmed, o.duties, o.photo, o.found?.length, o.found?.[1]?.note], [true, "Mark oversees preaching.", "https://grace.example.org/mark.jpg", 3, "40 hours a week"]);
 });
+
+test("an organization's own facts are part of its record: checked, kept when left out, cleared when emptied", async () => {
+  const { profileFields } = await import("../src/profile/fields");
+  const first = profileFields({ name: "Calvary Bible Church", city: "Boulder", state: "CO", phone: "303.442.3484", email: "Office@CalvaryBible.com", meetings: "Sundays 9:00 & 10:30 AM",
+    otherNames: ["Calvary Bible Church - Boulder Campus", "WNT Boulder"], languages: "English; Spanish", tradition: "Evangelical Free Church", founded: "1957", about: "A church in Boulder." });
+  assert.equal(first.email, "office@calvarybible.com");
+  assert.deepEqual(first.languages, ["English", "Spanish"]);
+  const kept = profileFields({ name: "Calvary Bible Church", city: "Boulder", state: "CO" }, first);
+  assert.equal(kept.meetings, "Sundays 9:00 & 10:30 AM");
+  assert.deepEqual(kept.otherNames, ["Calvary Bible Church - Boulder Campus", "WNT Boulder"]);
+  const cleared = profileFields({ name: "Calvary Bible Church", city: "Boulder", state: "CO", phone: "", otherNames: [] }, first);
+  assert.equal(cleared.phone, undefined);
+  assert.equal(cleared.otherNames, undefined);
+  assert.throws(() => profileFields({ name: "X Church", founded: "57" }), /four digits/);
+  assert.throws(() => profileFields({ name: "X Church", email: "office" }), /office email/);
+});
