@@ -94,7 +94,9 @@ export async function personPage(root, id, key, view, go, people = place({ view:
   let filled = {};
   const saved = k => filled[k];
   /** The record's own contact, or what research says about someone not saved yet. */
-  const shown = () => contact ?? person?.contact ?? (listed ? { name: listed.name, ...(listed.role && { role: listed.role }) } : {});
+  // Before anyone saves them, the form shows what the directory holds: the title the church gives them, and any email, phone and LinkedIn found.
+  const found = () => Object.fromEntries(['email', 'phone', 'linkedin'].filter(k => held?.[k]).map(k => [k, held[k]]));
+  const shown = () => contact ?? person?.contact ?? (listed ? { name: listed.name, ...(listed.role && { role: listed.role }), ...found() } : {});
   const dirty = () => Object.keys(inputs).some(k => value(k) !== saved(k));
   function fill() {
     const c = shown();
@@ -199,7 +201,7 @@ export async function personPage(root, id, key, view, go, people = place({ view:
     say(done || '', failed);
   }
   void structureOf(id).then(s => { listed = s?.people.find(p => p.key === key) ?? null; if (listed && shell.isConnected) { if (!contact && !person?.contact && !dirty()) fill(); sync(); drawAbout(); void loadPhoto();
-    if (listed.id) void askDirectory({ action: 'people', id: listed.id }).then(r => { held = r?.people?.[0] ?? null; if (shell.isConnected) drawActions(); }).catch(() => {}); } }).catch(() => {});
+    if (listed.id) void askDirectory({ action: 'people', id: listed.id }).then(r => { held = r?.people?.[0] ?? null; if (!shell.isConnected) return; if (!contact && !person?.contact && !dirty()) { fill(); sync(); } drawActions(); }).catch(() => {}); } }).catch(() => {});
   function drawAbout() {
     const p = person, name = shown().name || '';
     const section = (heading, ...rows) => rows.length ? el('section', { className: 'person-section', ariaLabel: heading }, text('h2', heading), ...rows) : '';
