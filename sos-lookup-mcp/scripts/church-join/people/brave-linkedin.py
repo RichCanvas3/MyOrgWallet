@@ -51,7 +51,7 @@ for a, p in todo[:limit]:
         why = None
         local = (town and f' {town} ' in f' {text} ') or ' colorado ' in f' {text} '
         if any(f' {s} ' in f' {text} ' for s in STATES) or re.search(r' new (?:york|jersey|mexico|hampshire) | (?:north|south) (?:carolina|dakota) | west virginia | rhode island ', f' {text} '): continue  # another state's church of that name
-        short = not (local or (f' {norm(church)} ' in f' {text} ' and re.search(r' (?:pastor|minister|reverend|priest) ', f' {text} ')))
+        short = not local
         if words and all(f' {x} ' in f' {text} ' for x in words) and (len(words) > 1 or not short): why = 'church'
         elif not words and norm(church) in text: why = 'church'
         elif town and f' {town} ' in f' {text} ' and re.search(r'\b(pastor|church|ministr|minister|reverend|parish|priest)', text): why = 'town'

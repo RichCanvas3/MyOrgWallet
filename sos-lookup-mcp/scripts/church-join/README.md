@@ -46,3 +46,9 @@ church name, their town or Colorado); a result that names another state, or list
 when a snippet shows it near their name, it carries their name, and it is at their church's domain or a personal mailbox; office boxes and
 addresses a site hides are never taken. Two candidates for the same thing: neither is kept. `*-sql.py` writes the updates, and the page each
 email or social profile was found on goes in the person's `from`.
+
+`people/brave-photos.py` finds a photo for a pastor who has none: Brave image search limited to their church's own site, then that page is
+read once (robots.txt honoured for org-directory/1 and ClaudeBot) to confirm it names them and carries the picture, and OpenCV YuNet
+confirms exactly one face. Obituaries, product images and sermon thumbnails are left out by hand after review. An email must carry the
+person's first name or first initial: a last name alone may be a spouse's. A church name with one telling word ("Trinity Presbyterian")
+needs the pastor's town or Colorado in the LinkedIn result.

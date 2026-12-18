@@ -13,7 +13,7 @@ for r in rows:
     words = [w for w in norm(r['church']).split() if w not in COMMON and len(w) > 2]
     local = (r['city'] and f" {norm(r['city'])} " in text) or ' colorado ' in text
     elsewhere = any(f' {s} ' in text for s in STATES) or re.search(r' new (?:york|jersey|mexico|hampshire) | (?:north|south) (?:carolina|dakota) | west virginia | rhode island ', text)
-    short = len(words) <= 1 and not (local or (f" {norm(r['church'])} " in text and re.search(r' (?:pastor|minister|reverend|priest) ', text)))
+    short = len(words) <= 1 and not local  # "Trinity Presbyterian Church" is in every state: it needs the town or Colorado
     if ' others named ' in text or elsewhere or (x['why'] == 'church' and short): r['pick'] = None
 owners = collections.Counter(r['pick'] for r in rows if r['pick'])
 q = lambda s: "'" + s.replace("'", "''") + "'"

@@ -19,6 +19,9 @@ SOCIAL = [('facebook', re.compile(r'^https?://(?:[a-z-]+\.)?facebook\.com/(?!gro
           ('instagram', re.compile(r'^https?://(?:www\.)?instagram\.com/(?!p/|reel/|explore/|stories/)([a-z0-9._]{2,30})/?$', re.I)),
           ('x', re.compile(r'^https?://(?:www\.|mobile\.)?(?:twitter|x)\.com/(?!search|hashtag|i/|intent)([a-z0-9_]{1,15})/?$', re.I))]
 place = {p['id']: p for p in places}
+def clean(kind, url):
+    path = re.sub(r'^https?://[^/]+', '', url if 'profile.php' in url else url.split('?')[0]).rstrip('/')
+    return {'facebook': 'https://www.facebook.com', 'instagram': 'https://www.instagram.com', 'x': 'https://x.com'}[kind] + path
 done = {json.loads(l)['person'] for l in open(out)} if os.path.exists(out) else set()
 people = {}
 for r in rows:
@@ -56,14 +59,15 @@ for p in todo[:limit]:
                     e = m.group(0).lower().strip('.')
                     if GENERIC.match(e) or 'email protected' in raw.lower(): continue
                     local, dom = e.split('@'); loc = re.sub(r'[^a-z]', '', local)
-                    mine = (len(first) > 2 and first in loc) or (len(last) > 2 and last in loc) or loc in (first[0] + last, last + first[0], first + last[0])
+                    # Their first name, or first initial with the last name: a last name alone may be a spouse's.
+                    mine = (len(first) > 2 and first in loc) or loc.startswith(first[0] + last) or loc in (last + first[0], first + last[0])
                     near = norm(raw[max(0, m.start() - 160): m.end() + 160]); close = f' {last} ' in f' {near} '
                     if mine and close and (dom in hosts or dom.split('.', dom.count('.') - 1)[-1] in hosts or dom in MAILBOXES): emails[e] = url
         for kind, rx in SOCIAL:
             if rx.match(url.split('#')[0].rstrip('/') + ('/' if kind != 'facebook' else '')) or rx.match(url.split('#')[0]):
                 t = norm(re.split(r'\s[|•\-–]\s|\(@', title)[0])
                 if f' {first} ' in f' {t} ' and f' {last} ' in f' {t} ' and about:
-                    social.setdefault(kind, {})[re.sub(r'^https?://(?:[a-z-]+\.)?', 'https://www.', url.split('?')[0] if 'profile.php' not in url else url).rstrip('/')] = url
+                    social.setdefault(kind, {})[clean(kind, url)] = url
     pick = {}
     if len(emails) == 1: pick['email'] = next(iter(emails.items()))
     for kind, urls in social.items():
