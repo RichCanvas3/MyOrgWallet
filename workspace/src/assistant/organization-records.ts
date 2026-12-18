@@ -97,7 +97,9 @@ export async function findRecords(asked: Clues, tools: Pick<CheckTools, 'read' |
   const returns = new Map<string, Promise<FiledReturn | null>>();
   const filed = (ein: string) => { let r = returns.get(ein); if (!r) returns.set(ein, r = tools.read({ source: 'irs-form-990', ein }).then(x => x.outcome === 'ok' ? x.record as FiledReturn | null : null, () => null)); return r; };
   const ours = (r: FiledReturn | null) => { const h = host(r?.website); return h.includes('.') && (under(h, c.site) || c.mail.some(m => under(h, m))); };
-  await sweep([...new Set([...namesIn(c.name), ...c.name ? [] : [taxes.get(c.ein)?.name ?? ''], ...c.also])].filter(Boolean));
+  // The name the tax ID is filed under is searched too: a register knows "Calvary Bible Evangelical Free Church", not the everyday name.
+  const filedName = taxes.get(c.ein)?.name ?? '', everyday = namesIn(c.name);
+  await sweep([...new Set([...everyday, ...filedName && !everyday.some(n => nameKey(n) === nameKey(filedName)) ? [filedName] : [], ...c.also])].filter(Boolean));
   // An organization often works under another name than the one it files under. The IRS list names the likely ones, and the one
   // whose return prints the website on the form is it, so the registers are asked again for its filed name.
   if ((c.site || c.mail.length) && others.size && !(await Promise.all([...taxes.keys()].slice(0, 10).map(filed))).some(ours)) {

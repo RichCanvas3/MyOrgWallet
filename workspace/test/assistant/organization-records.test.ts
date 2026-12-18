@@ -108,3 +108,18 @@ describe('what is kept', () => {
     expect('otherIds' in leadFields({ ...base, otherIds: [id] })).toBe(false);
   });
 });
+
+describe('an organization whose tax ID is filed under another name', () => {
+  it('asks the registers for the filed name too, and joins what they hold under it', async () => {
+    const FILED = 'CALVARY BIBLE EVANGELICAL FREE CHURCH', asked: string[] = [];
+    const calvary = { listed: async () => true, read: async (a: Record<string, unknown>) => {
+      if (a.source === 'state-business-register') asked.push(String(a.name));
+      const held = a.source === 'state-business-register' && a.state === 'CO' && String(a.name).toUpperCase() === FILED
+        ? { rows: [{ authority: 'RA000599', number: '19911085078', name: FILED, type: 'Nonprofit corporation', status: 'Good Standing', city: 'Boulder', state: 'CO', formed: '', agent: '', people: [], url: 'https://registers.example.org/co' }] } : {};
+      return { outcome: 'ok', observedAt: at, source: '', label: '', url: '', rows: [], record: a.source === 'propublica-nonprofit-explorer' ? { organization: { name: FILED, city: 'Boulder', state: 'CO' } } : null, ...held };
+    } } as unknown as CheckTools;
+    const { groups } = await findRecords(parseClues({ name: 'Calvary Bible Church', city: 'Boulder', state: 'CO', ein: '84-6039364' })!, calvary, [], Date.parse(at));
+    expect(asked).toContain(FILED);
+    expect(groups[0]!.records.map(r => [r.kind, r.number])).toEqual([['ein', '84-6039364'], ['business', '19911085078']]);
+  });
+});
