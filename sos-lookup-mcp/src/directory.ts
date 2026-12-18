@@ -7,7 +7,7 @@ import { ABROAD, countries, placeName, usAreas } from "./countries";
 import { allKinds, conceptLabel, facetColumns, filterLists, isFilter, kindsFor, narrowed, pairs, pairsFor, tables, twice, valuesOf, type Pair } from "./facets";
 import { formatEin } from "./irs";
 import { filingsFor, officersFor, RefError, resolveOrganization, type Context } from "./organization";
-import type { DirectoryEntry, DirectoryFilters, DirectoryPage, DirectoryQuery, FilterList, Profile, RegistrySource } from "./records";
+import { entryKey, type DirectoryEntry, type DirectoryFilters, type DirectoryPage, type DirectoryQuery, type FilterList, type Profile, type RegistrySource } from "./records";
 import { charityEntry, registryOf } from "./states/charities";
 import { registers } from "./states/registers";
 import { heldWhole, stateListOf } from "./states/nonprofits";
@@ -211,6 +211,41 @@ export async function entryOf(db: Directory, key: string): Promise<DirectoryEntr
   return found && (await withWebsites(db, [found]))[0]!;
 }
 
+const PART_OF = ["site-of", "parent", "chapter", "subsidiary"];
+/** Each listing's profile in the directory, the organization it is part of, and how many parts it has. */
+async function inDirectory(db: Directory, entries: DirectoryEntry[]): Promise<DirectoryEntry[]> {
+  // A listing's own key, or its EIN's (the IRS listing, which is how the directory knows most organizations), without the dash.
+  const keysOf = (e: DirectoryEntry) => [entryKey(e), e.ein && "ein:" + e.ein].filter((k): k is string => !!k).map((k) => k.replace(/^ein:(\d\d)-/, "ein:$1"));
+  const keys = [...new Set(entries.flatMap(keysOf))];
+  if (!keys.length) return entries;
+  const kinds = PART_OF.map(() => "?").join(",");
+  const { results } = await db.prepare(`SELECT l.listing, p.id, p.name,
+      (SELECT json_object('id', t.id, 'name', t.name, 'kind', r.kind) FROM directory_relations r JOIN directory_profiles t ON t.id = r.target WHERE r.profile = p.id AND r.kind IN (${kinds}) AND t.standing = 'Listed' LIMIT 1) AS part,
+      (SELECT count(*) FROM directory_relations r JOIN directory_profiles s ON s.id = r.profile WHERE r.target = p.id AND r.kind IN (${kinds}) AND s.standing = 'Listed') AS parts
+    FROM json_each(?) j JOIN directory_listings l ON l.listing = j.value JOIN directory_profiles p ON p.id = l.profile WHERE p.standing = 'Listed'`)
+    .bind(...PART_OF, ...PART_OF, JSON.stringify(keys)).all<{ listing: string; id: string; name: string; part: string | null; parts: number }>();
+  const by = new Map(results.map((r) => [r.listing, r]));
+  return entries.map((e) => {
+    const r = keysOf(e).map((k) => by.get(k)).find(Boolean);
+    return r ? { ...e, directory: { id: r.id, name: r.name, ...(r.part && { partOf: JSON.parse(r.part) }), ...(r.parts > 1 && { parts: r.parts }) } } : e;
+  });
+}
+/** On the first page of a search by name, what the registers' own names would miss: organizations the directory keeps under that name
+ *  (the IRS's "Calvary Bible Evangelical Free Church" is "Calvary Bible Church" here), and names written without the space typed
+ *  ("Rich Canvas" finds "RichCanvas LLC"). */
+async function alsoNamed(db: Directory, name: string, state: string | undefined, kinds: RegistrySource[], states: string[], fits: (e: DirectoryEntry) => boolean): Promise<DirectoryEntry[]> {
+  const typed = nameKey(name), joined = typed.replace(/ /g, ""), keys = [...new Set([typed, joined])].filter((k) => k.length >= 3);
+  const profiles = (await Promise.all(keys.map((k) => db.prepare(`SELECT listing FROM directory_profiles ${state ? "INDEXED BY directory_profiles_states" : "INDEXED BY directory_profiles_names"}
+      WHERE ${state ? "state = ? AND " : ""}name_key >= ? AND name_key < ? AND standing = 'Listed' ORDER BY name_key LIMIT 15`)
+    .bind(...(state ? [state] : []), k, k + "~").all<{ listing: string }>()))).flatMap((r) => r.results.map((x) => x.listing));
+  const fromProfiles = (await Promise.all([...new Set(profiles)].map((l) => entryOf(db, l).catch(() => null)))).filter((e): e is DirectoryEntry => !!e)
+    .map((e) => ({ ...e, similar: "directory name" as const }));
+  const spaced = joined !== typed && joined.length >= 4
+    ? (await Promise.all(kinds.map((k) => readPage(db, k, states, joined)))).flat().slice(0, 10).map((r) => ({ ...entry(r), held: true, similar: "spacing" as const }))
+    : [];
+  return [...fromProfiles, ...spaced].filter(fits);
+}
+
 export async function browse(db: Directory, query: DirectoryQuery): Promise<DirectoryPage> {
   const { state, country, source, name = "", cursor, website = "" } = query, filters = checked(query.filters), filtered = Object.values(filters).some(Boolean);
   if (country && !Object.hasOwn(countries, country)) throw new RefError("Choose a country.");
@@ -239,8 +274,12 @@ export async function browse(db: Directory, query: DirectoryQuery): Promise<Dire
   const first = website && !after ? await atWebsite(db, website, (r) => kinds.includes(r.kind) && (!state || r.state === state) && (!abroad || r.country === abroad)) : [];
   const shown = new Set(first.map((e) => e.record!.kind + e.record!.state + e.record!.id));
   const rest = await withWebsites(db, page.filter((r) => !shown.has(r.kind + r.state + r.id)).map((r) => ({ ...entry(r), held: true })), website);
+  const near = name && !after && !filtered && !website
+    ? await alsoNamed(db, name, state, kinds, states, (e) => kinds.includes(e.record?.kind as RegistrySource) && (!abroad || e.record?.state === ABROAD)) : [];
+  const listed = new Set([...first, ...extra, ...rest].map((e) => entryKey(e)));
+  const added = near.filter((e) => { const k = entryKey(e); if (!k || listed.has(k)) return false; listed.add(k); return true; });
   return {
-    candidates: [...first, ...extra, ...rest],
+    candidates: await inDirectory(db, [...first, ...extra, ...await withWebsites(db, added), ...rest]),
     next: last && rows.length > pageSize
       ? JSON.stringify({ state: last.state, key: last.key, kind: last.kind, id: last.id }) : null,
   };

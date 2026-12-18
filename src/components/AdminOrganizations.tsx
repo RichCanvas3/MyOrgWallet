@@ -39,6 +39,9 @@ type Results = Partial<Pick<DirectoryPage, "next">> & {
   otherRegistries?: { name: string; url: string; source?: string; scheme?: string; value?: string; registrationNumber?: string }[];
 };
 const sourceNames: Record<DirectorySource, string> = { business: "Business registers", state: "State nonprofits", nonprofit: "IRS nonprofits", charity: "Charity registries", faith: "Churches and faith places", revoked: "Revoked tax exemptions", added: "Added organizations" };
+/** How a listing's directory profile belongs to a larger organization. */
+const PART_LABEL: Record<string, string> = { "site-of": "Campus of", parent: "Part of", chapter: "Chapter of", subsidiary: "Subsidiary of" };
+const nameKeyOf = (n: string) => n.toUpperCase().replace(/&/g, " AND ").replace(/[^A-Z0-9]+/g, " ").trim();
 const websiteMatches = { same: "Website match", similar: "Similar website", likely: "Name fits the website" };
 /** Says when a cause or kind is only a reading of the name. */
 const readAs = (value?: string | null, from?: string | null) => value && value + (from === "name" ? " (read from the name)" : from === "irs" ? " (IRS)" : "");
@@ -218,6 +221,14 @@ function ResultsList({ results, choose, add, empty }: { results: Results; choose
                   pl: { xs: 2, md: 3 }, pr: 2, py: 1.75, overflowWrap: "anywhere", "&:hover": { bgcolor: "#f4f9ff" } }}>
                 <Box component="span">
                   <Typography component="span" display="block" fontWeight={600} color="text.primary">{row.name}</Typography>
+                  {row.directory && (row.directory.partOf || row.directory.parts || nameKeyOf(row.directory.name) !== nameKeyOf(row.name)) && (
+                    <Typography component="span" display="block" variant="body2" color="primary.dark">
+                      {[nameKeyOf(row.directory.name) !== nameKeyOf(row.name) && "In the directory as " + row.directory.name,
+                        row.directory.partOf && (PART_LABEL[row.directory.partOf.kind] ?? "Part of") + " " + row.directory.partOf.name,
+                        row.directory.parts && "Made up of " + row.directory.parts + (row.record?.kind === "faith" || /church|parish|ministr/i.test(row.directory.name) ? " campuses" : " parts")].filter(Boolean).join(" · ")}
+                    </Typography>
+                  )}
+                  {row.similar === "spacing" && <Typography component="span" display="block" variant="caption" color="text.secondary">Similar name</Typography>}
                   <Typography component="span" display="block" variant="body2" color="text.secondary">
                     {[identifier(row), row.entityType, row.record?.cause, row.record?.faith, row.address].filter(Boolean).join(" · ")}
                   </Typography>

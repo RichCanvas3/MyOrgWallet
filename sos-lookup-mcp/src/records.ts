@@ -95,6 +95,11 @@ export type DirectoryEntry = Omit<Candidate, "ref"> & {
   key?: string;
   /** True when a register, the IRS list or a charity registry kept in the directory has it. */
   held?: boolean;
+  /** Its profile in the MyOrgWallet directory: the name kept there, the organization it is part of (a campus of a church with several),
+   *  and how many parts it has itself. */
+  directory?: { id: string; name: string; partOf?: { id: string; name: string; kind: string }; parts?: number };
+  /** Shown because the directory knows it by the name searched for, or the name matches written without its spaces. */
+  similar?: "directory name" | "spacing";
   /** Set once a steward has added it to the directory. */
   added?: { id: string; at: string };
   record?: {
