@@ -4,6 +4,7 @@
 //
 // What stays out, on purpose: the demo's made-up records, everything Google Places says except its Place ID (its terms), and the source
 // data's guesses at the race of a church, which came from names and photos.
+import { officeBox } from "../src/church-contacts";
 import { createHash } from "node:crypto";
 import { domainOf } from "../src/domains";
 import { traditionOf } from "../src/classify";
@@ -217,7 +218,7 @@ export function build(x: Exported, held: Held, at: string) {
     };
     const faith = tradition ? faithOf(tradition.id) : traditionOf(ch.name);
     // The organization's own facts go on its record. A place that may shelter people at risk keeps no telephone, email or meeting times there.
-    const facts = Object.fromEntries(Object.entries({ ...(!hidden && { phone: community.phone, email: community.email, meetings: community.meetings }), founded: community.founded, size: community.size,
+    const facts = Object.fromEntries(Object.entries({ ...(!hidden && { phone: community.phone, email: officeBox(community.email, ch.website), meetings: community.meetings }), founded: community.founded, size: community.size,
       otherNames: community.otherNames.length ? community.otherNames : undefined, tradition: tradition?.label, languages: community.languages, about: community.about, beliefs: community.beliefs }).filter(([, v]) => v != null && v !== ""));
     out.push({ ...s, ...(s.place && { place: { ...s.place, city: hidden ? "" : ch.city, faith, ...(ch.c.every((c) => c.organization) && { organization: true }) } }), from: ch.ids, community, relations, fields: { name: ch.name.slice(0, 200), city: hidden ? "" : ch.city, state: "CO", ...(!hidden && ch.street && { street: ch.street }), ...(!hidden && ch.zip && { postalCode: ch.zip }), website: ch.website, ein: s.ein, mission: clip(best("missionStatement"), 1200), sites, source: "Colorado church directory", ...facts, evidence: [...evidence, ...Object.keys(facts).map((field) => ({ field, source: from, observedAt: first.observedAt }))] } });
   }

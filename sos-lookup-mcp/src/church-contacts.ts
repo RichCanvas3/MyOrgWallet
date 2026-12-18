@@ -6,6 +6,19 @@ import { nameKey } from "./store";
 
 /** An address that reaches an office, not one person. */
 export const OFFICE = /^(?:info|office|admin|contact|church|hello|secretary|welcome|churchoffice|parish|parishoffice|mail|frontdesk|reception)\d*@/i;
+/** A mailbox of the organization itself, not of one person: a role address (office@, info@, connect@…) at its own web domain, or at a free
+ *  mailbox when it says "office" or "church". A person's own address belongs with the person, never on the organization's record. */
+const ROLE = /^(?:info|office|offices|admin|administrator|adminassist|contact|contactus|church|churchoffice|hello|secretary|welcome|parish|parishoffice|mail|frontdesk|reception|connect|care|team|staff|pastor|pastors|youth|youthgroup|worship|prayer|events|communications|media|finance|accounting|bookkeeper|ministry|ministries|missions|kids|children|students|outreach|general|questions|ask|help|support|rectory|wardens|clerk|elders|deacons|music)\d*@/;
+const FREE = /@(?:gmail|yahoo|hotmail|outlook|aol|msn|comcast|icloud|live|me|att|sbcglobal|earthlink|q|centurylink|protonmail)\.(?:com|net)$/;
+export function officeBox(email: string | undefined, website: string | undefined): string | undefined {
+  const e = email?.trim().toLowerCase();
+  if (!e || !/^[^@\s<>]+@[^@\s<>]+\.[a-z]{2,}$/.test(e)) return undefined;
+  if (FREE.test(e)) return /office|church/.test(e.split("@")[0]!) ? e : undefined;
+  let host = "";
+  try { host = new URL(website ?? "").hostname.replace(/^www\./, ""); } catch { return undefined; }
+  const domain = e.split("@")[1]!, ours = !!host && (domain === host || host.endsWith("." + domain) || domain.endsWith("." + host));
+  return ours && ROLE.test(e) ? e : undefined;
+}
 export interface Social { facebook?: string; x?: string; instagram?: string }
 export interface ListRow extends Social { church: string; town: string; website: string; pastor: string; email: string; phone: string; linkedin: string }
 /** A person's own profile on Facebook, X or Instagram, as one address; a page, post, group or search is not one. */

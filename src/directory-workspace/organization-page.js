@@ -11,6 +11,7 @@ import { updateAssistant } from './update-assistant.js';
 import { leadFinances, sitePicture } from './lead-finances.js';
 import { leadAlerts, paintAlerts } from './lead-alerts.js';
 import { structureOf } from './structure-read.js';
+import { askDirectory } from '../service/directory';
 import { structurePanels, structureView } from './structure-views.js';
 import { foldPanel, openPanel } from './panel-fold.js';
 import { chooseRecords, cluesOf, idsEditor, keepIds, readRecords } from './lead-ids.js';
@@ -21,6 +22,9 @@ import { endedAs } from '../../sos-lookup-mcp/src/profile/organization-research'
 const text = (tag, textContent, className = '') => el(tag, { textContent, className });
 const button = (label, onclick, className = '') => el('button', { type: 'button', textContent: label, onclick, className });
 const back = () => el('a', { href: place(), className: 'lead-back', textContent: '← Back to the directory' });
+/** The tabs: [key, label, panel]. A Details tab opens a section of the record; the others open a view of it. Assistant shows only on a phone. */
+const TABS = [['organization', 'Overview', 'Details'], ['contacts', 'People', 'Details'], ['Graph', 'Connections', 'Graph'], ['financials', 'Financials', 'Details'],
+  ['notes', 'Sources & notes', 'Details'], ['alerts', 'Alerts', 'Details'], ['Assistant', 'Assistant', 'Assistant']];
 const topics = value => [...new Set(value.split(',').map(t => t.trim().toLowerCase()).filter(Boolean))];
 let thread, drafts;
 
@@ -84,7 +88,7 @@ function contactEditor(lead, openResearch, changed) {
   const entries = [];
   const managed = false;
   const add = button('Add contact', () => stage({}), 'outline');
-  const heading = text('strong', 'Contacts');
+  const heading = text('strong', 'Confirmed contacts');
   const node = el('section', { className: 'record-roster', ariaLabel: 'Private contacts' },
     el('div', { className: 'record-heading' }, heading, add), list);
   // Board and key travel with the person. They are not a way to identify one on their own.
@@ -161,7 +165,7 @@ function contactEditor(lead, openResearch, changed) {
   }
   function sync() {
     add.disabled = entries.length >= CONTACTS;
-    heading.textContent = 'Contacts' + (entries.length > 1 ? ' (' + entries.length + ')' : '');
+    heading.textContent = 'Confirmed contacts' + (entries.length > 1 ? ' (' + entries.length + ')' : '');
     entries.forEach(({ record, value, inputs, actions, title, face, badge, promote, tags, page, idLine }, index) => {
       const current = value();
       const name = [label(current), current.role, current.board && !/board/i.test(current.role ?? '') && 'Board member'].filter(Boolean).join(' · ');
@@ -270,7 +274,8 @@ export async function organizationPage(root, id, view, publish = () => {}) {
 }
 
 // What a saved record shows in one input of the form.
-const savedValue = (saved, key) => key === 'topics' ? (saved.topics ?? []).join(', ') :
+const LISTS = ['otherNames', 'languages'], listOf = value => [...new Set(value.split(/\s*[;\n]\s*/).map(t => t.trim()).filter(Boolean))];
+const savedValue = (saved, key) => key === 'topics' ? (saved.topics ?? []).join(', ') : LISTS.includes(key) ? (saved[key] ?? []).join('; ') :
   key === 'registration' ? (saved.registration ? saved.registration.authority + ':' + saved.registration.number : '') : saved[key] ?? '';
 
 function show(shell, lead, chat, drafts, view, publish) {
@@ -300,7 +305,7 @@ function show(shell, lead, chat, drafts, view, publish) {
       : text('small', label);
   };
   function field(key, label, maxLength, value, props = {}) {
-    const input = el(['notes', 'mission'].includes(key) ? 'textarea' : 'input', { name: key, value: value ?? '', maxLength, readOnly: managed, ...props });
+    const input = el(['notes', 'mission', 'about', 'beliefs', 'meetings'].includes(key) ? 'textarea' : 'input', { name: key, value: value ?? '', maxLength, readOnly: managed, ...props });
     fields.set(key, { label, input, original: input.value });
     return el('label', {}, label, input);
   }
@@ -351,6 +356,13 @@ function show(shell, lead, chat, drafts, view, publish) {
     group('record-place', field('city', 'City', 80, lead.city), field('state', 'State', 2, lead.state,
       { pattern: '[A-Za-z]{2}', title: 'Two-letter state code', placeholder: 'State' })),
     field('website', 'Website', 200, lead.website, { type: 'url', placeholder: 'https://' }),
+    group('record-contact', field('phone', 'Office phone', 60, lead.phone, { type: 'tel' }), field('email', 'Office email', 254, lead.email, { type: 'email' })),
+    field('meetings', 'When it meets', 600, lead.meetings, { rows: 2, placeholder: 'Sundays 9:00 and 10:30 AM' }),
+    field('otherNames', 'Also known as', 2000, (lead.otherNames ?? []).join('; '), { placeholder: 'Separate names with semicolons' }),
+    group('record-contact', field('tradition', 'Tradition', 120, lead.tradition), field('languages', 'Languages', 400, (lead.languages ?? []).join('; '), { placeholder: 'English; Spanish' })),
+    group('record-contact', field('founded', 'Year it began', 4, lead.founded, { pattern: '[0-9]{4}', title: 'Four-digit year', inputMode: 'numeric' }), field('size', 'Size', 30, lead.size, { placeholder: 'small, medium, large' })),
+    field('about', 'About', 2000, lead.about, { rows: 4, placeholder: 'What it says of itself' }),
+    field('beliefs', 'Beliefs', 2000, lead.beliefs, { rows: 3 }),
     ...(managed ? [] : [picture.node]),
     profiles.node,
     field('topics', 'Topics', 326, lead.topics.join(', '), { placeholder: 'Separate up to eight topics with commas' })];
@@ -395,12 +407,14 @@ function show(shell, lead, chat, drafts, view, publish) {
         { readOnly: true, placeholder: 'The assistant can check this' })),
     ids.node);
   const contacts = group('record-section', people.node,
+    group('record-views', button('See them as an org chart', () => switchTo('Chart'), 'outline')),
     listedPeople(),
     text('p', 'Email, phone and LinkedIn stay with MyOrgWallet stewards. Other systems that copy this organization receive each person’s name and people directory ID only.', 'record-hint'));
   const notes = group('record-section', text('h2', 'Private notes'),
     field('notes', 'Notes for stewards', 600, lead.notes, { rows: 5 }),
     text('p', 'Only MyOrgWallet stewards see these notes. Omit personal details about children or survivors.', 'record-hint'),
-    field('source', 'Source', 120, lead.source, { placeholder: 'Organization website, filing or referral' }), sources);
+    field('source', 'Source', 120, lead.source, { placeholder: 'Organization website, filing or referral' }), sources,
+    group('record-views', button('Where each fact came from', () => switchTo('About'), 'outline'), button('Full research report', () => switchTo('Research'), 'outline')));
   const panels = { organization: org, contacts, financials: money.node, notes, alerts: alerts.node };
   const facts = el('form', { className: 'record-fields', id: 'lead-record' }, org, contacts, money.node, notes, alerts.node);
   const details = group('record-editor', facts);
@@ -719,15 +733,45 @@ function show(shell, lead, chat, drafts, view, publish) {
     extras: () => [],
   });
   /** People the directory lists here whom nobody has confirmed. They are on the chart, not among the saved contacts. */
+  /** Everyone the people directory names here, with every way to reach them it holds and where each was found, ready to add to the
+   *  contacts in one click. Saving makes them confirmed contacts; until then they stay as the lists and searches gave them. */
   function listedPeople() {
-    const note = el('p', { className: 'record-hint', hidden: true });
-    structureOf(lead.id, lead.updatedAt).then(s => {
-      const n = s.people.filter(p => !p.confirmed).length;
-      if (!n) return;
-      note.hidden = false;
-      note.append(n + (n === 1 ? ' person is' : ' people are') + ' listed here but not confirmed. ', button('See the org chart', () => switchTo('Chart'), 'textbtn'));
-    }, () => {});
-    return note;
+    const box = el('section', { className: 'found-people', ariaLabel: 'People found for this organization', hidden: true });
+    const link = (href, words) => el('a', { href, textContent: words, target: '_blank', rel: 'noopener noreferrer' });
+    void (async () => {
+      const all = [];
+      for (let cursor = '', pages = 0; pages < 4; pages++) {
+        const r = await askDirectory({ action: 'people', profile: lead.id, ...(cursor && { cursor }) });
+        all.push(...r.people);
+        if (!r.next) break;
+        cursor = r.next;
+      }
+      const saved = new Set(contactsOf(lead).map(c => c.name.trim().toLowerCase()));
+      const here = all.map(p => ({ p, at: p.organizations.find(o => o.id === lead.id) })).filter(({ p, at }) => at && !at.confirmed && !saved.has(p.name.trim().toLowerCase()));
+      if (!here.length || !shell.isConnected) return;
+      const reachable = here.filter(({ p }) => p.email || p.phone || p.linkedin);
+      const asContact = ({ p, at }) => ({ name: p.name, role: at.role ?? '', email: p.email ?? '', phone: p.phone ?? '', linkedin: p.linkedin ?? '', key: at.key });
+      const addAll = button(`Confirm all ${reachable.length} with contact details`, () => {
+        for (const row of reachable) people.stage(asContact(row), true);
+        changed(reachable.length + ' contacts added to the form. Save changes to keep them.');
+      }, 'outline');
+      addAll.hidden = !reachable.length;
+      box.hidden = false;
+      box.append(group('record-heading', text('strong', `Found for this organization (${here.length})`), addAll),
+        text('p', 'From church lists, the organization’s own pages and web searches. Not confirmed until you confirm them and save.', 'record-hint'),
+        el('ul', { className: 'found-list' }, ...here.map(({ p, at }) => el('li', {},
+          group('found-who', el('a', { href: personLink(lead.id, at.key), textContent: p.name }), at.role ? text('span', at.role) : ''),
+          group('found-reach', ...[
+            p.email && workEmail(p.email) && emailLink({ email: p.email }),
+            p.office && workEmail(p.office) && el('span', {}, 'Church office ', emailLink({ email: p.office })),
+            p.phone && el('a', { href: 'tel:' + p.phone.replace(/[^+\d]/g, ''), textContent: p.phone }),
+            p.linkedin && linkedinProfile(p.linkedin) && link(p.linkedin, 'LinkedIn'),
+            ...[['facebook', 'Facebook'], ['instagram', 'Instagram'], ['x', 'X']].map(([k, w]) => /^https:\/\//.test(p[k] ?? '') && link(p[k], w)),
+          ].filter(Boolean)),
+          group('found-from', ...(at.found ?? [{ source: at.source ?? 'A list', url: at.url }]).slice(0, 3).map(f => f.url && /^https:/.test(f.url) ? link(f.url, f.source) : text('small', f.source))),
+          button("Confirm", () => { people.stage(asContact({ p, at })); }, "textbtn")))));
+    })().catch(() => {});
+    return box;
   }
   const structure = structureView(lead, () => switchTo('Chart'));
   // The record and the views of it are on the left; the assistant that helps fill the record in is on the right, on its own.
@@ -751,14 +795,20 @@ function show(shell, lead, chat, drafts, view, publish) {
     // Beside the assistant, the left shows the record when the assistant is what was asked for.
     panes.dataset.left = panel === 'Assistant' ? 'Details' : panel;
     void structure.draw(panel);
-    for (const b of tabs.querySelectorAll('[data-panel]')) {
-      const active = b.dataset.panel === panel || (panel === 'Assistant' && b.dataset.panel === 'Details' && wide());
-      b.setAttribute('aria-pressed', String(active));
-    }
+    // One row of tabs, each a view of the record. The org chart is a way to see People; the full report and where each fact came from are Sources & notes.
+    const left = panel === 'Assistant' && wide() ? 'Details' : panel;
+    const on = left === 'Details' ? section : left === 'Chart' ? 'contacts' : left === 'Graph' ? 'Graph' : ['Research', 'About'].includes(left) ? 'notes' : left;
+    for (const b of tabs.querySelectorAll('[data-tab]')) b.setAttribute('aria-pressed', String(b.dataset.tab === on));
   }
-  for (const [name, label] of [['Details', 'Details'], ['Assistant', 'Assistant'], ['Research', 'Full report'], ...structurePanels]) {
-    const tab = button(label, () => { if (name === 'Assistant') openPanel(panes); switchTo(name); });
-    tab.dataset.panel = name;
+  for (const [key, label, panel] of TABS) {
+    const tab = button(label, () => {
+      if (panel === 'Assistant') { openPanel(panes); return switchTo('Assistant'); }
+      if (panel !== 'Details') return switchTo(panel);
+      chat.panel = 'Details';
+      chooseSection(key);
+    });
+    Object.assign(tab.dataset, { panel, tab: key });
+    if (key === 'alerts') paintAlerts(alertTab = tab, alertLook);
     tabs.append(tab);
   }
   shell.replaceChildren(head, duplicatesPanel(lead, () => location.reload()), status, panes);
@@ -833,6 +883,7 @@ function show(shell, lead, chat, drafts, view, publish) {
     if (!managed) Object.assign(args, { sites: addresses.sites, name: value('name'), street: value('street'), postalCode: value('postalCode'), city: value('city'), state: value('state'),
       topics: topics(value('topics')), website: value('website'), source: value('source'),
       registration: number ? { authority, number } : null, mission: value('mission'), ein: value('ein'), evidence: currentEvidence(),
+      ...Object.fromEntries(['phone', 'email', 'meetings', 'tradition', 'founded', 'size', 'about', 'beliefs'].map(k => [k, value(k)])), ...Object.fromEntries(LISTS.map(k => [k, listOf(value(k))])),
       notes: value('notes') });
     sentForm = fingerprint();
     const { promise, resolve } = Promise.withResolvers();
@@ -896,7 +947,6 @@ function show(shell, lead, chat, drafts, view, publish) {
   for (const [key, name] of [['organization', 'Organization'], ['contacts', 'Contacts'], ['financials', 'Financials'], ['notes', 'Notes & sources'], ['alerts', 'Alerts']]) {
     const tab = button(name, () => chooseSection(key));
     tab.dataset.sectionKey = key;
-    if (key === 'alerts') paintAlerts(alertTab = tab, alertLook);
     sections.append(tab);
   }
   function chooseSection(key) {

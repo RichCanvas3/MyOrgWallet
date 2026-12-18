@@ -117,3 +117,33 @@
 .directory-workspace .part-link:is(:hover, :focus-visible) { border-color: var(--action); }
 .directory-workspace .part-badge { display: inline-block; margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: #e3ecf8; color: #1d3f72; font-size: 12px; font-weight: 600; }
 .directory-workspace .part-badge[hidden] { display: none; }
+
+/* People the directory found for an organization, under its saved contacts (organization-page.js listedPeople). */
+.directory-workspace .found-people { display: grid; gap: 8px; margin-top: 18px; padding-top: 14px; border-top: 1px solid #dde2ea; }
+.directory-workspace .found-list { list-style: none; margin: 0; padding: 0; display: grid; }
+.directory-workspace .found-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; padding: 9px 0; border-bottom: 1px solid #eceff4; }
+.directory-workspace .found-who { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; }
+.directory-workspace .found-who a { font-weight: 600; color: var(--action); }
+.directory-workspace .found-who span { color: #4a5568; font-size: 13.5px; }
+.directory-workspace .found-reach, .directory-workspace .found-from { grid-column: 1; display: flex; flex-wrap: wrap; gap: 2px 12px; font-size: 13.5px; }
+.directory-workspace .found-reach a { color: var(--action); overflow-wrap: anywhere; }
+.directory-workspace .found-from, .directory-workspace .found-from a { font-size: 12.5px; color: var(--quiet); }
+.directory-workspace .found-list li > button { grid-column: 2; grid-row: 1 / span 3; align-self: center; white-space: nowrap; }
+@media (max-width: 550px) { .directory-workspace .found-list li { grid-template-columns: minmax(0, 1fr); } .directory-workspace .found-list li > button { grid-column: 1; grid-row: auto; justify-self: start; } }
+
+/* One row of tabs on an organization's page (organization-page.js TABS). The second row of sections is gone. */
+.directory-workspace .lead-workspace:not(.person-workspace) .record-panes > .record-sections { display: none !important; }
+.directory-workspace .lead-workspace:not(.person-workspace) .record-panes > .record-tabs button.alert-tab { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.directory-workspace .lead-workspace:not(.person-workspace) .record-tabs .alert-tab .alert-dot { display: inline-grid; }
+.directory-workspace .lead-workspace:not(.person-workspace) .record-tabs .alert-tab[aria-pressed=true] .alert-dot { box-shadow: 0 0 0 2px white; }
+.directory-workspace .record-views { display: flex; flex-wrap: wrap; gap: 8px; }
+@media (min-width: 826px) {
+  .directory-workspace .lead-workspace:not(.person-workspace) .record-panes { grid-template-rows: auto minmax(0, 1fr); }
+  .directory-workspace .lead-workspace:not(.person-workspace) .record-panes > :is(.record-editor, .lead-dossier, .structure-view) { grid-row: 2; }
+  .directory-workspace .lead-workspace:not(.person-workspace) .record-panes > .record-assistant { grid-row: 2; }
+}
+@media (max-width: 825px) {
+  .directory-workspace .lead-workspace:not(.person-workspace) .record-panes { grid-template-rows: auto minmax(0, 1fr); }
+  .directory-workspace .lead-workspace:not(.person-workspace) .record-panes > .record-tabs { grid-row: 1; }
+}
+.directory-workspace .found-people .record-heading button { padding: 5px 12px; white-space: nowrap; flex: 0 0 auto; }

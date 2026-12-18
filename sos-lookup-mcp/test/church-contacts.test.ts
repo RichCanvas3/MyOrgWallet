@@ -44,3 +44,14 @@ test("the list's Facebook, X and Instagram profiles are a person's own; rows mar
   assert.equal(socialOf("facebook", "https://www.facebook.com/groups/1234567/"), "");
   assert.ok(OFFICE.test("info@missionhills.org") && !OFFICE.test("pastor@grace.org") && !OFFICE.test("craig@thevailchurch.com"));
 });
+
+test("an organization's office email is a role mailbox of its own, never a person's address", async () => {
+  const { officeBox } = await import("../src/church-contacts");
+  assert.equal(officeBox("Office@CalvaryBible.com", "https://calvarybible.com/boulder"), "office@calvarybible.com");
+  assert.equal(officeBox("connect@boulder.calvarybible.com", "https://www.calvarybible.com"), "connect@boulder.calvarybible.com");
+  assert.equal(officeBox("tom.shirk@cbcderry.org", "https://calvarybible.com/boulder"), undefined);
+  assert.equal(officeBox("tim@arvadaumc.org", "https://arvadaumc.org"), undefined);
+  assert.equal(officeBox("info@arvadaumc.org", "https://other.org"), undefined);
+  assert.equal(officeBox("sothoffices@gmail.com", ""), "sothoffices@gmail.com");
+  assert.equal(officeBox("john.musil@gmail.com", "https://westgreeleybaptist.org"), undefined);
+});
