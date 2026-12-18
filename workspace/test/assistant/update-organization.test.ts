@@ -348,6 +348,20 @@ describe('the agenda for records with limits', () => {
     expect(contact.more.people[0]!.note).toMatch(/legal mail/);
     expect(ahead[0]!.purpose).toBe('Governance');
   });
+  it('offers someone the directory already holds, with how to reach them, instead of looking for who leads it', () => {
+    const only = structuredClone(base);
+    only.research![0]!.people = only.research![0]!.people.filter(p => p.role === 'Registered agent');
+    const { cards, ahead } = agenda({ ...only, listed: [{ name: 'Thomas Milburn', role: 'Senior Pastor', email: 'tmilburn@calvarybible.com', phone: '', source: 'Church website' }] }, { now });
+    const contact = cards.find(c => c.id === 'contact')!;
+    expect(contact.items.map(i => i.label)).toContain('Thomas Milburn');
+    expect(contact.text).toMatch(/tmilburn@calvarybible\.com/);
+    expect(ahead.map(a => a.purpose)).not.toContain('Governance');
+  });
+  it('does not look up what it does when the record already says, with its tradition', () => {
+    const fresh = { ...base, research: [{ ...base.research![0]!, purpose: 'Registration' as const, findings: [], people: [], profile: [] }], website: 'https://meadow.example.org/', mission: '' } as LeadRow;
+    expect(agenda(fresh, { now }).ahead.map(a => a.purpose)).toContain('Program fit');
+    expect(agenda({ ...fresh, about: 'A learning center for families.', tradition: 'Montessori' }, { now }).ahead.map(a => a.purpose)).not.toContain('Program fit');
+  });
 });
 
 describe('a typed answer', () => {

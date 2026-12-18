@@ -106,9 +106,13 @@ async function update(env: DirectoryEnv, store: ProfileStore, by: Steward, body:
   }
   const input = parseUpdate(asked?.do === "ids" ? { ...asked, do: "open" } : asked, typeof body.text === "string" ? body.text : undefined), id = input.lead;
   const read = async (only: string) => {
-    const [p, s] = await Promise.all([from<ProfileRow | null>(store.readProfile(only)), from<Structure>(store.structure(only)).catch(() => null)]);
-    // Someone a loaded list names can be opened, and is offered as a contact, before anyone saves them.
-    const listed = (s?.people ?? []).filter((q) => !q.confirmed).map((q) => ({ name: q.name, role: q.role ?? "", email: "", phone: "", source: q.source, url: q.url }));
+    const [p, s, held] = await Promise.all([from<ProfileRow | null>(store.readProfile(only)), from<Structure>(store.structure(only)).catch(() => null),
+      from<{ people: DirectoryPerson[] }>(store.people({ profile: only })).catch(() => ({ people: [] as DirectoryPerson[] }))]);
+    // Someone a loaded list names can be opened, and is offered as a contact, before anyone saves them, with what the directory
+    // already holds of how to reach them. The assistant then has no need to look for what is already here.
+    const reach = new Map(held.people.map((q) => [q.id, q]));
+    const listed = (s?.people ?? []).filter((q) => !q.confirmed).map((q) => { const d = reach.get(q.id);
+      return { name: q.name, role: q.role ?? "", email: d?.email ?? "", phone: d?.phone ?? "", ...(d?.linkedin && { linkedin: d.linkedin }), source: q.source, url: q.url }; });
     return p && { ...rowOf(p), ...(listed.length && { listed }) };
   };
   if (asked?.do === "ids") {

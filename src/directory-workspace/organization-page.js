@@ -775,7 +775,7 @@ function show(shell, lead, chat, drafts, view, publish) {
   }
   const structure = structureView(lead, () => switchTo('Chart'));
   // The record and the views of it are on the left; the assistant that helps fill the record in is on the right, on its own.
-  const assistHead = group('assist-head', group('assist-label', text('strong', 'Assistant'), text('span', 'Helps fill in this record')));
+  const assistHead = group('assist-head', group('assist-label', text('strong', 'Assistant'), text('span', 'Finds what is new and offers it')));
   const panes = group('record-panes', sections, tabs, details, assistHead, assistant.node, dossier, structure.node);
   foldPanel(panes, assistHead);
   const wide = () => !tabs.querySelector('[data-panel="Assistant"]').getClientRects().length;

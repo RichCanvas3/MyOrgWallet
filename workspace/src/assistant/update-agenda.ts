@@ -24,6 +24,8 @@ export interface LeadRow {
   id: string; name: string; updatedAt: string; status: string; show?: boolean; demoStage?: string; organization?: string | null;
   state?: string | null; city?: string | null; website?: string | null; mission?: string | null; topics?: string[]; ein?: string | null; street?: string; postalCode?: string; doNotContact?: boolean;
   otherIds?: OtherId[]; registration?: { authority: string; number: string } | null; source?: string | null; notes?: string | null;
+  /** The organization's own facts (sos-lookup-mcp/src/profile/fields.ts OrganizationFacts). */
+  phone?: string; email?: string; meetings?: string; tradition?: string; about?: string; otherNames?: string[];
   /** People a loaded list names at this organization, whom nobody has confirmed. */
   listed?: (Contact & { source?: string; url?: string })[];
   contact?: Contact | null; contacts?: Contact[]; sites?: Site[]; evidence?: { field: string; source: string; url?: string; observedAt?: string }[];
@@ -101,6 +103,7 @@ const ends = (s: string) => { const w = words(s.replace(/['’.]/g, '')).split('
 const address = (s: string) => s.replace(/^https?:\/\/(?:www\.)?/i, '').replace(/\/$/, '').toLowerCase();
 const digits = (s?: string | null) => (s ?? '').replace('-', '');
 const supported = (s?: Source) => !!s && (s.outcome === 'ok' || s.outcome === 'partial');
+const HELD = 'Already in the people directory, not confirmed';
 const isPublic = (url?: string) => { try { const u = new URL(url ?? ''); return u.protocol === 'https:' && !u.username && !u.password && url!.length <= 800; } catch { return false; } };
 export const topicList = (value: string) => [...new Set(value.split(',').map(t => t.trim().toLowerCase()).filter(Boolean))];
 
@@ -148,7 +151,8 @@ export const managed = (lead: LeadRow) => lead.handoff?.status === 'transferred'
 export function collect(lead: LeadRow, extra: Offer[] = []): Offer[] {
   const out: Offer[] = [];
   const add = (change: Change, label: string, value: string, { quote, ...source }: Cited & { quote?: string }, sure: boolean, basis: string, note?: string, choice = false) => {
-    if (!value || !isPublic(source.url)) return;
+    // Someone the directory already holds is offered with the list that named them, which may have no page to link.
+    if (!value || !isPublic(source.url) && basis !== HELD) return;
     const id = hash(JSON.stringify([change, source.url]));
     if (out.some(o => o.id === id)) return;
     // Two sources for one value are one offer. The surer source is the one shown.
@@ -273,7 +277,7 @@ export function collect(lead: LeadRow, extra: Offer[] = []): Offer[] {
   for (const o of extra) if (!out.some(x => x.id === o.id) && !(managed(lead) && !('contact' in o.change)) &&
     !(concern && o.own) && !('field' in o.change && o.change.field === 'registration' && lead.organization)) out.push({ ...o, was: 'field' in o.change ? current(lead, o.change.field) || undefined : undefined });
   // People the directory already lists here, after everything research found.
-  for (const { source, url, ...c } of lead.listed ?? []) add({ contact: c }, c.name, c.role ?? '', { label: source || 'Directory list', url: url ?? '' }, false, 'Already in the people directory, not confirmed');
+  for (const { source, url, ...c } of lead.listed ?? []) add({ contact: c }, c.name, c.role || 'Named here', { label: source || 'Directory list', url: isPublic(url) ? url! : '' }, false, HELD);
   return out;
 }
 
@@ -424,7 +428,8 @@ export function agenda(lead: LeadRow, { passed = [], extra, now, told, read, mat
   if (!usable.length) { if (!managed(lead)) want.push('Everything'); }
   else if (!managed(lead)) {
     if (['website', 'city', 'state'].some(f => !lead[f as 'city'] && !offered(f))) want.push('Registration');
-    if (['mission', 'topics'].some(f => !current(lead, f as Field) && !offered(f))) want.push('Program fit');
+    // What it says of itself and its tradition, already on the record, are what it does. Nothing is looked for that is already here.
+    if (['mission', 'topics'].some(f => !current(lead, f as Field) && !offered(f)) && !(lead.about && lead.tradition)) want.push('Program fit');
   }
   const goodContact = open.some(o => 'contact' in o.change && o.change.contact.name && reach(o.change.contact) && !/registered agent/i.test(o.change.contact.role ?? ''));
   // Who to talk to is the hardest thing to find and the first thing needed, so it is looked for before the rest.
