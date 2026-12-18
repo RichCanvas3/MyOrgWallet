@@ -52,3 +52,7 @@ read once (robots.txt honoured for org-directory/1 and ClaudeBot) to confirm it 
 confirms exactly one face. Obituaries, product images and sermon thumbnails are left out by hand after review. An email must carry the
 person's first name or first initial: a last name alone may be a spouse's. A church name with one telling word ("Trinity Presbyterian")
 needs the pastor's town or Colorado in the LinkedIn result.
+
+`people/email-links.mts` reads the same staff pages for the email addresses they print (mailto links and written-out addresses; hidden
+ones stay hidden), and `people/emails.py` gives each to the one person named at that church whom it plainly belongs to: their first name,
+or first initial and last name, at the church's own domain or a personal mailbox. Office boxes go to nobody. Each email keeps its page.
