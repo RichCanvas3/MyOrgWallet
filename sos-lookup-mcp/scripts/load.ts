@@ -33,7 +33,7 @@ import { matchKey, nameKey } from "../src/store";
 import { website } from "../src/websites";
 import { build, publishers, type Held } from "./churches";
 import { liftShared, sitesOver } from "../src/sites";
-import { contactsOf, readList, type Held as HeldPerson, type Place } from "../src/church-contacts";
+import { contactsOf, OFFICE, readList, type Held as HeldPerson, type Place } from "../src/church-contacts";
 import { keepPeople } from "../src/people";
 import { distinctWords, doorOf, foldMerged, planMerge, sameKind, sameNames, sides, type Side } from "../src/merge";
 import type { Entity } from "../src/types";
@@ -180,12 +180,12 @@ async function churchContacts(path: string, check: boolean) {
   const places = all<Place>(`SELECT p.id, p.name, json_extract(p.record, '$.city') AS city, json_extract(p.record, '$.website') AS website,
     (SELECT r.target FROM directory_relations r JOIN directory_profiles t ON t.id = r.target WHERE r.profile = p.id AND r.kind IN ('site-of', 'parent', 'chapter', 'subsidiary') AND t.standing = 'Listed' LIMIT 1) AS top
     FROM directory_profiles p WHERE p.state = 'CO' AND p.standing = 'Listed' ORDER BY p.id`);
-  const held = all<HeldPerson>(`SELECT a.profile, a.person, a.person_key AS key, p.name, a.role, a.source, a.url, a.confirmed FROM directory_affiliations a JOIN directory_people p ON p.id = a.person
+  const held = all<HeldPerson>(`SELECT a.profile, a.person, a.person_key AS key, p.name, a.role, a.source, a.url, a.confirmed, json_extract(p.details, '$.email') AS email FROM directory_affiliations a JOIN directory_people p ON p.id = a.person
     JOIN directory_profiles o ON o.id = a.profile WHERE o.state = 'CO' AND o.standing = 'Listed' ORDER BY a.profile, a.person`);
   const rows = readList(readFileSync(path, "utf8")), { contacts, unplaced, nobody } = contactsOf(rows, places, held);
   const steward = contacts.filter((c) => c.held?.confirmed);
   console.log({ rows: rows.length, people: contacts.length, alreadyNamed: contacts.filter((c) => c.held).length, added: contacts.filter((c) => !c.held).length,
-    emails: contacts.filter((c) => c.email).length, ownEmails: contacts.filter((c) => c.email && !c.mailbox).length, phones: contacts.filter((c) => c.phone).length, linkedin: contacts.filter((c) => c.linkedin).length,
+    emails: contacts.filter((c) => c.email).length, ownEmails: contacts.filter((c) => c.email && !c.mailbox).length, phones: contacts.filter((c) => c.phone).length, linkedin: contacts.filter((c) => c.linkedin).length, social: contacts.filter((c) => c.facebook || c.x || c.instagram).length,
     stewardConfirmed: steward.length, churchNotFound: unplaced.length, noPastorNamed: nobody, notFoundExamples: unplaced.slice(0, 8).map((r) => r.church + " · " + r.town) });
   if (check) return;
   const proxy = await connect();
@@ -195,7 +195,9 @@ async function churchContacts(path: string, check: boolean) {
     let done = 0;
     for (const [profile, list] of byProfile) {
       // Somebody already named keeps their title, source and page; only their details are added.
-      await keepPeople(proxy.lists, profile, { found: list.map((c) => ({ name: c.name, email: c.email, phone: c.phone, ...(c.linkedin && { linkedin: c.linkedin }),
+      // An office mailbox never replaces an address that is the person's own.
+      await keepPeople(proxy.lists, profile, { found: list.map((c) => ({ name: c.name, email: OFFICE.test(c.email) || c.mailbox && c.held?.email ? "" : c.email, ...(OFFICE.test(c.email) && { office: c.email }), phone: c.phone, ...(c.linkedin && { linkedin: c.linkedin }),
+        ...(c.facebook && { facebook: c.facebook }), ...(c.x && { x: c.x }), ...(c.instagram && { instagram: c.instagram }),
         role: c.held?.role ?? "Pastor", confirmed: false, source: c.held?.source ?? "Front Range church list", ...(c.held?.url && { url: c.held.url }), ...(c.held && { key: c.held.key }) })) });
       if (++done % 100 === 0) console.log(`${done} of ${byProfile.size} churches`);
     }

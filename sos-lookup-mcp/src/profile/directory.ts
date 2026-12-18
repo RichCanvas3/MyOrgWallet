@@ -14,7 +14,7 @@ export interface ProfileSummary { id: string; listing: string; name: string; cit
 export interface ProfileDiscussion { turns: DiscussionTurn[]; finances?: Finances; checks?: Checks }
 /** Someone in the people directory, for stewards. `key` is the person's key on that organization's own record. */
 export interface DirectoryPerson {
-  id: string; name: string; email?: string; phone?: string; linkedin?: string; facebook?: string; instagram?: string; x?: string;
+  id: string; name: string; email?: string; phone?: string; linkedin?: string; facebook?: string; instagram?: string; x?: string; /** The office address of the organization where they serve. */ office?: string;
   /** Where each way to reach them was found, by field. */
   from?: Record<string, string>; updatedAt: string;
   organizations: { id: string; name: string; key: string; role?: string; board: boolean; confirmed: boolean; source?: string; url?: string; photo?: string; duties?: string; found?: Named[] }[];

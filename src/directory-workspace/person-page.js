@@ -175,12 +175,14 @@ export async function personPage(root, id, key, view, go, people = place({ view:
     const ext = /^(\+?\d{7,15})x(\d{1,6})$/.exec(phone);
     if (ext || /^\+?\d{7,15}$/.test(phone)) links.append(el('a', { href: 'tel:' + (ext ? ext[1] + ';ext=' + ext[2] : phone), textContent: c.phone }));
     if (linkedinProfile(c.linkedin ?? '')) links.append(external(c.linkedin, 'LinkedIn'));
+    if (c.office && workEmail(c.office)) links.append(group('', text('small', 'Church office'), emailLink({ email: c.office })));
   }
   function drawActions() {
     const c = contact, h = held ?? {}, from = h.from ?? {};
     actions.replaceChildren(text('h2', 'Contact'));
     const links = group('saved-contact');
     if (c) reach(c, links);
+    if (c && h.office && workEmail(h.office)) links.append(group('', text('small', 'Church office'), emailLink({ email: h.office })));
     for (const [k, label] of SOCIAL) if (/^https:\/\//.test(h[k] ?? '')) links.append(external(h[k], label));
     const found = group('saved-contact');
     if (!c) reach(h, found);

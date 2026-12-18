@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { contactsOf, emailOf, namesIn, readList, sameName, type Held, type Place } from "../src/church-contacts";
+import { contactsOf, emailOf, namesIn, OFFICE, readList, sameName, socialOf, type Held, type Place } from "../src/church-contacts";
 
 test("each pastor's email, phone and LinkedIn go to that pastor at their church", () => {
   const list = readList(["source\tname\twebsite\tsize\tlocation\tPastor\tContact\tphone\tlinkedin",
@@ -31,4 +31,16 @@ test("names and emails", () => {
   assert.ok(sameName("Rev. Michael Rapp", "Michael Rapp") && sameName("Jodi More", "Jodi Moore") && sameName("J. Smith", "John Smith"));
   assert.ok(!sameName("John Smith", "Jane Smith") && !sameName("Mark Lee", "Mark Leeds"));
   assert.ok(emailOf("will@allsoulsboulder.org", "Will Forsythe") && emailOf("jmoore@arvadacovenant.org", "Jodi Moore") && !emailOf("office@grace.org", "Al Bee"));
+});
+
+test("the list's Facebook, X and Instagram profiles are a person's own; rows marked inactive and office boxes are told apart", () => {
+  const list = readList(["active\tsource\tname\twebsite\tlocation\tPastor\tContact\tfacebook\ttwitter\tinstagram",
+    "1\tlist\tthe vail church\thttps://www.thevailchurch.com/\tVail\tCraig Smith\tcraig@thevailchurch.com\thttps://www.facebook.com/craig.smith.9/\thttp://twitter.com/csmith?lang=en\thttps://www.instagram.com/p/abc/",
+    "0\tlist\tclosed church\t\tDenver\tAl Bee\tal@closed.org\t\t\t"].join("\n"));
+  assert.equal(list.length, 1);
+  assert.equal(list[0]!.facebook, "https://www.facebook.com/craig.smith.9");
+  assert.equal(list[0]!.x, "https://x.com/csmith");
+  assert.equal(list[0]!.instagram, undefined);
+  assert.equal(socialOf("facebook", "https://www.facebook.com/groups/1234567/"), "");
+  assert.ok(OFFICE.test("info@missionhills.org") && !OFFICE.test("pastor@grace.org") && !OFFICE.test("craig@thevailchurch.com"));
 });

@@ -10,8 +10,9 @@ import { nameKey } from "./store";
 
 type Found = Contact & { confirmed: boolean; source?: string; url?: string };
 const profileOf = (url?: string) => url?.toLowerCase().replace(/^https:\/\/(?:www\.)?linkedin\.com\/in\//, "").replace(/\/$/, "") || null;
-// A steward's save replaces the email, phone and LinkedIn; the social profiles a search found, and where, stay.
-const SOCIAL = ["facebook", "instagram", "x"] as const;
+// A steward's save replaces the email, phone and LinkedIn; the social profiles a search found, the church office's address, and where
+// each was found, stay.
+const SOCIAL = ["facebook", "instagram", "x", "office"] as const;
 const socialOf = (d: Record<string, unknown>) => {
   const kept: Record<string, unknown> = Object.fromEntries(SOCIAL.filter((k) => d[k]).map((k) => [k, d[k]]));
   const from = Object.fromEntries(Object.entries((d.from ?? {}) as Record<string, string>).filter(([k]) => (SOCIAL as readonly string[]).includes(k)));
@@ -52,7 +53,7 @@ export async function keepPeople(db: D1Database, profile: string, { contacts, fo
     const same = elsewhere && !used.has(elsewhere.id) ? elsewhere : null, id = held?.person ?? same?.id ?? newId();
     used.add(id);
     const before = JSON.parse(held?.details ?? same?.details ?? "{}") as Record<string, string>;
-    const details = { ...(c.confirmed && held ? socialOf(before) : before), ...(email && { email }), ...(c.phone && { phone: c.phone }), ...(c.linkedin && { linkedin: c.linkedin }) };
+    const details = { ...(c.confirmed && held ? socialOf(before) : before), ...(email && { email }), ...(c.phone && { phone: c.phone }), ...(c.linkedin && { linkedin: c.linkedin }), ...Object.fromEntries(SOCIAL.filter((k) => c[k]).map((k) => [k, c[k]])) };
     statements.push(
       db.prepare(`INSERT INTO directory_people (id, name, name_key, email, linkedin, details, created_at, updated_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?7)
         ON CONFLICT (id) DO UPDATE SET name = excluded.name, name_key = excluded.name_key, email = excluded.email, linkedin = excluded.linkedin, details = excluded.details, updated_at = excluded.updated_at`)

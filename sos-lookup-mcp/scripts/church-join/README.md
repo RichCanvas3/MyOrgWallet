@@ -56,3 +56,7 @@ needs the pastor's town or Colorado in the LinkedIn result.
 `people/email-links.mts` reads the same staff pages for the email addresses they print (mailto links and written-out addresses; hidden
 ones stay hidden), and `people/emails.py` gives each to the one person named at that church whom it plainly belongs to: their first name,
 or first initial and last name, at the church's own domain or a personal mailbox. Office boxes go to nobody. Each email keeps its page.
+
+The fuller church list is the second tab (Sheet2) of the user's `ChurchListMergedDraft1.xlsx`, saved as tab-separated text from the header
+row; rows marked `active` 0 are left out. Its facebook, twitter and instagram columns are kept when they are a person's own profile. An office
+box from a list (info@, office@) is kept as the church office's address, never as the person's own email.

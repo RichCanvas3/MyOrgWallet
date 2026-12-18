@@ -14,7 +14,7 @@ import type { OtherId } from "./organization-ids";
 /** Something a save or a read was refused for. `status` is how the caller reports it. */
 export class Refusal extends Error { constructor(message: string, readonly status = 400) { super(message); } }
 type Args = Record<string, unknown>;
-export interface Contact extends PersonTags { name: string; email: string; phone: string; linkedin?: string; role?: string }
+export interface Contact extends PersonTags { name: string; email: string; phone: string; linkedin?: string; role?: string; /** Their own Facebook, X and Instagram profiles. */ facebook?: string; x?: string; instagram?: string; /** The office address of the organization where they serve (info@, office@), not their own. */ office?: string }
 export interface LeadSite { platform: Exclude<SitePlatform, "Website">; url: string }
 export interface EvidenceRow { field: string; source: string; url?: string; observedAt?: string }
 export interface ProfileFields {

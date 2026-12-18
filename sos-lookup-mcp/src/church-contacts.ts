@@ -4,9 +4,20 @@
 // other systems are given only the person's name and directory ID. `npm run load -- church-contacts <list>` runs it (scripts/load.ts).
 import { nameKey } from "./store";
 
-export interface ListRow { church: string; town: string; website: string; pastor: string; email: string; phone: string; linkedin: string }
+/** An address that reaches an office, not one person. */
+export const OFFICE = /^(?:info|office|admin|contact|church|hello|secretary|welcome|churchoffice|parish|parishoffice|mail|frontdesk|reception)\d*@/i;
+export interface Social { facebook?: string; x?: string; instagram?: string }
+export interface ListRow extends Social { church: string; town: string; website: string; pastor: string; email: string; phone: string; linkedin: string }
+/** A person's own profile on Facebook, X or Instagram, as one address; a page, post, group or search is not one. */
+export function socialOf(kind: keyof Social, value: string): string {
+  const v = value.trim().replace(/^http:/i, "https:").split(/[?#]/)[0]!.replace(/\/$/, "");
+  const m = kind === "facebook" ? /^https:\/\/(?:[a-z-]+\.)?facebook\.com\/(?!groups\/|events\/|pages\/|watch|photo|story|share|reel|media|hashtag|login|search)((?:people\/[^/]+\/\d+)|[A-Za-z0-9.]{5,})$/i.exec(v)
+    : kind === "x" ? /^https:\/\/(?:www\.|mobile\.)?(?:twitter|x)\.com\/(?!search|hashtag|i\/|intent|share|home)([A-Za-z0-9_]{1,15})$/i.exec(v)
+    : /^https:\/\/(?:www\.)?instagram\.com\/(?!p\/|reel\/|explore\/|stories\/)([A-Za-z0-9._]{2,30})$/i.exec(v);
+  return m ? { facebook: "https://www.facebook.com/", x: "https://x.com/", instagram: "https://www.instagram.com/" }[kind] + m[1] : "";
+}
 export interface Place { id: string; name: string; city: string | null; website: string | null; top: string | null }
-export interface Held { profile: string; person: string; key: string; name: string; role: string | null; source: string | null; url: string | null; confirmed: number }
+export interface Held { profile: string; person: string; key: string; name: string; role: string | null; source: string | null; url: string | null; confirmed: number; /** The email they already have, if any. */ email?: string | null }
 
 const host = (u: string | null | undefined) => (u ?? "").trim().toLowerCase().replace(/^[a-z]+:\/\//, "").replace(/^www\./, "").split(/[/?#]/)[0]!.replace(/\.$/, "");
 // A mail service's or a whole denomination's site says nothing about which church a row is; some rows give their email's domain as
@@ -20,10 +31,11 @@ export function readList(text: string): ListRow[] {
   const at = (k: string) => head!.indexOf(k), get = (r: string[], k: string) => (at(k) >= 0 ? r[at(k)] ?? "" : "");
   return lines.map((r) => {
     const email = get(r, "Contact").toLowerCase(), li = get(r, "linkedin");
-    return { church: get(r, "name"), town: get(r, "location"), website: get(r, "website"), pastor: get(r, "Pastor"),
+    const social: Social = Object.fromEntries((["facebook", "x", "instagram"] as const).map((k) => [k, socialOf(k, get(r, k === "x" ? "twitter" : k))]).filter(([, v]) => v));
+    return { active: get(r, "active"), ...social, church: get(r, "name"), town: get(r, "location"), website: get(r, "website"), pastor: get(r, "Pastor"),
       email: EMAIL.test(email) ? email : "", phone: /\d{3}\D*\d{4}/.test(get(r, "phone")) ? get(r, "phone").slice(0, 40) : "",
       linkedin: /linkedin\.com\/in\/[^\s/?#]+/i.test(li) ? "https://www." + /linkedin\.com\/in\/[^\s/?#]+/i.exec(li)![0].toLowerCase() : "" };
-  }).filter((r) => r.church);
+  }).filter((r) => r.church && r.active !== "0").map(({ active: _a, ...r }) => r);
 }
 
 /** The profile a row is about: the one with its website (the organization over several of them, when they share it), else the only
@@ -79,7 +91,7 @@ export function emailOf(email: string, name: string): boolean {
   return !!local && ((last.length > 2 && local.includes(last)) || (first.length > 2 && local.startsWith(first)) || (!!first && !!last && local === first[0]! + last));
 }
 
-export interface ListContact { profile: string; name: string; email: string; phone: string; linkedin: string; held: Held | null; mailbox: boolean }
+export interface ListContact extends Social { profile: string; name: string; email: string; phone: string; linkedin: string; held: Held | null; mailbox: boolean }
 /** What each row gives, one entry for each person it names. The email, phone and LinkedIn profile go to the one whose name the email is
  *  (or the LinkedIn address) when it names two; with one pastor, all of it is theirs. */
 export function contactsOf(rows: ListRow[], places: Place[], held: Held[]): { contacts: ListContact[]; unplaced: ListRow[]; nobody: number } {
@@ -90,8 +102,9 @@ export function contactsOf(rows: ListRow[], places: Place[], held: Held[]): { co
   let nobody = 0;
   for (const row of rows) {
     const names = namesIn(row.pastor);
-    if (!names.length) { if (row.email || row.phone || row.linkedin) nobody++; continue; }
-    if (!row.email && !row.phone && !row.linkedin) continue;
+    const reach = (x: ListRow | ListContact) => !!(x.email || x.phone || x.linkedin || x.facebook || x.x || x.instagram);
+    if (!names.length) { if (reach(row)) nobody++; continue; }
+    if (!reach(row)) continue;
     const place = placeOf(row, places);
     if (!place) { unplaced.push(row); continue; }
     const top = place.top ?? place.id, near_ = [place.id, top, ...family.get(top) ?? []].flatMap((id) => at.get(id) ?? []);
@@ -101,8 +114,9 @@ export function contactsOf(rows: ListRow[], places: Place[], held: Held[]): { co
       const mine = name === owner, known = (at.get(place.id) ?? []).find((x) => sameName(x.name, name)) ?? near_.find((x) => sameName(x.name, name)) ?? null;
       if (!mine) continue;
       contacts.push({ profile: known?.profile ?? place.id, name: known?.name ?? name, email: row.email, phone: row.phone, linkedin: row.linkedin,
+        ...(row.facebook && { facebook: row.facebook }), ...(row.x && { x: row.x }), ...(row.instagram && { instagram: row.instagram }),
         held: known, mailbox: !!row.email && !emailOf(row.email, name) });
     }
   }
-  return { contacts: contacts.filter((c) => c.email || c.phone || c.linkedin), unplaced, nobody };
+  return { contacts: contacts.filter((c) => c.email || c.phone || c.linkedin || c.facebook || c.x || c.instagram), unplaced, nobody };
 }

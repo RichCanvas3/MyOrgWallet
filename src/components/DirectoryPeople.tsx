@@ -45,6 +45,7 @@ export function DirectoryPeople() {
             ))}
             <Stack direction="row" flexWrap="wrap" columnGap={2}>
               {p.email && <MuiLink variant="body2" href={"mailto:" + p.email}>{p.email}</MuiLink>}
+              {p.office && <Typography variant="body2" component="span" color="text.secondary">Church office <MuiLink href={"mailto:" + p.office}>{p.office}</MuiLink></Typography>}
               {p.phone && <MuiLink variant="body2" href={"tel:" + p.phone.replace(/[^+\d]/g, "")}>{p.phone}</MuiLink>}
               {p.linkedin && <MuiLink variant="body2" href={p.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</MuiLink>}
               {(["facebook", "instagram", "x"] as const).map((k) => /^https:\/\//.test(p[k] ?? "") && <MuiLink key={k} variant="body2" href={p[k]} target="_blank" rel="noopener noreferrer">{{ facebook: "Facebook", instagram: "Instagram", x: "X" }[k]}</MuiLink>)}
