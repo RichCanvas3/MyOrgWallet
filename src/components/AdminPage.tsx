@@ -9,7 +9,7 @@ import { DirectoryProfiles } from "./DirectoryProfiles";
 
 const DirectoryWorkspace = lazy(() => import("./DirectoryWorkspace").then((m) => ({ default: m.DirectoryWorkspace })));
 
-/** The stewards' directory: every registered organization, the ones with a profile, the people named there, and one of them in full. */
+/** The stewards' directory: every organization in the public registers, the ones MyOrgWallet keeps a record of, the people named there, and one of them in full. */
 export function AdminPage() {
   const [at] = useSearchParams(), organization = at.get("organization"), person = at.get("person") ?? undefined, view = at.get("view") ?? "registers";
   if (organization) return (
@@ -25,8 +25,8 @@ export function AdminPage() {
       </Stack>
       <Typography variant="h4" component="h1" fontWeight={600} gutterBottom>Directory</Typography>
       <Tabs aria-label="Directory" value={["profiles", "people", "claims"].includes(view) ? view : "registers"} variant="scrollable">
-        <Tab label="All organizations" value="registers" component={Link} to="/admin" />
-        <Tab label="Profiles" value="profiles" component={Link} to="/admin?view=profiles" />
+        <Tab label="Public registers" value="registers" component={Link} to="/admin" />
+        <Tab label="Our organizations" value="profiles" component={Link} to="/admin?view=profiles" />
         <Tab label="People" value="people" component={Link} to="/admin?view=people" />
         <Tab label="Claims" value="claims" component={Link} to="/admin?view=claims" />
       </Tabs>

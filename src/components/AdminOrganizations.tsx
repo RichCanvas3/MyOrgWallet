@@ -360,7 +360,7 @@ export function AdminOrganizations() {
 
   return (
     <>
-      <Typography color="text.secondary" sx={{ mt: 2 }}>Browse the directory, or search one state's register by name.</Typography>
+      <Typography color="text.secondary" sx={{ mt: 2 }}>Every organization in the public registers: state business and nonprofit registers, the IRS list of tax-exempt organizations, charity registries and places of worship. One row per registration, as the register has it. Open one to start a MyOrgWallet record of it.</Typography>
       <Paper ref={start} variant="outlined" sx={{ mt: 3, borderRadius: 2, overflow: "hidden" }}>
         <Tabs aria-label="Organization search" value={mode} sx={{ px: 1 }}
           onChange={(_, action: Query["action"]) => {

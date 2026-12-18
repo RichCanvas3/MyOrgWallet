@@ -24,6 +24,8 @@ export function DirectoryProfiles() {
   const label = (id: string) => workPhases.find((p) => p.id === id)?.label ?? workTopics.find((t) => t.id === id || t.label.toLowerCase() === id)?.label ?? id;
   const topics = workTopics.filter((t) => !query.phase || t.phase === query.phase);
   return (
+    <>
+    <Typography color="text.secondary" sx={{ mt: 2 }}>The organizations MyOrgWallet keeps a record of: one per organization, with its registrations joined, its people and contacts, its campuses and the assistant’s research.</Typography>
     <Paper variant="outlined" sx={{ mt: 2, borderRadius: 2, overflow: "hidden" }}>
       <Box component="form" sx={{ p: { xs: 2, sm: 3 }, display: "grid", gap: 1.5, gridTemplateColumns: { xs: "1fr 1fr", md: "minmax(0, 1.4fr) 150px 170px 1fr auto" } }}
         onSubmit={(e) => { e.preventDefault(); choose({ name: name.trim(), city: city.trim() }); }}>
@@ -89,7 +91,7 @@ export function DirectoryProfiles() {
             </Box>
           ))}
         </Box>
-        {!data.profiles.length && <Typography variant="body2" color="text.secondary" sx={{ px: { xs: 2, md: 3 }, pb: 2 }}>No organization here matches. Search all organizations, open one and choose “Full report and assistant” to start its profile.</Typography>}
+        {!data.profiles.length && <Typography variant="body2" color="text.secondary" sx={{ px: { xs: 2, md: 3 }, pb: 2 }}>No organization here matches. Search the public registers, open one and choose “Full report and assistant” to start its record.</Typography>}
         {(previous.length > 0 || data.next) && (
           <Stack direction="row" justifyContent="space-between" sx={{ p: 1.5, borderTop: 1, borderColor: "divider" }}>
             <Button disabled={loading || !previous.length} onClick={() => { setCursor(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>Previous</Button>
@@ -98,5 +100,6 @@ export function DirectoryProfiles() {
         )}
       </>}
     </Paper>
+    </>
   );
 }
