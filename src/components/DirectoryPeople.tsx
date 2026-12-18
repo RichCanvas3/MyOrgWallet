@@ -47,6 +47,8 @@ export function DirectoryPeople() {
               {p.email && <MuiLink variant="body2" href={"mailto:" + p.email}>{p.email}</MuiLink>}
               {p.phone && <MuiLink variant="body2" href={"tel:" + p.phone.replace(/[^+\d]/g, "")}>{p.phone}</MuiLink>}
               {p.linkedin && <MuiLink variant="body2" href={p.linkedin} target="_blank" rel="noopener noreferrer">LinkedIn</MuiLink>}
+              {(["facebook", "instagram", "x"] as const).map((k) => /^https:\/\//.test(p[k] ?? "") && <MuiLink key={k} variant="body2" href={p[k]} target="_blank" rel="noopener noreferrer">{{ facebook: "Facebook", instagram: "Instagram", x: "X" }[k]}</MuiLink>)}
+              {p.from && Object.keys(p.from).length > 0 && <Typography variant="caption" color="text.secondary">Found at: {Object.entries(p.from).filter(([, u]) => /^https:\/\//.test(u)).map(([k, u], i) => <span key={k}>{i ? ", " : ""}<MuiLink href={u} target="_blank" rel="noopener noreferrer">{k}</MuiLink></span>)}</Typography>}
             </Stack>
             <Typography variant="caption" color="text.secondary">ID {p.id}</Typography>
             </Box>

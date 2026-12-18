@@ -36,3 +36,13 @@ A duplicate is merged, never deleted: it stays in the directory as "Merged", wit
 - A steward merges from an organization's page: **Find duplicates**, tick the records that are this organization, choose the name to keep, **Merge**.
 - `npm run load -- duplicates CO <plan.json>` writes the groups the rules would merge, with the one each keeps, for reading. Edit it, then run it again with `--apply`. The rules take only one place: the same name with the same website or street door, or a record known only by its name joining the one other of that name in town. Two addresses for one name (a move, or two campuses) are left for a steward.
 - Every later `npm run load -- churches` folds a merged record's row into its primary, so merges last.
+
+## Pastors' LinkedIn, email and social profiles by web search
+
+`people/brave-linkedin.py` and `people/brave-contacts.py` ask the Brave Search API, one query per pastor, and read only its result titles
+and snippets; LinkedIn and Facebook pages are never opened. The key is read from a file passed on the command line and is never kept in
+the repository. A LinkedIn profile is kept when its title says the pastor's name and the result names their church (and, for a one-word
+church name, their town or Colorado); a result that names another state, or lists "others named", is passed over. An email is kept only
+when a snippet shows it near their name, it carries their name, and it is at their church's domain or a personal mailbox; office boxes and
+addresses a site hides are never taken. Two candidates for the same thing: neither is kept. `*-sql.py` writes the updates, and the page each
+email or social profile was found on goes in the person's `from`.

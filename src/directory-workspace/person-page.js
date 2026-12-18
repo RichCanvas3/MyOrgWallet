@@ -11,6 +11,7 @@ import { boardRole, CONTACTS, personKey } from '../../sos-lookup-mcp/src/profile
 import { facePut, hostedPhoto } from './person-photos.js';
 import { structureOf } from './structure-read.js';
 import { readPicture } from './lead-finances.js';
+import { askDirectory } from '../service/directory';
 
 const text = (tag, textContent, className = '') => el(tag, { textContent, className });
 const group = (className, ...kids) => el('div', { className }, ...kids.filter(Boolean));
@@ -21,6 +22,7 @@ const cite = s => /^https:\/\//.test(s.url ?? '') ? external(s.url, [s.label, da
 /** "Board", wherever a person is listed. */
 export const personBadges = contact => [contact.board && text('span', 'Board', 'person-tag board')].filter(Boolean);
 
+const SOCIAL = [['facebook', 'Facebook'], ['instagram', 'Instagram'], ['x', 'X']];
 const FIELDS = [['name', 'Name', 120, 'text'], ['role', 'Role', 120, 'text'], ['email', 'Work email', 254, 'email'], ['phone', 'Work phone', 40, 'tel'], ['linkedin', 'LinkedIn profile', 160, 'url']];
 const memories = new WeakMap();
 
@@ -42,6 +44,8 @@ export async function personPage(root, id, key, view, go, people = place({ view:
   let contact = roster().find(c => personKey(c) === key) ?? null, person = null, busy = false;
   // What the directory's own lists say of this person: their duties, and each place that names them.
   let listed = null;
+  // Their entry in the people directory: what lists and searches found for reaching them, with where each was found.
+  let held = null;
   const title = el('h1', { tabIndex: -1 }), context = group('record-context'), badges = group('person-badges');
   const status = el('p', { className: 'record-status', role: 'status' });
   const save = el('button', { type: 'submit', textContent: 'Save', disabled: true }), discard = button('Discard', () => { fill(); sync(); });
@@ -163,17 +167,26 @@ export async function personPage(root, id, key, view, go, people = place({ view:
   /** Where a source lists a person not saved yet. */
   const board = () => { const s = person?.sources?.[0]; return s ? { source: s.label.slice(0, 160), url: s.url, ...(s.observedAt && { reported: day(s.observedAt) }) } : {}; };
 
-  function drawActions() {
-    const c = contact, email = c?.email?.toLowerCase();
-    actions.replaceChildren(text('h2', 'Contact'));
-    if (!c) return actions.append(text('p', 'Save this person first.', 'record-hint'));
-    const links = group('saved-contact'), phone = (c.phone ?? '').replace(/[ ().-]/g, '');
+  function reach(c, links) {
+    const email = c.email?.toLowerCase(), phone = (c.phone ?? '').replace(/[ ().-]/g, '');
     if (email && workEmail(email)) links.append(emailLink(c));
     const ext = /^(\+?\d{7,15})x(\d{1,6})$/.exec(phone);
     if (ext || /^\+?\d{7,15}$/.test(phone)) links.append(el('a', { href: 'tel:' + (ext ? ext[1] + ';ext=' + ext[2] : phone), textContent: c.phone }));
     if (linkedinProfile(c.linkedin ?? '')) links.append(external(c.linkedin, 'LinkedIn'));
-    actions.append(links.childElementCount ? links : text('p', 'No way to reach them is on the record yet. The assistant can look.', 'record-hint'),
-      text('p', 'Kept for MyOrgWallet stewards. Other systems receive the name and people directory ID only.', 'record-hint'));
+  }
+  function drawActions() {
+    const c = contact, h = held ?? {}, from = h.from ?? {};
+    actions.replaceChildren(text('h2', 'Contact'));
+    const links = group('saved-contact');
+    if (c) reach(c, links);
+    for (const [k, label] of SOCIAL) if (/^https:\/\//.test(h[k] ?? '')) links.append(external(h[k], label));
+    const found = group('saved-contact');
+    if (!c) reach(h, found);
+    const notes = ['email', 'phone', 'linkedin', ...SOCIAL.map(([k]) => k)].filter(k => h[k] && /^https:\/\//.test(from[k] ?? '')).map(k => external(from[k], 'Where the ' + (k === 'email' ? 'email' : k === 'phone' ? 'phone number' : (SOCIAL.find(s => s[0] === k)?.[1] ?? 'LinkedIn') + ' profile') + ' was found'));
+    actions.append(...[links.childElementCount ? links : '', found.childElementCount ? group('', text('small', 'Found in public lists and searches. Not confirmed.', 'record-hint'), found) : '',
+      notes.length ? group('person-found-at', ...notes) : '',
+      !links.childElementCount && !found.childElementCount ? text('p', c ? 'No way to reach them is on the record yet. The assistant can look.' : 'Save this person first.', 'record-hint') : '',
+      text('p', 'Kept for MyOrgWallet stewards. Other systems receive the name and people directory ID only.', 'record-hint')].filter(Boolean));
   }
   async function act(words, work) {
     busy = true;
@@ -185,7 +198,8 @@ export async function personPage(root, id, key, view, go, people = place({ view:
     sync();
     say(done || '', failed);
   }
-  void structureOf(id).then(s => { listed = s?.people.find(p => p.key === key) ?? null; if (listed && shell.isConnected) { if (!contact && !person?.contact && !dirty()) fill(); sync(); drawAbout(); void loadPhoto(); } }).catch(() => {});
+  void structureOf(id).then(s => { listed = s?.people.find(p => p.key === key) ?? null; if (listed && shell.isConnected) { if (!contact && !person?.contact && !dirty()) fill(); sync(); drawAbout(); void loadPhoto();
+    if (listed.id) void askDirectory({ action: 'people', id: listed.id }).then(r => { held = r?.people?.[0] ?? null; if (shell.isConnected) drawActions(); }).catch(() => {}); } }).catch(() => {});
   function drawAbout() {
     const p = person, name = shown().name || '';
     const section = (heading, ...rows) => rows.length ? el('section', { className: 'person-section', ariaLabel: heading }, text('h2', heading), ...rows) : '';
