@@ -1,0 +1,42 @@
+# SOS Lookup MCP: Secretary of State business registrations synced from state open data (Colorado today) into D1 by a
+# cron, and served as read-only MCP tools at https://sos-lookup-mcp.faithnet.ai/mcp. Requests cannot start a sync.
+name = "sos-lookup-mcp-faithnet"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+
+# D1 holds 10 GB a database, so the directory is in two (src/shards.ts). This one has every list but the business registers.
+[[d1_databases]]
+binding = "LISTS"
+database_name = "sos-lists"
+database_id = "4c9fa336-35f2-4461-9d4f-374ed159f6e6"
+
+# Business registrations, for every state without a database of its own.
+[[d1_databases]]
+binding = "DB"
+# The database keeps the name it was created with; D1 databases cannot be renamed.
+database_name = "sos-mcp"
+database_id = "0088f130-0fcd-400e-8bce-5e5c8cbb0d2a"
+
+# Once a day at 09:00 UTC (2-3 AM in Colorado): the Secretary of State, IRS and GLEIF lists. During the
+# Secretary of State backfill each run writes up to 100,000 rows; afterwards it pulls only that day's changes.
+# At 10:00 UTC: the Alaska and Iowa register files, each once a week. Florida's quarterly file is loaded with
+# `npm run load -- florida`.
+[triggers]
+crons = ["0 9 * * *", "0 10 * * *"]
+
+[limits]
+cpu_ms = 300000
+
+[observability]
+enabled = true
+
+[[routes]]
+pattern = "sos-lookup-mcp.faithnet.ai"
+custom_domain = true
+
+# faithnet.ai has a wildcard route (*.faithnet.ai/* -> demo-a2a-faithnet); this more specific route takes precedence.
+[[routes]]
+pattern = "sos-lookup-mcp.faithnet.ai/*"
+zone_name = "faithnet.ai"

@@ -1,5 +1,17 @@
 # 🏢 MyOrgWallet (OrgTrust.eth) Web Application
 
+## Current FaithNet wallet
+
+Connect at [MyOrgWallet](http://localhost:4173/). In chat or **Credentials and attestations**, choose the individual or a stewarded organization under **Credential subject and vault**. Enter a statement and select **Create credential**. A FaithNet Home window asks for one approval to create the credential and save it in the selected vault. If that organization needs a delivery grant, the approval describes the access it will authorize. The workspace signs the credential as `myorgwallet-app.org` with its authorized issuing key, and Home verifies the saved credential in the chosen vault.
+
+Choose **Connect LinkedIn and create my personal badge** in chat or under **Social Account** in Credentials and attestations. Sign in with LinkedIn. FaithNet Home verifies the account, requests a Social Account credential from the MyOrgWallet workspace, and saves it in your personal vault. MyOrgWallet shows the saved badge when you return.
+
+After saving, select **Publish public attestation**. The workspace forwards the intent to the holder’s A2A agent. Approval at Home lets the holder’s smart account publish the credential hash and type to the Agentic Primitives attestation registry on FaithNet (chain 34348). The holder is the public attestor and subject. The statement stays in its vault. Use **Sync my personal vault** or **Sync organization vault** to load existing credential references. [Wallet records](http://localhost:4173/records)
+
+The project history below describes the earlier IPFS and EAS implementation. Existing historical records require their original readers.
+
+
+
 <div align="center">
 
 ![React](https://img.shields.io/badge/React-20232A?style=for-the-badge&logo=react&logoColor=61DAFB)
@@ -68,7 +80,7 @@ MyOrgWallet empowers organizations to establish OrgTrust as a first-class identi
 
 The heart of MyOrgWallet is the ability to create and prove an Organization Identity that is both user-friendly and cryptographically secure:
 
-Web3Auth Onboarding – Social login to bootstrap an EOA and linked smart account (no ETH required).
+FaithNet onboarding connects the personal Smart Agent and a linked organization Smart Agent through Agentic Primitives Connect.
 
 Smart Account Identity – Every organization has an Account Abstraction (AA) smart wallet as its root identity.
 
@@ -374,37 +386,26 @@ if (lastUserResponse.toLowerCase().includes("add account")) {
 
 ## Setup
 
-### 1. Create Environment Variable File (If Absent)
+### Run MyOrgWallet with FaithNet
 
-```sh
-cd MyOrgWallet
+MyOrgWallet is a relying app on FaithNet (EVM chain 34348). **Connect with FaithNet** and **Get Started → Onboard with FaithNet** sign you in with your personal smart account at FaithNet Home. MyOrgWallet reads your linked organization identities from Home and initially selects the first organization you steward in Home’s order. If you belong to a single organization, it selects that one. If you have multiple memberships and steward none, choose which to use. You can switch organizations in the wallet or connect one at Home. Your personal smart account stays connected throughout.
 
-touch .env
+Use Node 20 or newer and run `npm ci`. Configure the local origins and RPC gateway in the ignored `.env` file.
+
+```dotenv
+HOST=127.0.0.1
+PORT=4001
+VITE_APP_URL=http://localhost:4173
+VITE_API_URL=http://localhost:4001
+FAITHNET_RPC_URL=https://rpc.faithnet.io/
+# Set FAITHNET_RPC_TOKEN or FAITHNET_RPC_TOKEN_FILE for the server-side RPC relay.
 ```
 
-### 2. Install Dependencies
+In one terminal run `npm start`. In another run `npm run build && npm run preview -- --host 127.0.0.1 --port 4173 --strictPort`. Open [MyOrgWallet](http://localhost:4173/). For hot reload on the registered origin, use `npm run dev -- --host 127.0.0.1 --port 4173 --strictPort`.
 
-When installing dependencies, make sure the node version is up-to-date. Check the current node version with `node -v`. Update note with `nvm install node`.
+The FaithNet Home client ID is `myorgwallet`. Its exact local callback is `http://localhost:4173/`. The API discovers the registered delegate, uses PKCE, checks the signed identity and creates an HTTP-only session. The session lasts until token expiry or an API restart. A deployment using multiple API instances needs a shared session and pending-request store. Register the deployed callback at Home before running on a new origin. Serve the API on the same site as the frontend for session cookies.
 
-```sh
-npm install
-```
-
-### 3. Run Client
-
-```sh
-open http://localhost:5173
-
-npm run dev
-```
-
-### 4. Run Server
-
-```sh
-open http://localhost:8080
-
-npm run start
-```
+The browser reads account balances through the API's FaithNet RPC relay. `VITE_FAITHNET_RPC_URL` can select a browser-approved RPC instead. Legacy MetaMask smart-wallet features require FaithNet deployments of the compatible DeleGator environment, bundler, and EAS contracts. Their settings are `VITE_FAITHNET_DELEGATOR_ENVIRONMENT` (toolkit environment JSON), `VITE_FAITHNET_BUNDLER_URL`, `VITE_FAITHNET_PAYMASTER_URL`, `VITE_FAITHNET_EAS_CONTRACT_ADDRESS`, and `VITE_FAITHNET_EAS_URL` (full GraphQL endpoint). The Home account flow uses the estate's own contracts.
 
 ## DID's used by application
 

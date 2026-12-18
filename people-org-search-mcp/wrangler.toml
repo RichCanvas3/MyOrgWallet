@@ -1,0 +1,32 @@
+# People & Organization Search MCP: one tool, `search`. A caller says what it is looking for (a person, an
+# organization, words, a place); this server decides which sources to ask (public records through the SOS Lookup MCP,
+# Brave Search, Google Programmable Search, an official page) and says which it used.
+#
+# Tool calls are answered only over a service binding (the caller addresses https://people-org-search-mcp.internal/mcp).
+# The public hostname answers /health, initialize and tools/list, so the paid search keys cannot be spent from outside.
+#
+# Secrets (each source is skipped, and reported "not configured", without its secret):
+#   wrangler secret put BRAVE_SEARCH_KEY          Brave Search API key
+#   wrangler secret put GOOGLE_SEARCH_KEY         Google Programmable Search API key
+#   wrangler secret put GOOGLE_SEARCH_ENGINE      Google Programmable Search engine ID (cx)
+name = "people-org-search-mcp-faithnet"
+main = "src/index.ts"
+compatibility_date = "2026-06-01"
+workers_dev = false
+preview_urls = false
+
+[[services]]
+binding = "SOS_LOOKUP"
+service = "sos-lookup-mcp-faithnet"
+
+[observability]
+enabled = true
+
+[[routes]]
+pattern = "people-org-search-mcp.faithnet.ai"
+custom_domain = true
+
+# faithnet.ai has a wildcard route (*.faithnet.ai/* -> demo-a2a-faithnet); this more specific route takes precedence.
+[[routes]]
+pattern = "people-org-search-mcp.faithnet.ai/*"
+zone_name = "faithnet.ai"

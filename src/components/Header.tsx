@@ -1,5 +1,7 @@
+import { useFaithnetSession } from "../context/faithnetSession";
 import React, {useContext, useEffect, useRef, useState} from 'react';
 import { AppBar, Toolbar, IconButton, Menu, MenuItem, Typography, Box, Button } from "@mui/material";
+import KeyboardArrowDown from "@mui/icons-material/KeyboardArrowDown";
 import MenuIcon from "@mui/icons-material/Menu";
 import UserSettingsModal from './UserSettingsModal';
 import SettingsIcon from "@mui/icons-material/Settings";
@@ -28,6 +30,9 @@ const Header: React.FC<HeaderProps> = ({className}) => {
 
 
   const navigate = useNavigate();
+  const { account, busy, logout } = useFaithnetSession();
+  const [userMenu, setUserMenu] = useState<HTMLElement | null>(null);
+  const closeUserMenu = () => setUserMenu(null);
 
   const handleMenuOpen = (event: React.MouseEvent<HTMLElement>) => {
     setAnchorEl(event.currentTarget);
@@ -54,8 +59,8 @@ const Header: React.FC<HeaderProps> = ({className}) => {
   };
 
   const handleWallet = () => {
-    console.info("************* navigating to chat 5")
-    //navigate('/chat/')
+    handleMenuClose();
+    navigate(account ? '/wallet' : signatory ? '/chat/' : '/');
   };
 
   const handleOrganizations = () => {
@@ -156,7 +161,6 @@ const Header: React.FC<HeaderProps> = ({className}) => {
       </Link>
     </div>
     <div className="actions-container">
-
     {signatory && (
       <>
       <div className="profile-box">
@@ -186,6 +190,7 @@ const Header: React.FC<HeaderProps> = ({className}) => {
 
 
       <IconButton
+        aria-label="Navigation"
         edge="end"
         onClick={handleMenuOpen}
         className="icon-button"
@@ -213,6 +218,23 @@ const Header: React.FC<HeaderProps> = ({className}) => {
           </MenuItem>
         )}
       </Menu>
+      {account && <>
+        <Button id="connected-user" color="inherit" endIcon={<KeyboardArrowDown />}
+          aria-haspopup="menu" aria-controls={userMenu ? 'connected-user-menu' : undefined}
+          aria-expanded={Boolean(userMenu)} onClick={(event) => setUserMenu(event.currentTarget)}
+          sx={{ textTransform: 'none' }}>
+          {account.name || account.address.slice(0, 8) + '…'}
+        </Button>
+        <Menu id="connected-user-menu" anchorEl={userMenu} open={Boolean(userMenu)} onClose={closeUserMenu}
+          anchorOrigin={{ vertical: 'bottom', horizontal: 'right' }}
+          transformOrigin={{ vertical: 'top', horizontal: 'right' }}
+          MenuListProps={{ 'aria-labelledby': 'connected-user' }}>
+          {account.organization && <MenuItem onClick={() => { closeUserMenu(); navigate('/chat/'); }}>Chat</MenuItem>}
+          <MenuItem onClick={() => { closeUserMenu(); navigate('/wallet'); }}>Connected accounts</MenuItem>
+          <MenuItem onClick={() => { closeUserMenu(); navigate('/workspace'); }}>Workspace setup</MenuItem>
+          <MenuItem disabled={busy} onClick={() => { closeUserMenu(); void logout(); }}>Sign out</MenuItem>
+        </Menu>
+      </>}
       {ConfirmDialog}
     </div>
   </Toolbar>

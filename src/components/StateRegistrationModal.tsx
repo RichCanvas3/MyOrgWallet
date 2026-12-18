@@ -104,11 +104,11 @@ const StateRegistrationModal: React.FC<StateRegistrationModalProps> = ({isVisibl
     setIsVerifying(true);
 
     try {
-      console.info("Verifying company with LangChain...");
+      console.info("Verifying organization with LangChain...");
 
       // Validate website URL if provided
       if (websiteUrl && !isValidUrl(websiteUrl)) {
-        throw new Error("Please enter a valid website URL (e.g., https://www.yourcompany.com)");
+        throw new Error("Please enter a valid website URL (e.g., https://www.yourorganization.org)");
       }
 
       // Send to LangChain for verification
@@ -230,7 +230,7 @@ const StateRegistrationModal: React.FC<StateRegistrationModalProps> = ({isVisibl
               args: "",
               role: Role.Developer,
               messageType: MessageType.Normal,
-              content: `Failed to verify ${name} with our State Registration Services. Please check the state/company name and try again.`,
+              content: `Failed to verify ${name} with our State Registration Services. Please check the state and organization name and try again.`,
             };
 
             const msgs: ChatMessage[] = [...currentMsgs.slice(0, -1), newMsg];
@@ -353,7 +353,7 @@ const StateRegistrationModal: React.FC<StateRegistrationModalProps> = ({isVisibl
 
                   <Box sx={{ mb: 3, p: 2, border: "1px solid #ddd", borderRadius: 2 }}>
                     <Typography variant="subtitle1" fontWeight="medium" mb={1}>
-                      Company Website URL
+                      Organization website URL
                     </Typography>
 
                     <TextField
@@ -363,8 +363,8 @@ const StateRegistrationModal: React.FC<StateRegistrationModalProps> = ({isVisibl
                       value={websiteUrl}
                       onChange={(e) => setWebsiteUrl(e.target.value)}
                       disabled={isVerifying}
-                      placeholder="https://www.yourcompany.com"
-                      helperText="Enter your company's official website URL for additional verification"
+                      placeholder="https://www.yourorganization.org"
+                      helperText="Enter your organization's official website URL for additional verification"
                     />
                   </Box>
                   <Button

@@ -1,3 +1,4 @@
+import { faithnet } from "../config/faithnet";
 import { WalletClient } from "viem";
 
 import {
@@ -50,7 +51,7 @@ class DelegationService {
 
     static async saveDelegationToStorage(type: string,owner: string, delegator: string, delegate: string, delegation: DelegationStruct) {
         
-        const id = type + "-" + owner + "-" + delegator + "-" + delegate
+        const id = faithnet.id + "-" + type + "-" + owner + "-" + delegator + "-" + delegate
         const delegationJSON = JSON.stringify(delegation);
 
         localStorage.setItem(id, delegationJSON)
@@ -75,7 +76,7 @@ class DelegationService {
     
         let del : DelegationStruct | undefined
 
-        const id = type + "-" + owner + "-" + delegator + "-" + delegate
+        const id = faithnet.id + "-" + type + "-" + owner + "-" + delegator + "-" + delegate
         //console.info("get del: ", id)
 
         const store = localStorage.getItem(id)

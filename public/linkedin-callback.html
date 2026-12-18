@@ -1,13 +1,16 @@
-<!DOCTYPE html>
-  <html>
-  <body>
-    <script>
-      const urlParams = new URLSearchParams(window.location.search);
-      const code = urlParams.get('code');
-      if (code) {
-        window.opener.postMessage({ code }, window.location.origin);
-        window.close();
-      }
-    </script>
-  </body>
-  </html>
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Returning from LinkedIn</title></head>
+<body><p id="status">Returning from LinkedIn…</p><script>
+  const params = new URLSearchParams(location.search);
+  const state = params.get('state') || '';
+  if (/^mowhome-[\w-]{43}$/.test(state)) {
+    const url = new URL('https://www.faithnet.me/oidc/linkedin/callback');
+    for (const key of ['state','code','error']) if (params.has(key)) url.searchParams.set(key, params.get(key));
+    location.replace(url.href);
+  } else if (window.opener && params.get('code')) {
+    window.opener.postMessage({type: 'linkedin_auth', code: params.get('code')}, location.origin);
+    window.close();
+  } else {
+    document.getElementById('status').textContent = 'Reopen LinkedIn from MyOrgWallet.';
+  }
+</script></body></html>

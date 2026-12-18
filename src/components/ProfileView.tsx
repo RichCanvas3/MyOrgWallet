@@ -42,7 +42,7 @@ const CompanyUserPanel: React.FC = () => {
   return (
 
     <div className="panel">
-      <h2>Company</h2>
+      <h2>Organization</h2>
       <div className="panel-content">
         <div className="field">
             <span>{profile?.companyName ?? "Not provided"}</span>

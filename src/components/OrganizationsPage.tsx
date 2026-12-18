@@ -1,3 +1,4 @@
+import { EAS_URL } from "../config";
 import * as React from 'react';
 import {useContext, useEffect, useRef, useState} from 'react';
 import {
@@ -276,6 +277,7 @@ interface OrganizationsPageProps {
           >
             <div className="flex flex-col gap-1 pb-1 text-sm">
               <div className="relative overflow-x-hidden" style={{ height: "auto", opacity: 1 }}>
+                {!EAS_URL && <p>The FaithNet attestation indexer has not been configured for this directory.</p>}
                 <ol>
                   {organizations.map((organization, index) => (
                     <OrganizationListItemMemo
