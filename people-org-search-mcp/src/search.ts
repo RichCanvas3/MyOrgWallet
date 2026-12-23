@@ -7,6 +7,8 @@
 //   official pages   a page the caller names is read once. A caller may ask for up to three redirects to public addresses to be followed
 export type Fetcher = { fetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> };
 export interface Deps {
+  /** Reads the words of a PDF. Tests give their own. */
+  pdfText?: (file: Uint8Array) => Promise<string>;
   /** The SOS Lookup MCP, over a service binding. */
   lookup?: Fetcher;
   braveKey?: string;
@@ -117,12 +119,40 @@ async function web(deps: Deps, q: string, max: number): Promise<{ note: SourceNo
 
 type PageOutcome = "ok" | "not_found_in_source" | "rate_limited" | "access_required" | "source_unavailable" | "parse_failed";
 /** One official page, as its site serves it. https only, a public host name at every step, bounded size. `url` is where it was read. */
-async function page(deps: Deps, asked: string, limit: number, whole: boolean, follow: boolean): Promise<{ url: string; outcome: PageOutcome; body: string; truncated?: boolean }> {
+const PDF_BYTES = 12 * 1024 * 1024, PDF_PAGES = 60;
+/** A whole file up to a size, or null when it is larger. */
+async function bytesOf(stream: ReadableStream<Uint8Array>, most: number): Promise<Uint8Array | null> {
+  const reader = stream.getReader(), parts: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if ((size += value.byteLength) > most) { await reader.cancel(); return null; }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) { out.set(p, at); at += p.byteLength; }
+  return out;
+}
+/** The words of a PDF's first pages, each page headed by its number so a quote can be found again. A scanned PDF has none. */
+export async function pdfText(file: Uint8Array): Promise<string> {
+  if (new TextDecoder("latin1").decode(file.subarray(0, 5)) !== "%PDF-") return "";
+  const { getDocumentProxy } = await import("unpdf"), doc = await getDocumentProxy(file), out: string[] = [];
+  for (let n = 1; n <= Math.min(doc.numPages, PDF_PAGES); n++) {
+    const content = await (await doc.getPage(n)).getTextContent();
+    const line = (content.items as { str?: string; hasEOL?: boolean }[]).map((i) => (i.str ?? "") + (i.hasEOL ? "\n" : "")).join(" ").replace(/[ \t]+/g, " ").trim();
+    if (line) out.push("[Page " + n + "] " + line);
+  }
+  return out.join("\n\n");
+}
+
+async function page(deps: Deps, asked: string, limit: number, whole: boolean, follow: boolean): Promise<{ url: string; outcome: PageOutcome; body: string; truncated?: boolean; kind?: "pdf" }> {
   let url = asked;
   const failed = (outcome: PageOutcome) => ({ url, outcome, body: "" });
   try {
     const signal = AbortSignal.timeout(8000);
-    const open = () => (deps.fetch ?? fetch)(url, { headers: follow ? { accept: "text/html,application/xhtml+xml,application/xml;q=0.8", "user-agent": "Mozilla/5.0 (compatible; OrganizationResearch/1.0)" } : { accept: "text/html" }, redirect: "manual", signal });
+    const open = () => (deps.fetch ?? fetch)(url, { headers: follow ? { accept: "text/html,application/xhtml+xml,application/xml;q=0.8,application/pdf;q=0.7", "user-agent": "Mozilla/5.0 (compatible; OrganizationResearch/1.0)" } : { accept: "text/html" }, redirect: "manual", signal });
     let res = await open();
     // Only a caller that asks is followed: one that trusts a page by its address must get that address or nothing.
     // Sites move example.org to www.example.org. Each address is held to the same rules as the one the caller named.
@@ -139,6 +169,14 @@ async function page(deps: Deps, asked: string, limit: number, whole: boolean, fo
       if (res.status === 429) return failed("rate_limited");
       if (res.status === 401 || res.status === 403) return failed("access_required");
       return failed(res.status >= 500 ? "source_unavailable" : "parse_failed");
+    }
+    // A report or a letter is often a PDF. Its words are read out and returned as plain text, so the caller reads it like a page.
+    if (follow && (/application\/pdf/i.test(res.headers.get("content-type") ?? "") || /\.pdf(?:$|[?#])/i.test(url))) {
+      const file = await bytesOf(res.body, PDF_BYTES);
+      if (!file) return failed("parse_failed");
+      const words = await (deps.pdfText ?? pdfText)(file).catch(() => "");
+      if (!words.trim()) return failed("parse_failed");
+      return { url, outcome: "ok", body: words.slice(0, limit), kind: "pdf", ...(words.length > limit && { truncated: true }) };
     }
     const reader = res.body.getReader(), decoder = new TextDecoder();
     let body = "", size = 0;

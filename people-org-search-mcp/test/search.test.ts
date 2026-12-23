@@ -128,3 +128,13 @@ test("a page that moved is followed to public addresses only, and a long page ca
   const part = await read("https://www.lantern.org/", { maxPageBytes: 1024, partialPages: true });
   assert.deepEqual([part.outcome, part.body.length, part.truncated], ["ok", 1024, true]);
 });
+
+test("a PDF named as a page is read for its words, when the caller reads for words", async () => {
+  const pdf = new TextEncoder().encode("%PDF-1.7 bytes"), served = (type: string) => (async () => new Response(pdf, { headers: { "content-type": type } })) as typeof fetch;
+  const deps: Deps = { fetch: served("application/pdf"), pdfText: async (file) => file.byteLength === pdf.byteLength ? "[Page 1] Signed by SaltExchange and Street Grace." : "" };
+  const read = await search(deps, { pages: ["https://letters.example.org/letter.pdf"], partialPages: true, followRedirects: true, maxPageBytes: 2000 });
+  assert.deepEqual(read.pages, [{ url: "https://letters.example.org/letter.pdf", outcome: "ok", body: "[Page 1] Signed by SaltExchange and Street Grace.", kind: "pdf" }]);
+  // A PDF with no words in it (a scan) is not a page that was read.
+  const scan = await search({ ...deps, pdfText: async () => "" }, { pages: ["https://letters.example.org/scan"], partialPages: true, followRedirects: true });
+  assert.equal(scan.pages[0]!.outcome, "parse_failed");
+});
