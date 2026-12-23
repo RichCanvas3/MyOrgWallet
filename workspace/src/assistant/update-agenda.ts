@@ -539,11 +539,14 @@ export function agenda(lead: LeadRow, { passed = [], extra, now, told, read, mat
     // A role known only from an old return is stated with its year, never as today's.
     const year = best[0] && /(\d{4}) federal return/.exec(best[0].basis)?.[1];
     const holds = !lead1?.role ? ' works there' : year ? ` was ${lead1.role} on their ${year} federal return` : ` is listed as ${lead1.role}`;
+    // A registered agent is never offered as the contact. Saying nobody was found while one is named reads as a miss, so they are named for what they are.
+    const agent = open.map(o => 'contact' in o.change ? o.change.contact : null).find(c => c?.name && /registered agent/i.test(c.role ?? ''));
+    const agentLine = agent ? ` The register names ${agent.name} as its registered agent. That is who receives legal mail, and at a small company it is often the owner. If they are your contact, type their name and role.` : '';
     const text = top.length ? `${lead1!.name}${holds}, and ${means(lead1!)}.`
       : best.length && named.length ? `${lead1!.name}${holds}. Save them as a contact?`
       : best.length ? `I could not confirm who leads it. The office can be reached at ${officeLine}.` + (past ? ` ${past[0]} was ${past[1]} before.` : '') + ' Do you know someone there?'
       : wait ? 'I am looking for who leads this organization. If you already know someone there, tell me now.'
-      : when ? `I looked ${when}${read && Number(read) ? `, reading their filings and ${read} web page${read === '1' ? '' : 's'},` : ''} and found nobody with a published role.${past ? ` ${past[0]} was ${past[1]} before.` : ''} Do you know someone there?` : 'Do you know someone there?';
+      : when ? `I looked ${when}${read && Number(read) ? `, reading their filings and ${read} web page${read === '1' ? '' : 's'},` : ''} and found nobody with a published role.${past ? ` ${past[0]} was ${past[1]} before.` : ''}${agentLine} Do you know someone there?` : `${agentLine} Do you know someone there?`.trim();
     // Skipping the question does not refuse a person found later.
     push(card({ id: best.length ? 'contact' : 'ask:contact', kind: 'contact', topic: 'contact', expects: 'contact', items: best, text, weak: !top.some(o => o.sure), ...(wait && !top.length && { waiting: wait }),
       placeholder: 'Maria Lopez, program director, maria@example.org…', hint: 'Saving a contact is private and gives them no access.' }));

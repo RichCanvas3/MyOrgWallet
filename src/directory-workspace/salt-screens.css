@@ -925,7 +925,9 @@
 .directory-workspace .assist-head span { white-space: nowrap; }
 .directory-workspace .assist-head progress { flex: 1; min-width: 0; height: 7px; accent-color: var(--action); }
 .directory-workspace .lead-workspace .assist-live { padding: 8px 18px; font-size: 13px; color: var(--action); background: #e8ecf4; }
-.directory-workspace .assist-live::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 9px; border-radius: 50%; background: #eb6c2c; animation: assist-pulse 1.2s ease-in-out infinite; }
+.directory-workspace .assist-live::before { content: ''; display: inline-block; width: 12px; height: 12px; margin-right: 9px; vertical-align: -2px; border: 2px solid #cfd6e2; border-top-color: #eb6c2c; border-radius: 50%; animation: assist-turn 1s linear infinite; }
+.directory-workspace .lead-workspace .assist-live.idle { color: #1f5238; background: #e2f1e8; }
+.directory-workspace .assist-live.idle::before { content: '✓'; width: auto; height: auto; border: 0; border-radius: 0; font-weight: 700; vertical-align: 0; animation: none; }
 @keyframes assist-pulse { 50% { opacity: .25; } }
 .directory-workspace .assist-steps { display: flex; gap: 6px; margin: 0; padding: 8px 18px; list-style: none; background: white; border-bottom: 1px solid var(--rule); font-size: 13px; }
 .directory-workspace .assist-steps[hidden] { display: none; }
@@ -974,6 +976,9 @@
 .directory-workspace .assist-basis .check { color: #7a4a0c; background: #fbeed9; }
 .directory-workspace .assist-source { color: var(--action); overflow-wrap: anywhere; }
 .directory-workspace .assist-card > * { min-width: 0; }
+.directory-workspace .assist-answer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; margin: 0; max-width: none; }
+.directory-workspace .assist-answer input { margin: 0; min-height: 40px; }
+.directory-workspace .lead-workspace .assist-await { font-size: 13px; color: var(--quiet); }
 .directory-workspace .assist-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .directory-workspace .lead-workspace .assist-notice { padding: 8px 10px; font-size: 13px; background: #fbeed9; border-radius: 6px; }
 .directory-workspace .assist-more { padding-top: 10px; border-top: 1px solid #eceef1; font-size: 13px; }

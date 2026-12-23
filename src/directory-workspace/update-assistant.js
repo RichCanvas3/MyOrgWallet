@@ -309,6 +309,7 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
   /** Checks what a funder would ask about, beside everything else. It holds nothing up, and colours the Alerts tab when it is done. */
   async function check() {
     checking = true; checks++;
+    head();
     try {
       const { data } = await step({ do: 'checks' });
       if (data.busy) setTimeout(() => { if (node.isConnected) refresh(); }, 15000);
@@ -316,7 +317,7 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
       if (!node.isConnected) return;
       if (waiting) stale = true; else apply(data);
     } catch (error) { say('problem', 'The checks stopped: ' + error.message); if (node.isConnected) draw(); }
-    finally { checking = false; }
+    finally { checking = false; head(); }
   }
   function ahead() {
     if (task || !node.isConnected) return;
@@ -369,8 +370,12 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
     told.replaceChildren(...(notice ? [text('span', (notice.ok ? '✓ ' : '') + notice.words), notice.keys && onShow ? button('Show it', () => onShow(notice.keys), 'textbtn') : '', serial() && notice.entry?.undo ? button('Undo', () => undo(notice.entry), 'textbtn') : ''].filter(Boolean) : []));
     // What the steward asked for has a card of its own. This line is for work done ahead of them.
     const ahead = matching ? 'Looking in the state registers and the IRS list' : searching && task?.purpose !== searching.purpose ? (task ? '' : 'Working ahead: ') + searching.label : '';
-    live.hidden = !ahead && !waiting;
-    live.textContent = ahead ? ahead + '…' : waiting ? (saving.size ? 'Saving to the profile…' : 'Updating…') : '';
+    // One line always says whether anything is still running: a turning ring while it is, a still tick once it has stopped.
+    const busy = ahead || (waiting ? (saving.size ? 'Saving to the profile' : 'Updating') : task || asking || searching ? 'Working on what you asked' : checking ? 'Checking registers, filings and reports about them' : '');
+    const mine = !busy && current();
+    live.hidden = !busy && !reply;
+    live.className = 'assist-live' + (busy ? '' : ' idle');
+    live.textContent = busy ? busy + '…' : 'Research finished. Nothing is running.' + (mine && mine.kind !== 'done' && mine.kind !== 'closed' ? ' The next step is yours.' : '');
     submit.disabled = asking;
   }
 
@@ -467,6 +472,13 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
   function cardView(card) {
     const title = text('p', card.text, 'assist-say'), actions = group('assist-actions');
     const body = [];
+    // A question with nothing to press is answered where it is asked, so it never reads as still working.
+    const typed = () => {
+      const field = el('input', { type: 'text', maxLength: 2000, placeholder: card.placeholder ?? 'Type your answer…', ariaLabel: card.text });
+      body.push(el('form', { className: 'assist-answer', onsubmit: event => { event.preventDefault(); const words = field.value.trim(); if (!words || asking) return; override = null; answer(words); } },
+        field, el('button', { type: 'submit', textContent: 'Answer' })),
+        text('small', card.waiting ? 'I am still looking for this. Answer now if you already know it, or skip it.' : 'Waiting for your answer. Skip it if you do not know.', 'assist-await'));
+    };
     if (card.kind === 'ready') {
       const rows = card.items.map(item => {
         const tick = el('input', { type: 'checkbox', checked: !item.off, ariaLabel: item.label, onchange: () => { touched = true; sync(); } });
@@ -496,6 +508,7 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
       actions.append(button(card.items[0]?.was ? 'Keep ' + (card.items[0].was.length > 40 ? 'what is there' : card.items[0].was.replace(/^RA000599:/, 'Colorado ')) : 'Skip', () => skip(card)));
     } else if (card.kind === 'contact') {
       body.push(...card.items.map((item, i) => row(item, button(item.label.includes(' ') && !/^Organization/.test(item.label) ? (/@|\d{3}|linkedin/.test(item.value) ? 'Set ' + first(item.label) + ' as contact' : 'Save ' + first(item.label) + '’s name') : 'Save the office line', () => save(card, [item], []), i ? 'outline' : ''))));
+      if (!card.items.length) typed();
       actions.append(...(card.items.length ? [button('Someone else', () => input.focus())] : []), button('Skip', () => skip(card), 'textbtn'));
     } else if (card.kind === 'match') {
       body.push(...(card.matches ?? []).map((m, i) => candidate(card, m, i === 0)));
@@ -515,7 +528,7 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
       actions.append(button('Look them up', () => look('Person', 'Look them up', true), ''), button('No', () => skip(card), 'textbtn'));
     } else if (card.kind === 'done') actions.append(...extras(card), ...(reply.skipped ? [button('Go back to what was skipped', () => refresh({ do: 'revisit' }))] : []));
     else if (card.kind === 'closed') actions.append(button('Bring it back', () => stage('reopen'), 'outline'), el('a', { href: place(), textContent: 'Back to the directory' }));
-    else actions.append(button(card.pass ?? 'Skip', () => skip(card), card.pass ? 'outline' : 'textbtn'));
+    else { if (card.expects && !card.items.length) typed(); actions.append(button(card.pass ?? 'Skip', () => skip(card), card.pass ? 'outline' : 'textbtn')); }
     if (card.notice) body.push(text('p', card.notice, 'assist-notice'));
     if (card.hint && (card.items.length || card.kind === 'match')) body.push(text('small', card.hint));
     return el('article', { className: 'assist-card' + (card.waiting ? ' waiting' : '') + (card.kind === 'alert' ? ' alert' : ''), dataset: { card: card.id } }, title, ...(card.kind === 'ready' && card.items.length > 1 ? [actions, ...body] : [...body, actions.childElementCount ? actions : '']), ...(card.kind === 'closed' ? [] : [evidence(card)]));

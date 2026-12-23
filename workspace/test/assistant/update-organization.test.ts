@@ -347,6 +347,12 @@ describe('the agenda for records with limits', () => {
     expect(contact.items).toEqual([]);
     expect(contact.more.people[0]!.note).toMatch(/legal mail/);
     expect(ahead[0]!.purpose).toBe('Governance');
+    // Once the leaders have been looked for, the agent is named for what they are, so the card does not read as if nobody was found at all.
+    const looked = structuredClone(only);
+    looked.research!.push({ ...structuredClone(looked.research![0]!), purpose: 'Governance' });
+    const asked = agenda(looked, { now }).cards.find(c => c.id === 'ask:contact')!;
+    expect(asked.items).toEqual([]);
+    expect(asked.text).toMatch(/found nobody with a published role\. The register names Al Agent as its registered agent/);
   });
   it('offers someone the directory already holds, with how to reach them, instead of looking for who leads it', () => {
     const only = structuredClone(base);

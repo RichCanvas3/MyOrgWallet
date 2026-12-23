@@ -175,9 +175,17 @@ export const BRIEF_SCHEMA = object({
   searches: { type: 'array', items: string },
   open: { type: 'array', items: string, description: 'Ids from links, the pages worth reading next.' },
 });
-/** The same without the money, fit and ideas. Used when the model's API does not accept the full form, so reading never stops for it. */
-const { support: _support, fits: _fits, ideas: _ideas, ...core } = BRIEF_SCHEMA.properties;
-const CORE_SCHEMA = object(core);
+/**
+ * The form is asked for in two parts, at the same time. The API compiles a form into a grammar and refuses one that is too
+ * large ("The compiled grammar is too large"): the whole form is, and so was the form without money, fit and ideas, so every
+ * reading failed. Each part here has under thirty fields, which the API takes. Keep a part under that when adding to it.
+ */
+const WORK = ['programs', 'support', 'fits', 'ideas', 'partners', 'overview'] as const;
+const part = (keep: (k: string) => boolean) => object(Object.fromEntries(Object.entries(BRIEF_SCHEMA.properties).filter(([k]) => keep(k))));
+/** Who it is, who is there, how to reach them, and what to read next. Reading cannot go on without this part. */
+export const WHO_SCHEMA = part(k => !(WORK as readonly string[]).includes(k));
+/** What it does, the money around it and where it fits. A reading still counts when this part fails. */
+export const WORK_SCHEMA = part(k => (WORK as readonly string[]).includes(k));
 /** How to drill. These join the research plan's own rules. */
 export const DRILL = [
   'The reader will not open any page. Find the answer itself and state it. Never suggest that they look somewhere.',
@@ -386,7 +394,6 @@ export async function organizationBrief(input: BriefInput, tools: BriefTools, mo
   /** What was asked for and is still not found. */
   const gaps = () => input.question ? answer?.answer.length ? [] : ['the answer to the question']
     : input.missing.filter(f => !answer || !(f === 'topics' ? answer.topics.length : f === 'people' ? answer.people.length : f === 'contact' ? reachable() : answer.fields.some(x => x.field === f)));
-  let form: Record<string, unknown> = BRIEF_SCHEMA;
   const read = async () => {
     // Each turn reads only what is new. What was already kept is listed, so nothing is read twice.
     const batch = evidence.slice(from), known = new Set(evidence.map(e => host(e.url) + new URL(e.url).pathname.replace(/\/$/, '')));
@@ -400,12 +407,12 @@ export async function organizationBrief(input: BriefInput, tools: BriefTools, mo
         vocabulary: input.grounds.topics.map(({ id, label, meaning }) => ({ id, label, meaning })), priorities: PRIORITIES.map(({ name, meaning }) => ({ name, meaning })),
         links: links.filter(l => !known.has(host(l.url) + new URL(l.url).pathname.replace(/\/$/, ''))).slice(0, 60).map(l => ({ id: l.id, text: l.text, path: new URL(l.url).pathname })),
         evidence: batch.map(({ id, kind, title, url, text }) => ({ id, kind, title, url, text })) } });
-    const { value, tokensIn, tokensOut } = await ask(form).catch(e => {
-      if (!(e instanceof ReadingError && e.refused) || form === CORE_SCHEMA) throw e;
-      console.warn('[brief] the full form was refused; reading without grants, fit and ideas');
-      form = CORE_SCHEMA;
-      return ask(form);
-    });
+    const [about, work] = await Promise.all([ask(WHO_SCHEMA), ask(WORK_SCHEMA).catch(e => {
+      console.warn('[brief] what it does was not read: ' + (e instanceof ReadingError ? e.message : 'it failed'));
+      trace.note ??= 'what it does was not read: ' + (e instanceof ReadingError ? e.message : 'it failed');
+      return { value: {}, tokensIn: 0, tokensOut: 0 };
+    })]);
+    const value = { ...(work.value as object), ...(about.value as object) }, tokensIn = about.tokensIn + work.tokensIn, tokensOut = about.tokensOut + work.tokensOut;
     trace.turns++; trace.tokensIn += tokensIn; trace.tokensOut += tokensOut;
     from = evidence.length;
     const next = checkAnswer(value, { ...input, website }, batch);

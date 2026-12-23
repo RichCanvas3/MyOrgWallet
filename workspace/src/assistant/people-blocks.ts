@@ -39,7 +39,7 @@ export function readPeoplePage(): PageRead {
   const TITLES = /^(?:(?:the )?(?:rev(?:erend)?|fr|father|dr|mr|mrs|ms|prof|pastor|deacon|elder|bishop|rabbi|sister|brother|hon(?:orable)?|judge|chief|sgt|lt|capt|col|gen)\b\.? )+/i;
   const AFTER = /,? (?:ph\.?d|m\.?d|ed\.?d|j\.?d|esq|m\.?b\.?a|m\.?s\.?w|l\.?c\.?s\.?w|m\.?a|m\.?s|b\.?a|r\.?n|c\.?p\.?a|m\.?div|d\.?min|jr|sr|ii|iii|iv|lpc|lmft|mph|mpa|cfre)\b\.?/gi;
   const NOT = /\b(?:our|the|about|contact|us|team|staff|board|meet|home|welcome|news|events?|donate|give|volunteer|program|services?|mission|vision|values|history|privacy|policy|learn|read|more|view|sign|log|join|get|involved|help|support|partners?|sponsors?|office|address|phone|email|street|avenue|road|suite|department|school|church|ministr\w+|center|foundation|inc|llc|association|council|committee|university|college|hospital|group|company|director|manager|president|officer|chair\w*|trustee|treasurer|secretary|coordinator|executive|senior|pastor|members?|leadership|advisory|emeritus|january|february|march|april|june|july|august|september|october|november|december|monday|tuesday|wednesday|thursday|friday|saturday|sunday|united|states|new york|all rights|follow|share|menu|search|close|back|next|previous|photo|image|annual|report|impact|story|stories|human|trafficking|women|men|children|youth|family|families|community|safe|house|project|network|professional|driver|specialist|assistant|associate|analyst|advisor|adviser|administrator|administrative|accountant|bookkeeper|counselor|therapist|clinician|supervisor|intern|engineer|developer|designer|consultant|advocate|liaison|teacher|instructor|educator|principal|attorney|lawyer|nurse|technician|receptionist|founder|co-founder|owner|partner|deputy|vice|chief|lead|operations|affairs|external|internal|finance|development|marketing|communications?|outreach|engagement|strategic|data|systems?|training|resources|industries|agencies|initiatives|campus|location|weekend|select|choose|video|player|download|reject|accept|cookies?|international|national|global)\b/i;
-  const WORD = /^(?:\p{Lu}[\p{L}'’-]*\.?|(?:de|del|der|den|di|da|dos|du|la|le|van|von|bin|al|st)\.?|["“'‘(]\p{Lu}[\p{L}'’-]*["”'’)])$/u;
+  const WORD = /^(?:\p{Lu}[\p{L}'’-]*\.?|(?:\p{Lu}\.){2,3}|(?:de|del|der|den|di|da|dos|du|la|le|van|von|bin|al|st)\.?|["“'‘(]\p{Lu}[\p{L}'’-]*["”'’)])$/u;
   const named = (s: string) => {
     const t = clean(s.replace(TITLES, '').replace(AFTER, '')).replace(/[,;:]$/, ''), parts = t.split(' ');
     if (t.length < 4 || t.length > 60 || NOT.test(t)) return false;
@@ -58,6 +58,26 @@ export function readPeoplePage(): PageRead {
     return [{ el, mark, url: raw, size: box.width * box.height }];
   });
 
+  // A site builder may lay each photo and each name out as separate pieces of one grid, so no box holds both. Then the photo
+  // standing just above a name, or just left of it, is theirs: each photo goes to the name nearest it, and to no other.
+  const spot = (el: Element) => { const r = el.getBoundingClientRect(); return { left: r.left + scrollX, right: r.right + scrollX, top: r.top + scrollY, bottom: r.bottom + scrollY }; };
+  const places = people.map(p => spot(p.item.el));
+  const beside = new Map<number, (typeof pictures)[number]>(), far = new Map<number, number>();
+  for (const p of pictures) {
+    if (people.some(q => p.el.contains(q.item.el))) continue;
+    const at = spot(p.el);
+    let best = -1, least = Infinity;
+    for (const [n, name] of places.entries()) {
+      if (name.right <= name.left) continue;
+      const middle = (name.left + name.right) / 2, level = (name.top + name.bottom) / 2;
+      const above = middle > at.left && middle < at.right && name.top >= at.bottom - 8 ? name.top - at.bottom : Infinity;
+      const left = level > at.top && level < at.bottom && name.left >= at.right - 8 ? name.left - at.right : Infinity;
+      const gap = Math.min(above < 160 ? above : Infinity, left < 120 ? left : Infinity);
+      if (gap < least) { least = gap; best = n; }
+    }
+    if (best >= 0 && least < (far.get(best) ?? Infinity)) { far.set(best, least); beside.set(best, p); }
+  }
+
   const blocks = people.flatMap(({ i, name, item }, n): Block[] => {
     const next = people[n + 1], last = people[n - 1], other = (el: Element) => people.some(p => p.name !== name && el.contains(p.item.el));
     let box = item.el;
@@ -73,7 +93,7 @@ export function readPeoplePage(): PageRead {
     const held = pictures.filter(p => box.contains(p.el)).sort((a, b) => b.size - a.size);
     // Beside a bare name, the picture just before it is theirs when no other name stands between.
     const before = held.length || box !== item.el ? undefined : pictures.filter(p => p.el.compareDocumentPosition(item.el) & 4 && (!last || last.item.el.compareDocumentPosition(p.el) & 4)).at(-1);
-    const photo = held[0] ?? before, href = (q: string) => links.querySelector<HTMLAnchorElement>(q)?.href ?? '';
+    const photo = held[0] ?? before ?? beside.get(n), href = (q: string) => links.querySelector<HTMLAnchorElement>(q)?.href ?? '';
     const mail = href('a[href^="mailto:"]').replace(/^mailto:/i, '').split('?')[0]!, written = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/.exec(near.slice(0, 6).join(' '))?.[0] ?? '';
     let email = mail || written; try { email = decodeURIComponent(email); } catch { /* as written */ }
     return [{ name, lines: [...rest, ...near].map(l => l.slice(0, 160)).slice(0, 6), section: above.slice(0, 100), email: email.trim().toLowerCase(),

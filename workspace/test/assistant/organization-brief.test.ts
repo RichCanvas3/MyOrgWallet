@@ -65,8 +65,11 @@ it('reads the visible words of a page, and leaves out what addresses a model', (
   expect(ownLinks('<a href="/about">a</a><a href="/our-team/">t</a><a href="https://evil.example/about">x</a><a href="/donate">d</a>', 'https://n.org/')).toEqual(['https://n.org/our-team/', 'https://n.org/about']);
 });
 
-const scripted = (answers: (object | Error)[], asked: ReadRequest[] = []): ReadingModel => ({ name: 'test', read: async r => {
-  asked.push(r); const a = answers.shift()!; if (a instanceof Error) throw a; return { value: { ...nothing, ...a }, tokensIn: 10, tokensOut: 5 }; } });
+// One scripted answer is one turn. A turn asks for two parts at once: the part about who it is takes the next answer, and the part about its work reads the same one.
+const scripted = (answers: (object | Error)[], asked: ReadRequest[] = []): ReadingModel => { let turn: object | Error = {}; return { name: 'test', read: async r => {
+  const first = 'identity' in (r.schema.properties as object);
+  if (first) { asked.push(r); turn = answers.shift()!; }
+  const a = turn; if (a instanceof Error) throw a; return { value: { ...nothing, ...a }, tokensIn: first ? 10 : 0, tokensOut: first ? 5 : 0 }; } }; };
 const site = async (url: string) => url === 'https://northlightstudio.org/' ? { outcome: 'ok', body: '<title>Northlight Studio</title><p>Northlight Studio builds programs with families.</p>' } : { outcome: 'source_unavailable', body: '' };
 
 describe('the loop', () => {

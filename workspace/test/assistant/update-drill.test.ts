@@ -98,7 +98,8 @@ describe('who it is, in any state', () => {
 });
 
 const nothing = { identity: [], fields: [], topics: [], people: [], programs: [], partners: [], overview: [], contacts: [], notices: [], answer: [], questions: [], searches: [], open: [] };
-const scripted = (answers: object[], asked: ReadRequest[] = []): ReadingModel => ({ name: 'test', read: async r => { asked.push(r); return { value: { ...nothing, ...answers.shift() }, tokensIn: 1, tokensOut: 1 }; } });
+// One scripted answer is one turn: the two parts of the form are asked at once and read the same answer.
+const scripted = (answers: object[], asked: ReadRequest[] = []): ReadingModel => { let turn: object | undefined = {}; return { name: 'test', read: async r => { const first = 'identity' in (r.schema.properties as object); if (first) { asked.push(r); turn = answers.shift(); } return { value: { ...nothing, ...turn }, tokensIn: first ? 1 : 0, tokensOut: first ? 1 : 0 }; } }; };
 const grounds = { status: '', memory: [], topics: [] };
 const input: BriefInput = { name: 'Harbor Light Alliance', city: 'Buffalo', state: 'NY', purpose: 'Governance', known: [], missing: ['people', 'contact'], grounds, hits: [], website: 'https://harborlight.org/' };
 const HOME = '<title>Harbor Light Alliance</title><p>Harbor Light Alliance houses young people.</p><a href="/who/crew">Our crew</a><a href="https://elsewhere.org/team">Team</a>';

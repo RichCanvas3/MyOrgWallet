@@ -7,7 +7,7 @@ import { keepDiscussion, readDiscussion } from './store';
 import type { Principal } from './store';
 import { mergeWork, validWork, type Work } from '../../../sos-lookup-mcp/src/profile/organization-work.js';
 import { ReadingError, type ReadRequest } from '../../src/assistant/claude.js';
-import { checkAnswer, organizationBrief, workOf, type Brief } from '../../src/assistant/organization-brief.js';
+import { BRIEF_SCHEMA, WHO_SCHEMA, WORK_SCHEMA, checkAnswer, organizationBrief, workOf, type Brief } from '../../src/assistant/organization-brief.js';
 import { runUpdate, type UpdateDeps, type UpdateRequest } from '../../src/assistant/update-organization.js';
 import type { LeadRow } from '../../src/assistant/update-agenda.js';
 
@@ -40,14 +40,27 @@ it('drops what the page does not say, and never takes an amount from the model',
   expect(answer({ fits: [{ priority: 'Prevention', ...school }], ideas: [{ ...idea, objective: 'Train 4000 teachers to recognize exploitation.', evidence: ['e1'] }] }).ideas).toEqual([]);
 });
 
-it('reads on with the smaller form when the model’s API refuses the full one', async () => {
+it('asks for the form in two parts the API takes, and keeps who it is when what it does is refused', async () => {
+  // The API refuses a form whose grammar is too large. Thirty fields a part is known to pass; thirty-seven was refused.
+  const fields = (s: { properties: Record<string, any> }) => Object.values(s.properties).reduce((n, p) => n + (p.items?.properties ? Object.keys(p.items.properties).length : 1), 0);
+  expect(fields(WHO_SCHEMA as never)).toBeLessThanOrEqual(30);
+  expect(fields(WORK_SCHEMA as never)).toBeLessThanOrEqual(30);
+  expect(Object.keys({ ...WHO_SCHEMA.properties, ...WORK_SCHEMA.properties }).sort()).toEqual(Object.keys(BRIEF_SCHEMA.properties).sort());
   const asked: ReadRequest[] = [];
-  const read = async (r: ReadRequest) => { asked.push(r); if (asked.length === 1) throw new ReadingError('the model did not accept the request', true);
-    return { value: { identity: [{ evidence: 'e1', match: 'same', why: '' }], programs: [{ name: 'Safe Schools Workshop', serves: '', vocabulary: [], ...school }] }, tokensIn: 1, tokensOut: 1 }; };
+  const answer = { identity: [{ evidence: 'e1', match: 'same', why: '' }], people: [{ name: 'Mira Stone', role: 'Executive Director', current: 'current', evidence: 'e1', quote: 'Mira Stone, Executive Director' }], programs: [{ name: 'Safe Schools Workshop', serves: '', vocabulary: [], ...school }] };
+  let refuse = true;
+  const read = async (r: ReadRequest) => { asked.push(r); if (refuse && 'programs' in (r.schema.properties as object)) throw new ReadingError('the model did not accept the request', true);
+    return { value: answer, tokensIn: 1, tokensOut: 1 }; };
+  const page = async () => ({ outcome: 'ok', body: '<title>Harbor Light Alliance</title><p>Mira Stone, Executive Director. ' + text + '</p>' });
+  const without = await organizationBrief({ name: 'Harbor Light Alliance', city: '', state: '', purpose: 'Everything', known: [], missing: [], hits: [], website: 'https://harborlight.org/', grounds: { topics: [], memory: [], status: '' } } as never,
+    { page, search: async () => ({ status: 'ok', hits: [] }) }, { name: 'stub', read }, Date.now() + 40_000);
+  expect(without!.people.map(p => p.name)).toEqual(['Mira Stone']);
+  expect(without!.trace.note).toContain('what it does was not read');
+  refuse = false; asked.length = 0;
   const brief = await organizationBrief({ name: 'Harbor Light Alliance', city: '', state: '', purpose: 'Everything', known: [], missing: [], hits: [], website: 'https://harborlight.org/', grounds: { topics: [], memory: [], status: '' } } as never,
     { page: async () => ({ outcome: 'ok', body: '<title>Harbor Light Alliance</title><p>' + text + '</p>' }), search: async () => ({ status: 'ok', hits: [] }) }, { name: 'stub', read }, Date.now() + 40_000);
   expect(brief!.programs.map(p => p.name)).toEqual(['Safe Schools Workshop']);
-  expect(asked.slice(0, 2).map(r => Object.keys(r.schema.properties as object).includes('ideas'))).toEqual([true, false]);
+  expect(asked.slice(0, 2).map(r => Object.keys(r.schema.properties as object).includes('ideas'))).toEqual([false, true]);
 });
 
 it('refuses work outside its shape, and lets the newest reading stand', () => {
