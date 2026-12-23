@@ -121,7 +121,7 @@ export function returnDetail(xml: string) {
   const scheduleI = group("IRS990ScheduleI")[0] ?? "";
   const grants = group("RecipientTable", scheduleI).map((g) => ({
     name: [first("BusinessNameLine1Txt", g), first("BusinessNameLine2Txt", g)].filter(Boolean).join(" ").slice(0, 200), ein: /^\d{9}$/.test(first("RecipientEIN", g)) ? first("RecipientEIN", g) : "",
-    city: first("CityNm", g), state: first("StateAbbreviationCd", g), amount: amount(g, "CashGrantAmt"), other: amount(g, "NonCashAssistanceAmt"), purpose: first("PurposeOfGrantTxt", g).slice(0, 600),
+    city: first("CityNm", g), state: first("StateAbbreviationCd", g), amount: amount(g, "CashGrantAmt"), other: amount(g, "NonCashAssistanceAmt"), purpose: first("PurposeOfGrantTxt", g).slice(0, 1500),
   })).filter((g) => g.name).slice(0, 80);
   const notes = group("SupplementalInformationDetail").map((g) => ({ about: first("FormAndLineReferenceDesc", g).slice(0, 120), text: first("ExplanationTxt", g).slice(0, 1500) }))
     .filter((n, i, all) => n.text && all.findIndex((x) => x.about === n.about && x.text === n.text) === i).slice(0, 20);
@@ -144,6 +144,8 @@ export function returnDetail(xml: string) {
       votingMembers: amount(xml, "GoverningBodyVotingMembersCnt"), independentMembers: amount(xml, "IndependentVotingMemberCnt"), employees: amount(xml, "TotalEmployeeCnt", "EmployeeCnt"), volunteers: amount(xml, "TotalVolunteersCnt"),
       conflictPolicy: yes("ConflictOfInterestPolicyInd"), whistleblowerPolicy: yes("WhistleblowerPolicyInd"), retentionPolicy: yes("DocumentRetentionPolicyInd"),
       audited: yes("FSAuditedInd"), reviewedByAccountant: yes("AccountantCompileOrReviewInd"), loanToInsider: yes("LoanOutstandingInd"), payReviewedForChief: yes("CompensationProcessCEOInd"),
+      // Whether it keeps donor-advised funds: a grant to it may be passed on to somebody else.
+      donorAdvisedFunds: yes("DonorAdvisedFundInd"), scheduleJ: amount(xml, "TotalCompensationFilingOrgAmt"),
     },
     notes,
   };
