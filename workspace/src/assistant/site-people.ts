@@ -166,20 +166,30 @@ export const pagesIn = (browser: Pick<Browser, 'newPage'>): OpenPage => async ur
     await page.waitForLoadState('networkidle', { timeout: 2500 }).catch(() => {});
   } catch (e) { await page.close().catch(() => {}); throw e; }
   // One call to the browser a photo, and never two at once on a page: the browser then returns one person's picture for another.
-  let turn: Promise<unknown> = Promise.resolve(), closed = false;
-  let spots: Promise<[CDPSession, Record<string, { x: number; y: number; width: number; height: number }>]> | undefined;
+  let turn: Promise<unknown> = Promise.resolve(), closed = false, session: Promise<CDPSession> | undefined;
   return { read: () => page.evaluate(readPeoplePage) as Promise<PageRead>, close: () => { closed = true; return page.close(); }, shoot: async mark => {
-    const [browser, at] = await (spots ??= Promise.all([page.context().newCDPSession(page), page.evaluate(SPOTS) as Promise<Record<string, { x: number; y: number; width: number; height: number }>>]));
-    const spot = at[mark];
-    if (!spot) return null;
-    const mine = turn.then(() => closed ? Promise.reject(new Error('closed')) : browser.send('Page.captureScreenshot', { format: 'jpeg', quality: 75, captureBeyondViewport: true, clip: { ...spot, scale: Math.min(1, 480 / Math.max(spot.width, spot.height)) } }));
+    const mine = turn.then(async () => {
+      if (closed) throw new Error('closed');
+      // Many sites paint a picture only once it is in view, and fade it in. It is brought into view and given a moment, or the picture taken is of an empty space.
+      const spot = await page.evaluate(`(${SPOT})(${Number(mark)})`) as { x: number; y: number; width: number; height: number } | null;
+      if (!spot) return null;
+      const browser = await (session ??= page.context().newCDPSession(page));
+      return browser.send('Page.captureScreenshot', { format: 'jpeg', quality: 75, captureBeyondViewport: true, clip: { ...spot, scale: Math.min(1, 480 / Math.max(spot.width, spot.height)) } });
+    });
     turn = mine.catch(() => {});
-    const { data } = await mine;
-    return { type: 'image/jpeg', data };
+    const shot = await mine;
+    return shot ? { type: 'image/jpeg', data: shot.data } : null;
   } };
 };
-const SPOTS = `Object.fromEntries([...document.querySelectorAll('[data-sx-photo]')].flatMap(n => { const r = n.getBoundingClientRect();
-  return r.width > 20 && r.height > 20 ? [[n.dataset.sxPhoto, { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height }]] : []; }))`;
+const SPOT = `async mark => { const n = document.querySelector('[data-sx-photo="' + Number(mark) + '"]'); if (!n) return null;
+  n.scrollIntoView({ block: 'center', behavior: 'instant' });
+  const img = n instanceof HTMLImageElement ? n : n.querySelector('img');
+  if (img && !img.complete) await Promise.race([img.decode().catch(() => {}), new Promise(r => setTimeout(r, 1500))]);
+  const shown = () => { let o = 1; for (let e = n; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity); return o > 0.98; };
+  for (let waited = 0; waited < 1600 && !shown(); waited += 80) await new Promise(r => setTimeout(r, 80));
+  await new Promise(r => setTimeout(r, 120));
+  const r = n.getBoundingClientRect();
+  return r.width > 20 && r.height > 20 ? { x: r.x + scrollX, y: r.y + scrollY, width: r.width, height: r.height } : null; }`;
 /** The live reader: one browser for one site, closed when it is done. */
 export async function leadersOf(binding: unknown, site: string, model: ReadingModel, deadline: number, known: string[] = []): Promise<Leaders | null> {
   const { launch } = await import('@cloudflare/playwright'), browser = await launch(binding as Parameters<typeof launch>[0]);

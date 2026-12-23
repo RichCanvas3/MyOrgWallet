@@ -127,7 +127,12 @@ const same = (field: Field, a: string, b: string) => field === 'website' ? addre
   : field === 'ein' ? digits(a) === digits(b) : field === 'name' ? subject(a) === subject(b) : words(a) === words(b);
 export const roster = (lead: LeadRow): Contact[] => lead.contacts ?? (lead.contact ? [lead.contact] : []);
 const reach = (c: Partial<Contact>) => !!(c.email || c.phone || c.linkedin);
-export const samePerson = (a: Partial<Contact>, b: Partial<Contact>) =>
+/** A name written as initials is the same person as the full name they stand for: "D.G. Elmore" and "David Gant Elmore Jr". */
+const initialed = (short = '', long = '') => {
+  const m = /^((?:\p{Lu}\.\s?){2,3})\s*(\S.*)$/u.exec(short.trim()), rest = words(long.replace(/['’.]/g, '')).replace(/ (?:jr|sr|ii|iii|iv)$/, '').split(' ');
+  return !!m && rest.length > 2 && words(m[2]!.replace(/['’.]/g, '')) === rest.at(-1) && words(m[1]!).replace(/ /g, '') === rest.slice(0, -1).map(w => w[0]).join('');
+};
+export const samePerson = (a: Partial<Contact>, b: Partial<Contact>) => initialed(a.name, b.name) || initialed(b.name, a.name) ||
   !!(a.email && b.email && a.email.toLowerCase() === b.email.toLowerCase()) || !!(a.linkedin && b.linkedin && address(a.linkedin) === address(b.linkedin)) ||
   !!(a.name && b.name && ends(a.name) === ends(b.name)) ||
   // An office line has no name, and often only a number.

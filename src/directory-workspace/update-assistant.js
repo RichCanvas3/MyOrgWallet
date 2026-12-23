@@ -395,7 +395,9 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
     const section = (title, rows) => rows.length ? group('assist-section', text('h4', title), ...rows) : null;
     const chip = (label, onclick) => button(label, onclick, 'assist-chip');
     const some = nodes => nodes.filter(Boolean);
-    const searchable = searches.length ? group('assist-chips', ...(card.next ? [] : asks).map(q => chip(q, () => answer(q))), ...searches.map(s => chip(s.label, () => look(s.purpose, s.label.replace(/ again\b/, ''), true)))) : null;
+    const searchable = searches.length ? group('assist-chips', ...(card.next ? [] : asks).map(q => chip(q, () => answer(q))), ...searches.map(s => chip(s.label, () => look(s.purpose, s.label.replace(/ again\b/, ''), true))),
+      // Their own pages change: new people, new photos. This reads them again now, whenever they were last read.
+      !person && chip('Read their website again', () => look('Website', 'Read their website again', true))) : null;
     return el('details', { className: 'assist-more', open: state.open ?? (!card.step && card.weak && card.kind !== 'done') , ontoggle: event => { if (event.isTrusted) state.open = event.target.open; } },
       ...some([text('summary', total.length ? 'What else I found · ' + total.join(', ') : 'Dig further'), searchable,
       section('People', people.map(p => row(p, use(p)))), section('Every value found', values.map(v => row(v, use(v)))),

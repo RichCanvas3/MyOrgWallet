@@ -399,3 +399,11 @@ describe('a typed answer', () => {
     expect(found).toEqual([{ contact: { name: '', email: 'maria@example.org', phone: '' } }, { field: 'website', value: 'https://meadow.org/' }]);
   });
 });
+
+it('takes a name written as initials for the full name it stands for', async () => {
+  const { samePerson } = await import('../../src/assistant/update-agenda.js');
+  expect(samePerson({ name: 'D.G. Elmore' }, { name: 'David Gant Elmore Jr' })).toBe(true);
+  expect(samePerson({ name: 'David Gant Elmore Jr' }, { name: 'D. G. Elmore' })).toBe(true);
+  expect(samePerson({ name: 'D.G. Elmore' }, { name: 'Donna Elmore' })).toBe(false);
+  expect(samePerson({ name: 'Ed Smith' }, { name: 'Edward Dan Smith' })).toBe(false);
+});
