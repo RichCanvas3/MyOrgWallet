@@ -106,6 +106,49 @@ export function returnFigures(xml: string, ein: string, url: string): Return990 
   };
 }
 
+/**
+ * The same filing in full, for a workspace reviewing the organization: its grants, where its money went, what it owned and owed,
+ * how it governs itself and what it explained. Organization totals only: no one person's pay, no street address, no preparer.
+ */
+export function returnDetail(xml: string) {
+  const first = (tag: string, from = xml) => entity(new RegExp("<" + tag + "(?:\\s[^>]*)?>([^<]*)<").exec(from)?.[1] ?? "").replace(/\s+/g, " ").trim();
+  const group = (tag: string, from = xml) => [...from.matchAll(new RegExp("<" + tag + "(?:\\s[^>]*)?>([^]*?)</" + tag + ">", "g"))].map((m) => m[1]!);
+  const amount = (from: string, ...tags: string[]) => { for (const t of tags) { const v = first(t, from); if (/^-?\d+$/.test(v)) return Number(v); } return null; };
+  const yes = (tag: string) => { const v = first(tag).toLowerCase(); return v === "1" || v === "true" || v === "x" ? true : v === "0" || v === "false" ? false : null; };
+  /** A balance sheet line: what it was when the year began and when it ended. */
+  const line = (tag: string) => { const g = group(tag)[0] ?? ""; return { start: amount(g, "BOYAmt"), end: amount(g, "EOYAmt") }; };
+  const spent = (tag: string) => { const g = group(tag)[0] ?? ""; return { total: amount(g, "TotalAmt"), program: amount(g, "ProgramServicesAmt"), management: amount(g, "ManagementAndGeneralAmt"), fundraising: amount(g, "FundraisingAmt") }; };
+  const scheduleI = group("IRS990ScheduleI")[0] ?? "";
+  const grants = group("RecipientTable", scheduleI).map((g) => ({
+    name: [first("BusinessNameLine1Txt", g), first("BusinessNameLine2Txt", g)].filter(Boolean).join(" ").slice(0, 200), ein: /^\d{9}$/.test(first("RecipientEIN", g)) ? first("RecipientEIN", g) : "",
+    city: first("CityNm", g), state: first("StateAbbreviationCd", g), amount: amount(g, "CashGrantAmt"), other: amount(g, "NonCashAssistanceAmt"), purpose: first("PurposeOfGrantTxt", g).slice(0, 600),
+  })).filter((g) => g.name).slice(0, 80);
+  const notes = group("SupplementalInformationDetail").map((g) => ({ about: first("FormAndLineReferenceDesc", g).slice(0, 120), text: first("ExplanationTxt", g).slice(0, 1500) }))
+    .filter((n, i, all) => n.text && all.findIndex((x) => x.about === n.about && x.text === n.text) === i).slice(0, 20);
+  return {
+    filed: first("ReturnTs").slice(0, 10), periodStart: first("TaxPeriodBeginDt"),
+    money: {
+      revenue: amount(xml, "CYTotalRevenueAmt", "TotalRevenueAmt"), revenueBefore: amount(xml, "PYTotalRevenueAmt"),
+      expenses: amount(xml, "CYTotalExpensesAmt", "TotalExpensesAmt"), expensesBefore: amount(xml, "PYTotalExpensesAmt"),
+      contributions: amount(xml, "CYContributionsGrantsAmt"), contributionsBefore: amount(xml, "PYContributionsGrantsAmt"),
+      investmentIncome: amount(xml, "CYInvestmentIncomeAmt"), programRevenue: amount(xml, "CYProgramServiceRevenueAmt", "TotalProgramServiceRevenueAmt"),
+      grantsPaid: amount(xml, "CYGrantsAndSimilarPaidAmt"), grantsPaidBefore: amount(xml, "PYGrantsAndSimilarPaidAmt"),
+      spent: spent("TotalFunctionalExpensesGrp"), officerPay: spent("CompCurrentOfcrDirectorsGrp"),
+      paidToOfficers: amount(xml, "TotalReportableCompFromOrgAmt"), otherPaidToOfficers: amount(xml, "TotalOtherCompensationAmt"),
+      cash: line("CashNonInterestBearingGrp"), savings: line("SavingsAndTempCashInvstGrp"), receivable: line("PledgesAndGrantsReceivableGrp"),
+      assets: { start: amount(xml, "TotalAssetsBOYAmt"), end: amount(xml, "TotalAssetsEOYAmt") }, liabilities: line("TotalLiabilitiesGrp"), netAssets: line("TotalNetAssetsFundBalanceGrp"),
+      payables: line("AccountsPayableAccrExpnssGrp"), owedToInsiders: line("LoansFromOfficersDirectorsGrp"), otherChangesInNetAssets: amount(xml, "OtherChangesInNetAssetsAmt"),
+    },
+    grants, grantsTotal: grants.reduce((n, g) => n + (g.amount ?? 0), 0),
+    governance: {
+      votingMembers: amount(xml, "GoverningBodyVotingMembersCnt"), independentMembers: amount(xml, "IndependentVotingMemberCnt"), employees: amount(xml, "TotalEmployeeCnt", "EmployeeCnt"), volunteers: amount(xml, "TotalVolunteersCnt"),
+      conflictPolicy: yes("ConflictOfInterestPolicyInd"), whistleblowerPolicy: yes("WhistleblowerPolicyInd"), retentionPolicy: yes("DocumentRetentionPolicyInd"),
+      audited: yes("FSAuditedInd"), reviewedByAccountant: yes("AccountantCompileOrReviewInd"), loanToInsider: yes("LoanOutstandingInd"), payReviewedForChief: yes("CompensationProcessCEOInd"),
+    },
+    notes,
+  };
+}
+
 const word = (v: unknown, pattern: RegExp, what: string) => {
   if (typeof v !== "string" || !pattern.test(v)) throw new RefError("Give " + what + ".");
   return v;
@@ -190,15 +233,24 @@ export async function readPublicSource(ctx: SourceContext, args: Record<string, 
     const digits = word(args.ein, /^\d{2}-?\d{7}$/, "a nine-digit EIN").replace("-", "");
     const about = { source: "irs-form-990", label: "IRS Form 990", url: RETURNS + "?ein=" + digits, observedAt };
     try {
-      const listed = (await (await get(ctx, about.url, 1_000_000, { headers: { accept: "application/json" } })).json()) as { body?: { results?: Row[] }; results?: Row[] };
-      const filed = (listed.body ?? listed).results;
-      if (!Array.isArray(filed)) throw new Failed("parse_failed");
-      const latest = filed.filter((r) => r?.EIN === digits && /^990(?:EZ|PF|O)?$/.test(r.FormType ?? "") && typeof r.URL === "string" && r.URL.startsWith(RETURN_FILE) && /^\d{10,25}_public\.xml$/.test(r.URL.slice(RETURN_FILE.length)))
-        .sort((x, y) => String(y.TaxPeriod).localeCompare(String(x.TaxPeriod)))[0];
-      if (!latest) throw new Failed("not_found_in_source");
-      const xml = await (await get(ctx, latest.URL!, 8_000_000, {}, 12000)).text(), record = ctx.pay ? returnFigures(xml, digits, latest.URL!) : parseReturn(xml);
+      // The directory knows where each organization's newest filing is, from the IRS's own index. The open index below lags by a year
+      // or more, so it is asked only when the directory has nothing.
+      const known = ctx.db ? await ctx.db.prepare("SELECT object_id FROM filings WHERE ein = ?").bind(digits).first<{ object_id: string }>().catch(() => null) : null;
+      let at = known && /^\d{10,25}$/.test(known.object_id) ? RETURN_FILE + known.object_id + "_public.xml" : "", xml = "";
+      if (at) xml = await (await get(ctx, at, 8_000_000, {}, 12000)).text().catch(() => "");
+      if (!xml || parseReturn(xml).ein !== digits) {
+        const listed = (await (await get(ctx, about.url, 1_000_000, { headers: { accept: "application/json" } })).json()) as { body?: { results?: Row[] }; results?: Row[] };
+        const filed = (listed.body ?? listed).results;
+        if (!Array.isArray(filed)) throw new Failed("parse_failed");
+        const latest = filed.filter((r) => r?.EIN === digits && /^990(?:EZ|PF|O)?$/.test(r.FormType ?? "") && typeof r.URL === "string" && r.URL.startsWith(RETURN_FILE) && /^\d{10,25}_public\.xml$/.test(r.URL.slice(RETURN_FILE.length)))
+          .sort((x, y) => String(y.TaxPeriod).localeCompare(String(x.TaxPeriod)))[0];
+        if (!latest) throw new Failed("not_found_in_source");
+        at = latest.URL!; xml = await (await get(ctx, at, 8_000_000, {}, 12000)).text();
+      }
+      const record = ctx.pay ? returnFigures(xml, digits, at) : parseReturn(xml);
       if ("ein" in record && record.ein !== digits) throw new Failed("parse_failed");
-      return { ...about, label: "IRS Form " + (record.form || "990") + (record.period ? " · " + record.period.slice(0, 4) : ""), url: latest.URL!, ...(record.period && { date: record.period }), outcome: "ok" as Outcome, record };
+      return { ...about, label: "IRS Form " + (record.form || "990") + (record.period ? " · " + record.period.slice(0, 4) : ""), url: at, ...(record.period && { date: record.period }), outcome: "ok" as Outcome, record,
+        ...(args.detail === true && { detail: returnDetail(xml) }) };
     } catch (e) { return { ...about, outcome: outcomeOf(e), record: null }; }
   }
   if (args.source === "state-business-register") {

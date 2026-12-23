@@ -96,6 +96,7 @@ const tools = [
       ein: { type: "string", description: "Nine digits, with or without the hyphen." },
       name: { type: "string", description: "A name: irs-exempt-organizations (with city), nonprofit-search or state-business-register." },
       city: { type: "string" },
+      detail: { type: "boolean", description: "irs-form-990: also return the filing in full as `detail`: grants with each recipient's EIN, where the money went, what it owned and owed, governance, and its explanations. Organization totals only." },
     },
     ["source"],
   ),
