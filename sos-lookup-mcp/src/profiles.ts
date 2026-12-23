@@ -18,7 +18,7 @@ import { mergeFinances, validFinances, type Finances } from "./profile/organizat
 import { otherIds, type OtherId } from "./profile/organization-ids";
 import { researchHistory, type HistoryEntry, type Seed } from "./profile/organization-research";
 import { validWork } from "./profile/organization-work";
-import { isPersonKey } from "./profile/person-record";
+import { isPersonKey, personKey } from "./profile/person-record";
 import { REGISTER_NUMBER } from "./profile/registers";
 import { researchKeys } from "./profile/research-keys";
 import { workPhases } from "./work-concepts";
@@ -276,6 +276,21 @@ export async function published(db: D1Database, ref: string): Promise<PublishedP
   requireThat(ID.test(id), "Give a directory ID, such as ein-123456789, or an EIN.");
   const row = await db.prepare(SELECT + " WHERE p.id = ?1 OR p.ein = ?2 ORDER BY p.id = ?1 DESC LIMIT 1").bind(id, ein ? ein[1]! + ein[2]! : "").first<Row>();
   return row && (await publish(db, [row]))[0]!;
+}
+/**
+ * The people on one listed profile, for a system the operator connected: each one's name, title, key and directory ID, and the
+ * photo this directory holds of them, which is always the one the organization's own page shows beside their name, with that
+ * page's address. No email, phone, LinkedIn or note. Null when the directory has no such profile or it is not listed.
+ */
+export async function publishedPeople(db: D1Database, ref: string) {
+  const shown = await published(db, ref);
+  if (!shown || shown.status !== "Listed") return null;
+  const [row, ids, images] = await Promise.all([db.prepare("SELECT record FROM directory_profiles WHERE id = ?").bind(shown.id).first<{ record: string }>(), personIds(db, shown.id as ProfileRow["id"]),
+    db.prepare("SELECT about, type, data, source, people FROM directory_images WHERE profile = ? AND about != 'site' LIMIT 60").bind(shown.id).all<{ about: string; type: LeadImage["type"]; data: string; source: string; people: number | null }>()]);
+  const photos = new Map(images.results.map((i) => [i.about, i])), contacts = row ? (JSON.parse(row.record) as ProfileFields).contacts ?? [] : [];
+  return { id: shown.id, updatedAt: shown.updatedAt, people: contacts.filter((c) => c.name?.trim()).slice(0, 60).map((c) => { const key = personKey(c), photo = photos.get(key);
+    return { name: c.name, ...(c.role && { role: c.role }), key, ...(ids[key] && { id: ids[key] }),
+      ...(photo && { photo: { type: photo.type, data: photo.data, ...(/^https:\/\//.test(photo.source) && { source: photo.source }), ...(photo.people != null && { people: photo.people }) } }) }; }) };
 }
 export async function publishedPage(db: D1Database, q: ProfileQuery): Promise<{ total: number; profiles: PublishedProfile[]; next: string | null }> {
   const { rows, total, next } = await listed(db, q, 50);

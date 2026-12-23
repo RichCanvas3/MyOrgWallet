@@ -108,10 +108,12 @@ export class OrganizationDirectory extends WorkerEntrypoint<Env> implements Prof
   async photographed(id: string) { return kept(profiles.photographed(this.env.LISTS, id)); }
 }
 /** What another system's own directory may copy, over a service binding the operator set up: each organization's public details and
- *  directory ID, and the directory ID and name of each person there. No email, phone, LinkedIn, photo, note or street leaves here. */
+ *  directory ID, and of each person there the directory ID, name, title and the photo the organization's own page shows of them
+ *  (the owner's decision, 2026-12-23). No email, phone, LinkedIn, note or street leaves here. */
 export class DirectoryFeed extends WorkerEntrypoint<Env> {
   async profile(ref: string) { return kept(profiles.published(this.env.LISTS, ref)); }
   async page(query: ProfileQuery) { return kept(profiles.publishedPage(this.env.LISTS, query)); }
+  async people(ref: string) { return kept(profiles.publishedPeople(this.env.LISTS, ref)); }
 }
 /** A refusal crosses the binding as data: an error thrown there loses its status. As text, so the binding has one simple type. */
 async function kept(work: Promise<unknown>): Promise<string> {
