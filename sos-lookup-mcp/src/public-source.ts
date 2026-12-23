@@ -125,6 +125,12 @@ export function returnDetail(xml: string) {
   })).filter((g) => g.name).slice(0, 80);
   const notes = group("SupplementalInformationDetail").map((g) => ({ about: first("FormAndLineReferenceDesc", g).slice(0, 120), text: first("ExplanationTxt", g).slice(0, 1500) }))
     .filter((n, i, all) => n.text && all.findIndex((x) => x.about === n.about && x.text === n.text) === i).slice(0, 20);
+  // The pay schedule lists some of the people on the officer list a second time. For each of them the two totals are compared,
+  // and only the sum of the differences leaves here: no name and no one person's pay.
+  const listed = ["Form990PartVIISectionAGrp"].flatMap((t) => group(t)), onJ = group("RltdOrgOfficerTrstKeyEmplGrp");
+  const gaps = onJ.flatMap((j) => { const p = listed.find((l) => first("PersonNm", l) === first("PersonNm", j)), total = amount(j, "TotalCompensationFilingOrgAmt");
+    return p && total !== null ? [Math.abs((amount(p, "ReportableCompFromOrgAmt") ?? 0) + (amount(p, "OtherCompensationAmt") ?? 0) - total)] : []; });
+  const payGap = gaps.length ? gaps.reduce((a, b) => a + b, 0) : null;
   return {
     filed: first("ReturnTs").slice(0, 10), periodStart: first("TaxPeriodBeginDt"),
     money: {
@@ -145,7 +151,7 @@ export function returnDetail(xml: string) {
       conflictPolicy: yes("ConflictOfInterestPolicyInd"), whistleblowerPolicy: yes("WhistleblowerPolicyInd"), retentionPolicy: yes("DocumentRetentionPolicyInd"),
       audited: yes("FSAuditedInd"), reviewedByAccountant: yes("AccountantCompileOrReviewInd"), loanToInsider: yes("LoanOutstandingInd"), payReviewedForChief: yes("CompensationProcessCEOInd"),
       // Whether it keeps donor-advised funds: a grant to it may be passed on to somebody else.
-      donorAdvisedFunds: yes("DonorAdvisedFundInd"), scheduleJ: amount(xml, "TotalCompensationFilingOrgAmt"),
+      donorAdvisedFunds: yes("DonorAdvisedFundInd"), payGap,
     },
     notes,
   };
