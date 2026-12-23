@@ -629,6 +629,10 @@ async function step(input: UpdateRequest, deps: UpdateDeps, said: DiscussionEntr
     const site = deps.site && !managed(lead) ? namedSite(text) : undefined;
     if (site && isDirectorySite(site)) return finish({ note: new URL(site).hostname.replace(/^www\./, '') + ' lists many organizations, so it is not their own website. Do you have the address of their own site?' });
     if (site) return finish({ look: { purpose: 'Website', label: 'Reading ' + new URL(site).hostname.replace(/^www\./, ''), site } });
+    // Asked in words to read it again, with no address: the one on the record is read now, whenever it was last read.
+    const mine = organizationSiteUrl('Website', (lead.website ?? '').replace(/^http:/, 'https:').replace(/^(https:\/\/[^/]+)$/, '$1/'));
+    if (deps.site && !managed(lead) && mine && !isDirectorySite(mine) && text.length < 80 && /^(?:please )?(?:(?:re-?(?:read|scan|scrape|check|fresh)|refresh|read|scan|scrape|check|look (?:at|through)|go (?:through|over)) (?:(?:the|their|its|this) )?(?:web ?site|site|web ?pages?|pages|photos|pictures|images|faces)(?: again| now| for (?:new )?(?:photos|pictures|images|faces|people))*|refresh)[.!]?$/i.test(text.trim()))
+      return finish({ look: { purpose: 'Website', label: 'Reading ' + new URL(mine).hostname.replace(/^www\./, ''), site: mine } });
     // While the question is which organization this is, a state or a number is where to look next and is checked before it is saved.
     const first = deps.match && plan.cards[0]?.step === 'identity' || card?.kind === 'match', number = first && deps.match && !managed(lead) ? readNumber(text, lead.state ?? '') : undefined;
     if (number) return finish({ look: { purpose: 'Match', ...number, label: number.ein ? 'Checking EIN ' + number.ein : number.number ? `Checking ${Object.values(REGISTERS).find(r => r.state === number.state)!.name} ${number.number}` : `Looking in ${Object.values(REGISTERS).find(r => r.state === number.state)!.name}` } });

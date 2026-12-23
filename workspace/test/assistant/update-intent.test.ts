@@ -33,6 +33,9 @@ describe('in the assistant', () => {
   it('goes to the website and reads it, whatever step is on screen', async () => {
     const { send, asked } = run(lead(), null);
     expect(await send({ text: 'website' })).toMatchObject({ show: 'web', look: { purpose: 'Website', site: 'https://lantern.example.org/' } });
+    // Asked in words to read it again, the site on the record is read now.
+    for (const text of ['Read their website again', 'refresh', 'rescan the site for new photos', 'Check the website for photos'])
+      expect((await send({ text })).look, text).toMatchObject({ purpose: 'Website', site: 'https://lantern.example.org/' });
     expect(asked).not.toHaveBeenCalled();
   });
   it('opens a part of the record and says what it holds', async () =>

@@ -528,7 +528,7 @@ export function updateAssistant({ lead, person, memory, archetype, onLead, onSta
     } else if (card.kind === 'look') {
       body.push(text('p', card.hint, 'assist-note'));
       actions.append(button('Look them up', () => look('Person', 'Look them up', true), ''), button('No', () => skip(card), 'textbtn'));
-    } else if (card.kind === 'done') actions.append(...extras(card), ...(reply.skipped ? [button('Go back to what was skipped', () => refresh({ do: 'revisit' }))] : []));
+    } else if (card.kind === 'done') actions.append(...extras(card), ...(person ? [] : [button('Read their website again', () => look('Website', 'Read their website again', true))]), ...(reply.skipped ? [button('Go back to what was skipped', () => refresh({ do: 'revisit' }))] : []));
     else if (card.kind === 'closed') actions.append(button('Bring it back', () => stage('reopen'), 'outline'), el('a', { href: place(), textContent: 'Back to the directory' }));
     else { if (card.expects && !card.items.length) typed(); actions.append(button(card.pass ?? 'Skip', () => skip(card), card.pass ? 'outline' : 'textbtn')); }
     if (card.notice) body.push(text('p', card.notice, 'assist-notice'));
