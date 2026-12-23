@@ -139,6 +139,9 @@ CREATE INDEX IF NOT EXISTS added_places ON added_organizations (country, region,
 CREATE TABLE IF NOT EXISTS filings (
   ein TEXT PRIMARY KEY, object_id TEXT NOT NULL, archive TEXT NOT NULL, start INTEGER NOT NULL, size INTEGER NOT NULL, form TEXT, period TEXT NOT NULL
 ) WITHOUT ROWID;
+-- Every e-filed Form 990 of the last three index years, one for each organization and tax period (the last one filed, which is
+-- the amended return where there is one). `filings` above keeps only the newest; this lets earlier years be read and compared.
+CREATE TABLE IF NOT EXISTS filings_past (ein TEXT NOT NULL, period TEXT NOT NULL, object_id TEXT NOT NULL, form TEXT, PRIMARY KEY (ein, period)) WITHOUT ROWID;
 -- The contact each nonprofit or college named in its newest federal single audit (Federal Audit Clearinghouse, public data).
 CREATE TABLE IF NOT EXISTS audits (
   ein TEXT PRIMARY KEY, report_id TEXT NOT NULL, year INTEGER NOT NULL, accepted TEXT, contact TEXT, contact_title TEXT, email TEXT, phone TEXT, signer TEXT, signer_title TEXT

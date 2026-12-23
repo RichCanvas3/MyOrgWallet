@@ -243,9 +243,14 @@ export async function readPublicSource(ctx: SourceContext, args: Record<string, 
     try {
       // The directory knows where each organization's newest filing is, from the IRS's own index. The open index below lags by a year
       // or more, so it is asked only when the directory has nothing.
-      const known = ctx.db ? await ctx.db.prepare("SELECT object_id FROM filings WHERE ein = ?").bind(digits).first<{ object_id: string }>().catch(() => null) : null;
+      // An earlier year is asked for by its tax period. Only the directory can find one, and nothing newer is given in its place.
+      const period = args.period === undefined ? "" : word(args.period, /^\d{4}-?\d{2}$/, "a tax period as YYYY-MM").replace("-", "");
+      const known = !ctx.db ? null : period ? await ctx.db.prepare("SELECT object_id FROM filings_past WHERE ein = ? AND period = ?").bind(digits, period).first<{ object_id: string }>().catch(() => null)
+        : await ctx.db.prepare("SELECT object_id FROM filings WHERE ein = ?").bind(digits).first<{ object_id: string }>().catch(() => null);
+      if (period && !known) throw new Failed("not_found_in_source");
       let at = known && /^\d{10,25}$/.test(known.object_id) ? RETURN_FILE + known.object_id + "_public.xml" : "", xml = "";
       if (at) xml = await (await get(ctx, at, 8_000_000, {}, 12000)).text().catch(() => "");
+      if (period && (!xml || parseReturn(xml).ein !== digits)) throw new Failed(xml ? "parse_failed" : "source_unavailable");
       if (!xml || parseReturn(xml).ein !== digits) {
         const listed = (await (await get(ctx, about.url, 1_000_000, { headers: { accept: "application/json" } })).json()) as { body?: { results?: Row[] }; results?: Row[] };
         const filed = (listed.body ?? listed).results;

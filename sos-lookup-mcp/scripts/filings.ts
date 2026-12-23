@@ -72,6 +72,22 @@ export async function filings(db: D1Database, said: Said) {
   await saveSync(db, { state: "FILINGS", phase: "incremental", backfill_started: null, cursor_id: null, high_water: at.slice(0, 10), rows_written: all.length, last_run: at, last_error: null });
   console.log({ filings: all.length });
 }
+/** Each organization's returns by tax period, from the IRS's yearly indexes alone. A single return is read later by its number. */
+export async function filingsPast(db: D1Database, said: Said) {
+  const year = new Date().getFullYear(), kept = new Map<string, unknown[]>();
+  for (const y of [year - 3, year - 2, year - 1, year]) {
+    const res = await fetch(`${ARCHIVES}${y}/index_${y}.csv`, { headers });
+    if (!res.ok) { console.warn(`${y}: the IRS returned ${res.status}`); continue; }
+    let n = 0;
+    // Indexes are read oldest first, and each lists returns in the order they arrived, so a later row for the same period replaces an earlier one.
+    for await (const r of csv(text(res.body!))) if (/^\d{9}$/.test(r.EIN ?? "") && /^990(EZ|PF)?$/.test(r.RETURN_TYPE ?? "") && /^\d{6}$/.test(r.TAX_PERIOD ?? "") && /^\d{10,25}$/.test(r.OBJECT_ID ?? "")) { kept.set(r.EIN + r.TAX_PERIOD, [r.EIN, r.TAX_PERIOD, r.OBJECT_ID, r.RETURN_TYPE]); n++; }
+    console.log(`${y}: ${n} returns`);
+  }
+  if (kept.size < 400_000) throw Error("Only " + kept.size + " returns were listed");
+  const all = [...kept.values()];
+  for (let i = 0; i < all.length; i += 5000) { await put(db, "filings_past", "ein, period, object_id, form", all.slice(i, i + 5000)); said(i); }
+  console.log({ filingsPast: all.length });
+}
 export async function audits(db: D1Database, path: string | undefined, said: Said) {
   const url = "https://app.fac.gov/dissemination/public-data/gsa/full/general.csv", source = path ? createReadStream(path, "utf8") : text((await fetch(url, { headers })).body!);
   const newest = new Map<string, unknown[]>(), oldest = new Date().getFullYear() - 6, clean = (v?: string) => v?.trim().replace(/^GSA_MIGRATION$/, "") || null;

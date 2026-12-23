@@ -25,7 +25,7 @@ import { csv, files, florida, text, zipStart } from "../src/states/files";
 import { charityFiles } from "./charity-files";
 import { stateLists, syncStateList } from "../src/states/nonprofits";
 import { faithPlaces, revokedFile, websiteFile } from "./places";
-import { audits, filings } from "./filings";
+import { audits, filings, filingsPast } from "./filings";
 import { homeOf } from "../src/states/registers";
 import { listColumns, listRow } from "../src/profiles";
 import { factFields, profileFields, type ProfileFields } from "../src/profile/fields";
@@ -461,6 +461,7 @@ try {
   else if (what === "resort") await resort(rest.map((s) => s.toUpperCase()));
   else if (what === "faith") { const proxy = await connect(); try { await faithPlaces(proxy.env.DB, rest[0]!, rest[1]!, progress("faith places")); } finally { await proxy.dispose(); } }
   else if (what === "filings" || what === "audits") { const proxy = await connect(); try { await (what === "filings" ? filings(proxy.env.DB, progress("filings")) : audits(proxy.env.DB, rest[0], progress("audits"))); } finally { await proxy.dispose(); } }
+  else if (what === "filings-past") { const proxy = await connect(); try { await filingsPast(proxy.env.DB, progress("earlier returns")); } finally { await proxy.dispose(); } }
   else if (what === "revoked") { const proxy = await connect(); try { await revokedFile(proxy.env.DB, rest[0]!, progress("revoked exemptions")); } finally { await proxy.dispose(); } }
   else if (what === "websites") { const proxy = await connect(); try { await websiteFile(proxy.env.DB, rest[0]!, rest[1]!, progress("websites")); } finally { await proxy.dispose(); } }
   else if (what === "profiles") await profileList(rest[0]!, rest[1]!);
@@ -468,7 +469,7 @@ try {
   else if (what === "church-contacts") await churchContacts(rest[0]!, rest.includes("--check"));
   else if (what === "duplicates") await duplicates(rest[0]!.toUpperCase(), rest[1]!, rest.includes("--apply"));
   else if (what === "census") await census(rest[0]!);
-  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, audits, profiles, churches, census or counts.");
+  else if (what !== "counts") throw Error("Say what to load: florida, alaska, iowa, outside, colorado, charities, charity-file, resort, irs, nonprofits, faith, websites, revoked, filings, filings-past, audits, profiles, churches, census or counts.");
   // Profiles are not one of the records the filters count.
   if (!["profiles", "census", "duplicates", "church-contacts"].includes(what) && !rest.includes("--check")) await counts();
   console.log(what + " is loaded");
