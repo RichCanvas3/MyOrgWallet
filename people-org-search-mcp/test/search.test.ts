@@ -46,8 +46,12 @@ test("organizations by place and kind go to public records, and to the web only 
   ]);
 
   const withWeb = await search({ ...deps, fetch: engines(seen, { brave: braveHit() }) }, { city: "Denver", state: "CO" });
-  assert.match(seen[0]!, /q=nonprofit\+organizations\+nonprofit\+Denver\+CO/);
+  assert.match(seen[0]!, /q=nonprofit\+organizations\+Denver\+CO/);
   assert.deepEqual(withWeb.web, [{ title: "Our board", url: "https://juniper.example/board", description: "Officers" }]);
+  // A name is searched as given, with its place: a company is not a nonprofit.
+  const named: string[] = [];
+  await search({ ...deps, fetch: engines(named, { brave: braveHit() }) }, { kind: "organization", query: "RichCanvas", city: "Erie", state: "CO" });
+  assert.match(named[0]!, /q=RichCanvas\+Erie\+CO(?:&|$)/);
   assert.equal(withWeb.sources.find((s) => s.id === "records.registrations")!.detail, "not searched (it needs keywords from the name)");
 });
 

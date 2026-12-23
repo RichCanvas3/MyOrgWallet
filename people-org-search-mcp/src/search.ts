@@ -208,8 +208,10 @@ export async function search(deps: Deps, input: unknown) {
     }
   };
   const notRecords = "not searched (the request is not for organizations)";
+  // The name is searched as given: a company is not a nonprofit, and the word pushed its own site out of the results.
+  // Only a search with no name at all (a place or a kind) says what it is looking for.
   const webQuery = !query && !city && !ntee ? ""
-    : kind === "organization" && !operators ? [query || "nonprofit organizations", "nonprofit", city, state].filter(Boolean).join(" ") : query;
+    : kind === "organization" && !operators ? [query || "nonprofit organizations", city, state].filter(Boolean).join(" ") : query;
   // Colorado is synced in full. Any other state, or none, is asked by name: no state is ever assumed.
   const local = state === "CO", byName = query.length >= 3 ? undefined : "not searched (outside Colorado it needs a name)";
   const national = async () => (await record("records.nonprofits", "IRS tax-exempt organizations", "organization.readPublicSource",
