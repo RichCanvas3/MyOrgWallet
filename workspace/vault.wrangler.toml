@@ -1,0 +1,9 @@
+name = "myorgwallet-mcp-faithnet"
+main = "src/vault.ts"
+compatibility_date = "2026-06-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = false
+preview_urls = false
+[[kv_namespaces]]
+binding = "RECORDS"
+id = "4d5a5a45b14547f1941e91ad41f76d6e"

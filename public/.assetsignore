@@ -1,0 +1,3 @@
+# Cloudflare Workers serves assets up to 25 MiB. The app does not use these files.
+MyOrgWallet HackQuest Final Demo Video.mp4
+*.Zone.Identifier

@@ -233,7 +233,7 @@ const EmailVerificationModal: React.FC<EmailVerificationModalProps> = ({isVisibl
                   variant="outlined"
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="info@company.com"
+                  placeholder="info@yourorganization.org"
                   sx={{ mb: 3 }}
                   disabled={isCreating}
                   type="email"

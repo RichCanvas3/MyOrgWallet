@@ -44,11 +44,12 @@ export interface MessageBoxProps {
   allowImageAttachment: string;
   className?: string;
   isLangGraphTaskRunning?: boolean;
+  placeholder?: string;
 }
 
 const MessageBox =
   forwardRef<MessageBoxHandles, MessageBoxProps>(
-    ({loading, setLoading, callApp, allowImageAttachment, isLangGraphTaskRunning = false}, ref) => {
+    ({loading, setLoading, callApp, allowImageAttachment, isLangGraphTaskRunning = false, placeholder}, ref) => {
       const {t} = useTranslation();
       const textValue = useRef('');
       const [isTextEmpty, setIsTextEmpty] = useState(true);
@@ -410,7 +411,7 @@ const MessageBox =
           ref={textAreaRef}
           rows={1}
           className="message-textarea"
-          placeholder={isLangGraphTaskRunning ? t('waiting-for-task') : t('send-a-message')}
+          placeholder={isLangGraphTaskRunning ? t('waiting-for-task') : (placeholder || t('send-a-message'))}
           onKeyDown={checkForSpecialKey}
           onChange={handleTextChange}
           onPaste={handlePaste}

@@ -1,90 +1,70 @@
-import { defineConfig } from 'vite';
+import { defineConfig, loadEnv } from 'vite';
 import react from '@vitejs/plugin-react';
 import viteTsconfigPaths from 'vite-tsconfig-paths';
 import svgrPlugin from 'vite-plugin-svgr';
 import { nodePolyfills } from 'vite-plugin-node-polyfills';
 
-// https://vitejs.dev/config/
-export default defineConfig({
-  define: {
-    // Mock process.env for compatibility
-    'process.env': {
-      NODE_ENV: process.env.NODE_ENV || 'development', // Use Node's process.env as fallback
-    },
-    global: {},
-  },
-  resolve: {
-    alias: {
-      buffer: 'buffer',
-      stream: 'stream-browserify',
-      util: 'util',
-      crypto: 'crypto-browserify',
-    },
-  },
-  plugins: [
-    react(),
-    viteTsconfigPaths(),
-    svgrPlugin(),
-    nodePolyfills({
-      globals: {
-        Buffer: true,
-        global: true,
-        process: true,
+export default defineConfig(({ mode }) => {
+  const env = loadEnv(mode, process.cwd(), 'VITE_');
+
+  return {
+    define: {
+      // Mock process.env for compatibility
+      'process.env': {
+        NODE_ENV: process.env.NODE_ENV || 'development', // Use Node's process.env as fallback
       },
-      protocolImports: true,
-      include: ['buffer', 'crypto', 'stream', 'util'],
-    }),
-  ],
-  optimizeDeps: {
-    include: ['buffer', 'crypto-browserify', 'stream-browserify'],
-    esbuildOptions: {
-      target: 'esnext',
-      define: {
-        global: 'globalThis',
-      },
-      supported: {
-        bigint: true,
+      global: {},
+    },
+    resolve: {
+      alias: {
+        buffer: 'buffer',
+        stream: 'stream-browserify',
+        util: 'util',
+        crypto: 'crypto-browserify',
       },
     },
-  },
-  server: {
-    host: '0.0.0.0',
-    port: 5173,
-    // Proxy API requests to the backend server
-    proxy: {
-      '/api': {
-        target: 'http://localhost:4000',  // Your backend Express server
-        changeOrigin: true,
-        secure: false, // Disable SSL verification (useful in development)
-        rewrite: (path) => path.replace(/^\/api/, ''), // Remove `/api` prefix
-      },
-      '/linkedin-callback': {
-        target: 'http://localhost:4000',
-        changeOrigin: true,
-      },
-      '/x-callback': {
-        target: 'http://localhost:4000',
-        changeOrigin: true,
-      },
-      '/shopify-callback': {
-        target: 'http://localhost:4000',
-        changeOrigin: true,
-      },
-    },
-  },
-  build: {
-    outDir: 'dist', // Output directory for the build
-    chunkSizeWarningLimit: 2000, // in kilobytes
-    sourcemap: true,
-    rollupOptions: {
-      external: ['fs', 'path', 'os'],
-      output: {
-        manualChunks: {
-          vendor: ['react', 'react-dom'],
+    plugins: [
+      react(),
+      viteTsconfigPaths(),
+      svgrPlugin(),
+      nodePolyfills({
+        globals: {
+          Buffer: true,
+          global: true,
+          process: true,
+        },
+        protocolImports: true,
+        include: ['buffer', 'crypto', 'stream', 'util'],
+      }),
+    ],
+    optimizeDeps: {
+      include: ['buffer', 'crypto-browserify', 'stream-browserify'],
+      esbuildOptions: {
+        target: 'esnext',
+        define: {
+          global: 'globalThis',
+        },
+        supported: {
+          bigint: true,
         },
       },
     },
-  },
-  // Add base path for Azure if app is hosted under a subdirectory
-  base: process.env.VITE_BASE_PATH || '/', // Use env var for flexibility
+    // FaithNet Home registers http://localhost:4173/ for local sign-in. There is no wallet backend to proxy.
+    server: { host: '127.0.0.1', port: 4173, strictPort: true },
+    preview: { host: '127.0.0.1', port: 4173, strictPort: true },
+    build: {
+      outDir: 'dist', // Output directory for the build
+      chunkSizeWarningLimit: 2000, // in kilobytes
+      sourcemap: true,
+      rollupOptions: {
+        external: ['fs', 'path', 'os'],
+        output: {
+          manualChunks: {
+            vendor: ['react', 'react-dom'],
+          },
+        },
+      },
+    },
+    base: '/',
+  };
 });

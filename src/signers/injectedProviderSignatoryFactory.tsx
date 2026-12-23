@@ -1,6 +1,4 @@
 import { createWalletClient, custom, toHex, type Address } from "viem";
-import { createConfig } from 'wagmi'
-import { optimism, linea, sepolia } from "viem/chains";
 import { ethers } from "ethers";
 
 import {
@@ -37,39 +35,17 @@ export const createInjectedProviderSignatoryFactory: SignatoryFactoryConfigurato
           if (switchError.code === 4902) {
             console.info("Chain not found, adding to MetaMask");
             
-            let chainConfig;
-            if (chain.id === optimism.id) {
-              chainConfig = {
-                chainId: toHex(optimism.id),
-                chainName: optimism.name,
-                nativeCurrency: optimism.nativeCurrency,
-                rpcUrls: [optimism.rpcUrls.default.http[0]],
-                blockExplorerUrls: [optimism.blockExplorers?.default.url],
-              };
-            } else if (chain.id === linea.id) {
-              chainConfig = {
-                chainId: toHex(linea.id),
-                chainName: linea.name,
-                nativeCurrency: linea.nativeCurrency,
-                rpcUrls: [linea.rpcUrls.default.http[0]],
-                blockExplorerUrls: [linea.blockExplorers?.default.url],
-              };
-            } else if (chain.id === sepolia.id) {
-              chainConfig = {
-                chainId: toHex(sepolia.id),
-                chainName: sepolia.name,
-                nativeCurrency: sepolia.nativeCurrency,
-                rpcUrls: [sepolia.rpcUrls.default.http[0]],
-                blockExplorerUrls: [sepolia.blockExplorers?.default.url],
-              };
-            } else {
-              throw new Error(`Unsupported chain: ${chain.id}`);
-            }
-
             await provider.request({
               method: "wallet_addEthereumChain",
-              params: [chainConfig],
+              params: [{
+                chainId: toHex(chain.id),
+                chainName: chain.name,
+                nativeCurrency: chain.nativeCurrency,
+                rpcUrls: [...chain.rpcUrls.default.http],
+                ...(chain.blockExplorers && { blockExplorerUrls: [chain.blockExplorers.default.url] }),
+              }],
             });
+            await provider.request({ method: "wallet_switchEthereumChain", params: [{ chainId: toHex(chain.id) }] });
           } else {
             throw switchError;
           }

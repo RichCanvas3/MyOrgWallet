@@ -7,7 +7,6 @@ import AttestationService, { AttestationChangeEvent, attestationsEmitter } from 
 import { useWallectConnectContext } from '../context/walletConnectContext';
 import { fetchAgentsByOwner, type AgentData } from '../service/AgentAdapter';
 import { createPublicClient, http, keccak256, stringToHex, toHex } from 'viem';
-import { sepolia } from 'viem/chains';
 import { Implementation, toMetaMaskSmartAccount } from '@metamask/delegation-toolkit';
 
 interface AgentsPageProps {
@@ -37,7 +36,7 @@ const AgentsPage: React.FC<AgentsPageProps> = ({ orgDid, indivDid, onSelectAttes
       return;
     }
 
-    const publicClient = createPublicClient({ chain: sepolia, transport: http() });
+    const publicClient = createPublicClient({ chain, transport: http() });
     const allAIAgentAttestations: Attestation[] = [];
 
     for (const agent of agents) {
