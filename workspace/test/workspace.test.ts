@@ -6,7 +6,7 @@ import { requirePlaybook } from '../src/playbook-gate';
 import { answerWithPlaybook } from '../src/harness';
 import { organization, verifyWire } from '../src/authority';
 import { checkServiceWireShape } from '../src/service-wire';
-import { methods } from '../src/authority';
+import { contractsOf, methods } from '../src/authority';
 import {
   encodeAllowedMethodsTerms,
   encodeAllowedTargetsTerms,
@@ -146,6 +146,15 @@ test('a peer approval names exactly one recipient and only harness.ask', () => {
   assert.ok(checkServiceWireShape(wire, { ...expect, target: workspace }, now, methods));
   assert.ok(checkServiceWireShape(wire, { ...expect, skills: ['workspace.serve'] }, now, methods));
   assert.ok(checkServiceWireShape(wire, expect, now + 501, methods));
+});
+
+test('a permission is checked against the contracts it names', () => {
+  const wire = (enforcer: string) => ({ caveats: [{ enforcer, terms: '0x' }] }) as unknown as Parameters<typeof contractsOf>[0];
+  assert.equal(contractsOf(wire(methods.timestamp)), methods);
+  const earlier = contractsOf(wire('0x5a11d8ff4e5ef341c66c98dfd2441b5858d8e293'));
+  assert.notEqual(earlier.delegationManager, methods.delegationManager);
+  // Another chain's contracts, or none: the current ones, which such a permission does not satisfy.
+  assert.equal(contractsOf(wire('0x' + '1'.repeat(40))), methods);
 });
 
 test('a chartered workspace reports the next available authorization step', async () => {

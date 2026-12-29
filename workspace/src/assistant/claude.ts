@@ -27,7 +27,13 @@ export function readingModel(env: Env, client?: Pick<Anthropic, 'messages'>): Re
       if (e instanceof Anthropic.AuthenticationError || e instanceof Anthropic.PermissionDeniedError) throw new ReadingError('the Anthropic key was not accepted');
       if (e instanceof Anthropic.RateLimitError) throw new ReadingError('the model is at its rate limit');
       if (e instanceof Anthropic.APIUserAbortError || e instanceof Anthropic.APIConnectionTimeoutError) throw new ReadingError('the model ran out of time');
-      if (e instanceof Anthropic.BadRequestError) throw new ReadingError('the model did not accept the request', true);
+      if (e instanceof Anthropic.BadRequestError) {
+        // The API says why in its own words (an empty account, a form it cannot use). The report carries them, so the cause is not guessed.
+        const body = e.error as { error?: { message?: unknown } } | undefined, said = typeof body?.error?.message === 'string' ? body.error.message : e.message;
+        const why = said.replace(/[\p{Cc}\s]+/gu, ' ').trim().slice(0, 200);
+        console.warn('[reading] the request was not accepted', JSON.stringify({ model: name, why }));
+        throw new ReadingError('the model did not accept the request' + (why ? ': ' + why : ''), true);
+      }
       throw new ReadingError('the model could not be reached');
     }
     if (message.stop_reason === 'refusal') throw new ReadingError('the model declined to read this evidence');
